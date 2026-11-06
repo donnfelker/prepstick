@@ -23,6 +23,7 @@ const PER_ARTICLE: usize = 2;
 pub const SEARCH_LIBRARY: &str = "search_library";
 pub const READ_ARTICLE: &str = "read_article";
 pub const SHOW_ARTICLE: &str = "show_article";
+pub const NO_LIBRARY_MATCH: &str = "no_library_match";
 
 /// OpenAI `tools` array: search_library, read_article, show_article.
 pub fn definitions() -> Value {
@@ -79,6 +80,14 @@ pub fn definitions() -> Value {
                     "required": ["id"]
                 }
             }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": NO_LIBRARY_MATCH,
+                "description": "Call this when search_library found nothing that answers the question. Then answer from general knowledge.",
+                "parameters": { "type": "object", "properties": {} }
+            }
         }
     ])
 }
@@ -114,8 +123,14 @@ pub fn execute(
         SEARCH_LIBRARY => search(library, &args),
         READ_ARTICLE => read(library, tracker, &args),
         SHOW_ARTICLE => show(library, tracker, &args),
+        NO_LIBRARY_MATCH => {
+            tracker.mark_general();
+            ToolOutput::text(
+                "Noted. Say in one short sentence that the library has nothing on this, then answer from general knowledge. Do not add a warning; the app shows one.".to_string(),
+            )
+        }
         _ => ToolOutput::text(format!(
-            "Error: there is no tool named \"{}\". Use search_library, read_article, or show_article.",
+            "Error: there is no tool named \"{}\". Use search_library, read_article, show_article, or no_library_match.",
             name.trim()
         )),
     }
@@ -131,6 +146,9 @@ pub fn label(name: &str, arguments: &str) -> String {
         },
         READ_ARTICLE => "Reading an article".to_string(),
         SHOW_ARTICLE => "Opening an article".to_string(),
+        NO_LIBRARY_MATCH => {
+            "Nothing in the library on this. Answering from general knowledge".to_string()
+        }
         _ => "Using a tool".to_string(),
     }
 }
@@ -160,8 +178,8 @@ pub fn system_prompt(library: &Library) -> anyhow::Result<String> {
         "Rules:\n\
          1. Before you answer, call search_library with a few keywords.\n\
          2. Call read_article on the best result before you use it.\n\
-         3. Answer only from what you read. Do not add facts from memory.\n\
-         4. If the library has nothing relevant, say so plainly.\n\
+         3. When you use an article, stick to what it says.\n\
+         4. If the results do not answer the question, call no_library_match. Start your answer with \"The library doesn't cover this.\" then answer from general knowledge.\n\
          5. Do not write a sources list. The app adds sources from the articles you read.\n",
     );
     Ok(s)
@@ -385,6 +403,7 @@ fn normalize_name(name: &str) -> String {
         "search" | "searchlibrary" | "library_search" | "search_documents" => SEARCH_LIBRARY.into(),
         "read" | "readarticle" | "open_article" | "get_article" => READ_ARTICLE.into(),
         "show" | "showarticle" | "display_article" => SHOW_ARTICLE.into(),
+        "nolibrarymatch" | "no_match" | "no_results" => NO_LIBRARY_MATCH.into(),
         _ => n,
     }
 }
@@ -556,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn definitions_have_three_tools() {
+    fn definitions_have_four_tools() {
         let d = definitions();
         let names: Vec<_> = d
             .as_array()
@@ -564,6 +583,9 @@ mod tests {
             .iter()
             .map(|t| t["function"]["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, vec![SEARCH_LIBRARY, READ_ARTICLE, SHOW_ARTICLE]);
+        assert_eq!(
+            names,
+            vec![SEARCH_LIBRARY, READ_ARTICLE, SHOW_ARTICLE, NO_LIBRARY_MATCH]
+        );
     }
 }

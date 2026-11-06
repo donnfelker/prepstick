@@ -4,6 +4,7 @@
   import SourcesList from './SourcesList.svelte';
   import Icon from './Icon.svelte';
   import { copyText } from '../lib/clipboard';
+  import { GENERAL_ANSWER_WARNING, isGeneralAnswer } from '../lib/answer';
 
   let {
     message,
@@ -40,6 +41,10 @@
         <p class="state error-box" role="alert">
           Something went wrong{message.errorMessage ? `: ${message.errorMessage}` : '.'}
         </p>
+      {/if}
+
+      {#if isGeneralAnswer(message)}
+        <p class="general" role="note"><Icon name="alert" size={16} />{GENERAL_ANSWER_WARNING}</p>
       {/if}
 
       <SourcesList sources={message.sources ?? []} />
@@ -122,6 +127,22 @@
   }
   .state.error-box {
     color: var(--text);
+  }
+  .general {
+    display: flex;
+    gap: 0.5em;
+    align-items: flex-start;
+    margin: 0.7rem 0 0;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.92rem;
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    border-left: 3px solid var(--warn-border);
+    border-radius: 6px;
+  }
+  .general :global(svg) {
+    flex-shrink: 0;
+    margin-top: 0.15em;
   }
   .tools {
     display: flex;

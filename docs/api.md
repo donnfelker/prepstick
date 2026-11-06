@@ -64,6 +64,8 @@ Stop = the UI aborts the fetch. The server notices the disconnect, cancels the e
 
 `Source` = `{ "article_id", "passage", "title", "local_link": "prep://library/<id>#<passage>", "source_url", "license", "credit" }`.
 
+An answer with an empty `sources` list is a general answer from the model's training data. The UI shows a warning under it. The server sends an empty list when the model cited nothing, called `no_library_match`, or said the library did not cover the question (see `docs/decisions/2026-11-05-labeled-general-answers.md`).
+
 The `delta` text stream never includes the model's own "Sources:" section (the server strips it before sending).
 
 `POST /api/chats/{id}/regenerate` → same SSE stream. Deletes the last assistant message and answers the last user message again.

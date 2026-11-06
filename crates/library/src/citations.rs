@@ -24,6 +24,8 @@ pub struct Source {
 #[derive(Debug, Default, Clone)]
 pub struct CitationTracker {
     opened: Vec<(String, Option<u32>)>,
+    /// The model called `no_library_match`: it answered from training data.
+    general: bool,
 }
 
 impl CitationTracker {
@@ -65,9 +67,26 @@ impl CitationTracker {
         self.opened.is_empty()
     }
 
+    /// Record that the library had nothing relevant and the answer comes from
+    /// the model's training data.
+    pub fn mark_general(&mut self) {
+        self.general = true;
+    }
+
+    pub fn is_general(&self) -> bool {
+        self.general
+    }
+
     /// Resolve every opened article. Articles that no longer exist (a removed user
     /// document) are skipped.
+    ///
+    /// A general answer (see [`CitationTracker::mark_general`]) has no sources: the
+    /// articles it opened did not answer the question, and listing them would read as
+    /// support. The UI shows its general-answer warning for answers with no sources.
     pub fn build_sources(&self, library: &Library) -> anyhow::Result<Vec<Source>> {
+        if self.general {
+            return Ok(Vec::new());
+        }
         let mut out = Vec::new();
         for (id, passage) in &self.opened {
             let Some(info) = library.article_info(id)? else {
@@ -94,6 +113,47 @@ pub fn local_link(article_id: &str, passage: Option<u32>) -> String {
         Some(p) => format!("prep://library/{article_id}#{p}"),
         None => format!("prep://library/{article_id}"),
     }
+}
+
+/// True when the answer says the library did not cover the question, so it came
+/// from the model's training data. Small models rarely call `no_library_match`,
+/// but they reliably say so in their opening sentences ("The library does not
+/// contain...", "Based on general knowledge..."). An answer that only hedges ("the
+/// library doesn't say exactly, but") may be flagged too; that errs toward showing
+/// the warning.
+pub fn says_general_answer(answer: &str) -> bool {
+    let head: String = answer.chars().take(600).collect::<String>().to_lowercase();
+    let head = head.replace(['\u{2019}', '\u{2018}'], "'");
+    if head.contains("general knowledge") {
+        return true;
+    }
+    const SUBJECTS: &[&str] = &["library", "article", "document", "source"];
+    const NEGATIONS: &[&str] = &[
+        "doesn't",
+        "does not",
+        "don't have",
+        "do not have",
+        "didn't",
+        "did not",
+        "couldn't find",
+        "could not find",
+        "can't find",
+        "cannot find",
+        "no information",
+        "not contain",
+        "not cover",
+        "nothing",
+        "no specific",
+        "no article",
+        "isn't",
+        "is not",
+        "aren't",
+        "are not",
+    ];
+    head.split(['.', '!', '?', '\n'])
+        .filter(|s| !s.trim().is_empty())
+        .take(3)
+        .any(|s| SUBJECTS.iter().any(|w| s.contains(w)) && NEGATIONS.iter().any(|n| s.contains(n)))
 }
 
 /// Remove the model's own "Sources:" section from an answer.
@@ -349,5 +409,25 @@ mod tests {
         // A sentence that starts with a lead word is not a heading.
         let keep = "Your source of water matters.\nUse stored water first.";
         assert_eq!(strip_model_sources(keep), keep);
+    }
+
+    #[test]
+    fn detects_general_answers_from_real_model_output() {
+        for a in [
+            "The library does not contain instructions on how to tie a bowline knot. It only mentions...",
+            "I couldn't find specific instructions on how to make a sourdough starter in the library.",
+            "The capital of Australia is Canberra. The library does not have a specific article on this topic.",
+            "The library doesn't cover this. Canberra is the capital.",
+            "Based on general knowledge, here is how.",
+        ] {
+            assert!(says_general_answer(a), "{a}");
+        }
+        for a in [
+            "According to official guidelines, you should store at least one gallon of water per person per day.",
+            "During a power outage, keep your refrigerator and freezer doors closed. Use flashlights, not candles.",
+            "Refrigerated food is safe for about four hours. When in doubt, throw it out.",
+        ] {
+            assert!(!says_general_answer(a), "{a}");
+        }
     }
 }

@@ -504,7 +504,8 @@ fn system_prompt_lists_packs_and_rules() {
     assert!(p.contains("Mini (4 articles, 2026-11-01)"), "{p}");
     assert!(p.contains("search_library"));
     assert!(p.contains("read_article"));
-    assert!(p.contains("say so"));
+    assert!(p.contains("no_library_match"));
+    assert!(p.contains("general knowledge"));
     assert!(!p.contains('—') && !p.contains('–'));
     assert!(p.len() < 900, "keep it short: {}", p.len());
 }
@@ -522,4 +523,18 @@ fn library_is_usable_across_threads() {
     for h in handles {
         assert!(h.join().unwrap() > 0);
     }
+}
+
+#[test]
+fn no_library_match_drops_sources_even_after_reading() {
+    let e = env();
+    let mut t = CitationTracker::new();
+    tools::execute(&e.lib, &mut t, "read_article", r#"{"id": "gov-water"}"#);
+    assert_eq!(t.build_sources(&e.lib).unwrap().len(), 1);
+    let out = tools::execute(&e.lib, &mut t, "no_library_match", "{}");
+    assert!(out.content.contains("general knowledge"));
+    assert!(t.is_general());
+    assert!(t.build_sources(&e.lib).unwrap().is_empty());
+    let defs = tools::definitions().to_string();
+    assert!(defs.contains("no_library_match"));
 }

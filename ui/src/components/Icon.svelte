@@ -19,6 +19,7 @@
     file: 'M6 3h8l4 4v14H6zM14 3v4h4',
     upload: 'M12 16V4M7 9l5-5 5 5M4 20h16',
     chat: 'M4 5h16v11H9l-5 4V5z',
+    alert: 'M12 3l10 18H2L12 3zM12 10v5M12 18h.01',
   };
   let { name, size = 20, label }: { name: string; size?: number; label?: string } = $props();
 </script>

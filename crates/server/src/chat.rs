@@ -447,6 +447,10 @@ impl Job {
         });
         let final_text = final_text.trim_end().to_string();
         let sources = match sources {
+            // The model said the library did not cover this and answered from training
+            // data. Articles it opened along the way did not support the answer, so list
+            // none; the UI shows its general-answer warning for answers without sources.
+            Ok(_) if prepstick_library::citations::says_general_answer(&final_text) => Vec::new(),
             Ok(s) => s.unwrap_or_default(),
             Err(e) => {
                 tracing::error!("building sources failed: {e:#}");

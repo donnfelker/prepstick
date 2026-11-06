@@ -13,7 +13,9 @@
   },
   "dependencies": {
     "dompurify": "^3.4.17",
-    "marked": "^18.1.3"
+    "maplibre-gl": "^6.16.0",
+    "marked": "^18.1.3",
+    "pmtiles": "^4.5.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",

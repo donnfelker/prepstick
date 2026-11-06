@@ -90,6 +90,9 @@
               <strong>Small model, check the source.</strong> Open the passages under each answer to confirm what it says.
             </p>
           {/if}
+          <p class="lib-link">
+            <a class="btn" href="#/library"><Icon name="book" size={18} /> Search or browse the library</a>
+          </p>
           <ul class="examples" aria-label="Example questions">
             {#each examples as ex (ex)}
               <li><button type="button" class="btn" disabled={creating} onclick={() => startChat(ex)}>{ex}</button></li>

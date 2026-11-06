@@ -11,6 +11,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { answerFor, articles, licensesMd, models, packs, softwareLicenses, type MockArticle } from './data.ts';
+import { browseRoute, generatedArticle } from './browse.ts';
 
 type Json = object;
 
@@ -151,6 +152,7 @@ export function createMockState(env: NodeJS.ProcessEnv = process.env) {
             score,
             origin: a.id.startsWith('doc-') ? 'documents' : 'library',
             pack: a.pack,
+            category: a.category ?? 'Other',
           });
         }
       }
@@ -337,10 +339,14 @@ export function handler(m: MockState) {
         return send(res, 200, m.search(q, limit));
       }
       if (path === '/api/library/packs' && method === 'GET') return send(res, 200, packs);
+      const browsed = method === 'GET' ? browseRoute(url, m.allArticles(), packs) : null;
+      if (browsed) return send(res, browsed.status, browsed.body as Json);
       if (parts[0] === 'library' && parts[1] === 'articles' && parts[2] && method === 'GET') {
-        const a = m.allArticles().find((x) => x.id === decodeURIComponent(parts[2]));
+        const wanted = decodeURIComponent(parts[2]);
+        const a = m.allArticles().find((x) => x.id === wanted) ?? generatedArticle(wanted);
         if (!a) return err(res, 404, 'not_found', 'No such article.');
-        return send(res, 200, a as unknown as Json);
+        const origin = a.id.startsWith('doc-') ? 'documents' : 'library';
+        return send(res, 200, { ...a, category: a.category ?? 'Other', origin });
       }
 
       // Documents

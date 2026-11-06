@@ -1,1 +1,475 @@
-//! Offline maps. Owned by the maps agent.
+//! Offline maps: region packs in `maps/`, place search, pins, and the `find_place`
+//! model tool. See `docs/maps.md`.
+//!
+//! A region pack is a set of files sharing a region id:
+//!
+//! - `basemap-<region>.pmtiles`: OSM vector tiles (Planetiler, max zoom 13)
+//! - `contours-<region>.pmtiles`: 40 ft / 200 ft contour lines (vector)
+//! - `hillshade-<region>.pmtiles`: Terrain-RGB elevation (raster), for hillshading
+//!   and elevation under the cursor
+//! - `overlays-<region>.pmtiles`: flood zones, shelters, hospitals, water (vector)
+//! - `gazetteer-<region>.sqlite`: place names (FTS5)
+//! - `region-<region>.json`: display name, build date, sources (optional)
+//!
+//! `ATTRIBUTION.md` in the folder lists data credits.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+pub mod gazetteer;
+pub mod pins;
+pub mod pmtiles;
+pub mod tools;
+
+pub use gazetteer::{Gazetteer, GazetteerWriter, Place};
+pub use pins::{Here, Pin, PinFile, PinInput};
+pub use tools::ShowPlace;
+
+/// Layer kinds, in drawing order.
+pub const LAYER_KINDS: &[&str] = &["basemap", "hillshade", "contours", "overlays"];
+
+/// Always shown on the map.
+pub const OSM_ATTRIBUTION: &str = "© OpenStreetMap contributors";
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Layer {
+    /// `basemap`, `hillshade`, `contours`, `overlays`, or another name from the file.
+    pub kind: String,
+    pub file: String,
+    /// Where the UI reads it: `/maps/<file>`.
+    pub url: String,
+    pub size_bytes: u64,
+    pub min_zoom: u8,
+    pub max_zoom: u8,
+    pub tile_type: &'static str,
+    pub bounds: [f64; 4],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GazetteerInfo {
+    pub file: String,
+    pub size_bytes: u64,
+    pub place_count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RegionPack {
+    pub id: String,
+    pub name: String,
+    pub built: Option<String>,
+    /// Union of the layers' bounds: `[west, south, east, north]`.
+    pub bounds: Option<[f64; 4]>,
+    pub center: Option<[f64; 2]>,
+    pub layers: Vec<Layer>,
+    pub gazetteer: Option<GazetteerInfo>,
+    pub size_bytes: u64,
+    pub attribution: Vec<String>,
+}
+
+/// `region-<id>.json`, written by `tools/map-build`.
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct RegionMeta {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub built: Option<String>,
+    #[serde(default)]
+    pub attribution: Vec<String>,
+}
+
+pub struct Maps {
+    dir: PathBuf,
+    regions: Vec<RegionPack>,
+    gazetteers: Vec<Gazetteer>,
+    /// Files that could not be read, as `file: reason`.
+    pub problems: Vec<String>,
+}
+
+fn region<'a>(regions: &'a mut BTreeMap<String, RegionPack>, id: &str) -> &'a mut RegionPack {
+    regions.entry(id.to_string()).or_insert_with(|| RegionPack {
+        id: id.to_string(),
+        name: id.to_string(),
+        built: None,
+        bounds: None,
+        center: None,
+        layers: Vec::new(),
+        gazetteer: None,
+        size_bytes: 0,
+        attribution: vec![OSM_ATTRIBUTION.to_string()],
+    })
+}
+
+/// Split `basemap-western-nc.pmtiles` into (`basemap`, `western-nc`).
+fn split_name(stem: &str) -> Option<(&str, &str)> {
+    let (kind, region) = stem.split_once('-')?;
+    (!kind.is_empty() && !region.is_empty()).then_some((kind, region))
+}
+
+/// File names the server may hand out: plain names, no paths, `.pmtiles` only.
+pub fn is_safe_tile_name(name: &str) -> bool {
+    name.ends_with(".pmtiles")
+        && name.len() <= 200
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+impl Maps {
+    /// An empty set of maps (no folder).
+    pub fn empty(dir: &Path) -> Self {
+        Self {
+            dir: dir.to_path_buf(),
+            regions: Vec::new(),
+            gazetteers: Vec::new(),
+            problems: Vec::new(),
+        }
+    }
+
+    /// Scan `dir` (normally `StickPaths::maps()`). A missing folder gives no regions.
+    pub fn open(dir: &Path) -> anyhow::Result<Self> {
+        let mut maps = Self::empty(dir);
+        let entries = match std::fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(maps),
+            Err(e) => return Err(e.into()),
+        };
+        let mut files: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect();
+        files.sort();
+
+        let mut regions: BTreeMap<String, RegionPack> = BTreeMap::new();
+        for path in &files {
+            let Some(file) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if file.starts_with('.') {
+                continue;
+            }
+            let size = path.metadata().map(|m| m.len()).unwrap_or(0);
+            let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
+            let Some((kind, id)) = split_name(stem) else {
+                continue;
+            };
+            match (ext, kind) {
+                ("pmtiles", _) if is_safe_tile_name(file) => match pmtiles::read_header(path) {
+                    Ok(h) => {
+                        let r = region(&mut regions, id);
+                        r.size_bytes += size;
+                        r.layers.push(Layer {
+                            kind: kind.to_string(),
+                            file: file.to_string(),
+                            url: format!("/maps/{file}"),
+                            size_bytes: size,
+                            min_zoom: h.min_zoom,
+                            max_zoom: h.max_zoom,
+                            tile_type: h.tile_type,
+                            bounds: h.bounds,
+                        });
+                    }
+                    Err(e) => maps.problems.push(format!("{file}: {e}")),
+                },
+                ("sqlite", "gazetteer") => match Gazetteer::open(path, id) {
+                    Ok(g) => {
+                        let count = g.place_count().unwrap_or(0);
+                        let r = region(&mut regions, id);
+                        r.size_bytes += size;
+                        r.gazetteer = Some(GazetteerInfo {
+                            file: file.to_string(),
+                            size_bytes: size,
+                            place_count: count,
+                        });
+                        maps.gazetteers.push(g);
+                    }
+                    Err(e) => maps.problems.push(format!("{file}: {e}")),
+                },
+                ("json", "region") => {
+                    match std::fs::read(path)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|b| Ok(serde_json::from_slice::<RegionMeta>(&b)?))
+                    {
+                        Ok(meta) => {
+                            let r = region(&mut regions, id);
+                            if let Some(n) = meta.name.filter(|n| !n.trim().is_empty()) {
+                                r.name = n;
+                            }
+                            r.built = meta.built;
+                            for a in meta.attribution {
+                                if !r.attribution.contains(&a) {
+                                    r.attribution.push(a);
+                                }
+                            }
+                        }
+                        Err(e) => maps.problems.push(format!("{file}: {e}")),
+                    }
+                }
+                _ => {}
+            }
+        }
+        for r in regions.values_mut() {
+            r.layers.sort_by_key(|l| {
+                LAYER_KINDS
+                    .iter()
+                    .position(|k| *k == l.kind)
+                    .unwrap_or(LAYER_KINDS.len())
+            });
+            r.bounds = r
+                .layers
+                .iter()
+                .map(|l| l.bounds)
+                .filter(|b| b[0] < b[2] && b[1] < b[3])
+                .reduce(|a, b| {
+                    [
+                        a[0].min(b[0]),
+                        a[1].min(b[1]),
+                        a[2].max(b[2]),
+                        a[3].max(b[3]),
+                    ]
+                });
+            r.center = r.bounds.map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
+        }
+        maps.regions = regions.into_values().collect();
+        Ok(maps)
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn regions(&self) -> &[RegionPack] {
+        &self.regions
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.regions.is_empty()
+    }
+
+    /// True when place search (and the `find_place` tool) can work.
+    pub fn has_gazetteer(&self) -> bool {
+        !self.gazetteers.is_empty()
+    }
+
+    /// Path of a listed `.pmtiles` file, or `None` for anything else.
+    pub fn tile_path(&self, file: &str) -> Option<PathBuf> {
+        if !is_safe_tile_name(file) {
+            return None;
+        }
+        self.regions
+            .iter()
+            .flat_map(|r| &r.layers)
+            .any(|l| l.file == file)
+            .then(|| self.dir.join(file))
+    }
+
+    /// `ATTRIBUTION.md` from the maps folder, or an empty string.
+    pub fn attribution_md(&self) -> String {
+        std::fs::read_to_string(self.dir.join("ATTRIBUTION.md")).unwrap_or_default()
+    }
+
+    /// FTS candidates across every region's gazetteer, unranked.
+    pub fn candidates(&self, query: &str) -> anyhow::Result<Vec<(Place, f64)>> {
+        let mut out = Vec::new();
+        for g in &self.gazetteers {
+            out.extend(g.candidates(query)?);
+        }
+        Ok(out)
+    }
+
+    /// Place search for the UI: best matches first.
+    pub fn search(&self, query: &str, limit: usize) -> anyhow::Result<Vec<Place>> {
+        Ok(gazetteer::rank(query, self.candidates(query)?, limit))
+    }
+
+    /// Place search sorted by distance from a point (for "near the map centre").
+    pub fn search_near(
+        &self,
+        query: &str,
+        lat: f64,
+        lon: f64,
+        limit: usize,
+    ) -> anyhow::Result<Vec<(Place, f64)>> {
+        let mut v: Vec<(Place, f64)> = gazetteer::rank(query, self.candidates(query)?, usize::MAX)
+            .into_iter()
+            .map(|p| {
+                let d = gazetteer::distance_km(lat, lon, p.lat, p.lon);
+                (p, d)
+            })
+            .collect();
+        v.sort_by(|a, b| a.1.total_cmp(&b.1));
+        v.truncate(limit);
+        Ok(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tiny region: a few towns and POIs around Asheville, NC.
+    pub(crate) fn fixture() -> (tempfile::TempDir, Maps) {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let g = GazetteerWriter::create(&d.join("gazetteer-test.sqlite")).unwrap();
+        for (name, kind, lat, lon) in [
+            ("Asheville", "city", 35.5951, -82.5515),
+            ("Weaverville", "town", 35.6970, -82.5607),
+            ("Black Mountain", "town", 35.6179, -82.3212),
+            ("Mount Mitchell", "peak", 35.7650, -82.2652),
+            ("Mission Hospital", "hospital", 35.5776, -82.5490),
+            ("Mission Hospital", "hospital", 35.5778, -82.5492),
+            (
+                "Charles George VA Medical Center",
+                "hospital",
+                35.5806,
+                -82.4794,
+            ),
+            ("Weaverville Pharmacy", "pharmacy", 35.6960, -82.5600),
+            ("Lake Julian", "water", 35.4806, -82.5381),
+            (
+                "Mount Mitchell State Park Spring",
+                "spring",
+                35.7600,
+                -82.2700,
+            ),
+        ] {
+            g.add(name, kind, lat, lon).unwrap();
+        }
+        g.set_meta("region", "test").unwrap();
+        g.finish().unwrap();
+        std::fs::write(
+            d.join("basemap-test.pmtiles"),
+            pmtiles::fake_header(1, 0, 13, [-82.9, 35.4, -82.2, 35.9]),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("hillshade-test.pmtiles"),
+            pmtiles::fake_header(2, 0, 13, [-83.0, 35.3, -82.1, 35.95]),
+        )
+        .unwrap();
+        std::fs::write(d.join("contours-bad.pmtiles"), b"nope").unwrap();
+        std::fs::write(
+            d.join("region-test.json"),
+            r#"{"name":"Test County","built":"2026-11-05","attribution":["USGS 3DEP (public domain)"]}"#,
+        )
+        .unwrap();
+        std::fs::write(d.join("notes.txt"), "ignored").unwrap();
+        let maps = Maps::open(d).unwrap();
+        (dir, maps)
+    }
+
+    #[test]
+    fn lists_regions_and_layers() {
+        let (_d, maps) = fixture();
+        assert_eq!(maps.regions().len(), 1);
+        let r = &maps.regions()[0];
+        assert_eq!(r.id, "test");
+        assert_eq!(r.name, "Test County");
+        let kinds: Vec<_> = r.layers.iter().map(|l| l.kind.as_str()).collect();
+        assert_eq!(kinds, ["basemap", "hillshade"]);
+        assert_eq!(r.layers[0].url, "/maps/basemap-test.pmtiles");
+        assert_eq!(r.layers[1].tile_type, "png");
+        assert_eq!(r.gazetteer.as_ref().unwrap().place_count, 10);
+        assert_eq!(r.attribution[0], OSM_ATTRIBUTION);
+        assert!(r.attribution.iter().any(|a| a.contains("USGS")));
+        let b = r.bounds.unwrap();
+        assert!((b[0] + 83.0).abs() < 1e-6 && (b[3] - 35.95).abs() < 1e-6);
+        assert_eq!(maps.problems.len(), 1, "{:?}", maps.problems);
+        assert!(maps.has_gazetteer());
+    }
+
+    #[test]
+    fn tile_path_only_serves_listed_pmtiles() {
+        let (d, maps) = fixture();
+        assert_eq!(
+            maps.tile_path("basemap-test.pmtiles"),
+            Some(d.path().join("basemap-test.pmtiles"))
+        );
+        for bad in [
+            "contours-bad.pmtiles",
+            "gazetteer-test.sqlite",
+            "../basemap-test.pmtiles",
+            "x/basemap-test.pmtiles",
+            "missing-test.pmtiles",
+            ".basemap-test.pmtiles",
+        ] {
+            assert_eq!(maps.tile_path(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn search_ranks_exact_names_and_dedupes() {
+        let (_d, maps) = fixture();
+        let hits = maps.search("weaverville", 5).unwrap();
+        assert_eq!(hits[0].name, "Weaverville");
+        assert_eq!(hits[1].name, "Weaverville Pharmacy");
+        let hits = maps.search("mission hosp", 5).unwrap();
+        assert_eq!(hits.len(), 1, "node and area are one place: {hits:?}");
+        // Kind words.
+        let hits = maps.search("hospital", 5).unwrap();
+        assert_eq!(hits.len(), 2);
+        assert!(hits.iter().all(|h| h.kind == "hospital"));
+        let hits = maps.search("gas station drugstore", 5).unwrap();
+        assert_eq!(hits[0].kind, "pharmacy");
+        assert!(maps.search("\"NEAR(", 5).unwrap().is_empty());
+        assert!(maps.search("zzzz", 5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn missing_folder_is_empty() {
+        let maps = Maps::open(Path::new("/no/such/folder")).unwrap();
+        assert!(maps.is_empty() && !maps.has_gazetteer());
+    }
+
+    #[test]
+    fn find_place_sorts_by_distance_from_near() {
+        let (_d, maps) = fixture();
+        let out = tools::execute(&maps, r#"{"query":"hospital","near":"Weaverville"}"#, None);
+        assert!(
+            out.content.contains("nearest to Weaverville"),
+            "{}",
+            out.content
+        );
+        let show = out.show.unwrap();
+        assert_eq!(show.name, "Mission Hospital");
+        assert_eq!(show.kind, "hospital");
+        // From Black Mountain the VA center is closer.
+        let out = tools::execute(
+            &maps,
+            r#"{"query":"nearest hospital near Black Mountain"}"#,
+            None,
+        );
+        assert_eq!(out.show.unwrap().name, "Charles George VA Medical Center");
+        assert!(out.content.contains("km"));
+        assert!(out.content.contains("straight-line"));
+    }
+
+    #[test]
+    fn find_place_uses_here_and_handles_misses() {
+        let (_d, maps) = fixture();
+        let out = tools::execute(&maps, r#"{"query":"spring"}"#, Some((35.76, -82.27)));
+        assert!(out.content.contains("marked spot"), "{}", out.content);
+        assert_eq!(out.show.unwrap().kind, "spring");
+        let out = tools::execute(&maps, r#"{"query":"volcano"}"#, None);
+        assert!(out.show.is_none());
+        assert!(out.content.contains("No places"));
+        let out = tools::execute(&maps, r#"{"query":"hospital","near":"Atlantis"}"#, None);
+        assert!(out.content.contains("not on the map"), "{}", out.content);
+        assert!(out.show.is_some());
+        let out = tools::execute(&maps, "not json at all", None);
+        assert!(out.content.contains("No places") || out.show.is_some());
+        let out = tools::execute(&maps, "{}", None);
+        assert!(out.content.starts_with("Error"));
+        assert!(tools::is_map_tool("find-place"));
+        assert_eq!(
+            tools::label(r#"{"query":"hospital","near":"Weaverville"}"#),
+            "Finding “hospital” near Weaverville on the map"
+        );
+        let defs = tools::definitions();
+        assert_eq!(defs[0]["function"]["name"], "find_place");
+    }
+}

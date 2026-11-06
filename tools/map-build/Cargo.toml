@@ -8,4 +8,15 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+prepstick-maps.workspace = true
 anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+chrono.workspace = true
+# Terrain-RGB tile encoding (pure Rust, build tool only).
+png = "0.18.1"
+
+[dev-dependencies]
+tempfile.workspace = true

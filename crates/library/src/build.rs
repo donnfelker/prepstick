@@ -24,6 +24,7 @@
 //! credit: (optional; required for MedlinePlus and CC BY content)
 //! pack: seed            (optional; must match the folder's pack)
 //! weight: 1.5           (optional; defaults to 1.5 for .gov/.mil, else 1.0)
+//! category: Water       (optional; browse group, "Other" when missing)
 //! ---
 //! # Water
 //! ...
@@ -63,6 +64,8 @@ pub struct SourceArticle {
     pub credit: Option<String>,
     pub pack: Option<String>,
     pub weight: Option<f64>,
+    /// Browse category (front matter `category`); `None` is listed as "Other".
+    pub category: Option<String>,
     /// Markdown body after the front matter.
     pub body: String,
 }
@@ -245,6 +248,7 @@ pub fn parse_article(text: &str) -> Result<SourceArticle> {
         credit: opt("credit"),
         pack: opt("pack"),
         weight,
+        category: opt("category"),
         body: body.to_string(),
     })
 }
@@ -514,12 +518,14 @@ pub fn write_index(packs: &[PackSource], path: &Path) -> Result<Vec<usize>> {
                     credit: a.credit.as_deref(),
                     origin: schema::ORIGIN_LIBRARY,
                     weight: article_weight(a),
+                    category: a.category.as_deref(),
                 },
                 &passages,
             )?;
         }
         counts.push(n);
     }
+    schema::fill_browse_counts(&tx)?;
     tx.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES ('built_at', ?1)",
         [chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)],
@@ -610,17 +616,10 @@ pub fn licenses_md(packs: &[PackSource]) -> String {
     s
 }
 
-/// Real fetchers for each upstream source come in a later wave. This module only
-/// documents what each will do; nothing here touches the network.
-///
-/// Planned fetchers (each writes one pack folder in the input format above):
-/// - FEMA and US military manuals (FM 21-76, first aid, FEMA guides): PDF to text.
-/// - Ready.gov, CDC, EPA, USDA canning guide: HTML main content to markdown.
-/// - MedlinePlus health topic summaries and test information (with credit line),
-///   skipping `/ency/` (A.D.A.M.) and `/druginfo/meds/` (ASHP).
-/// - DailyMed and FDA drug labels, trimmed to common drugs.
-/// - WikiMed and the Wikipedia top articles from Kiwix ZIM files (CC BY-SA, credit
-///   "Wikipedia contributors"), never Kiwix "zimgit" collections.
+/// The fetchers for each upstream source live in `tools/library-build` (`library-build
+/// fetch <source>`); they write pack folders in the input format above. Sources,
+/// licenses, and what was skipped are listed in `docs/library-sources.md`. Nothing in
+/// this crate touches the network.
 pub mod fetchers {}
 
 #[cfg(test)]
@@ -636,6 +635,7 @@ mod tests {
             credit: credit.map(Into::into),
             pack: None,
             weight: None,
+            category: None,
             body: "Text.".into(),
         }
     }
@@ -770,6 +770,28 @@ mod tests {
             .unwrap();
         assert_eq!(p.id, "seed");
         assert!(parse_pack_toml("id = seed").is_err());
+    }
+
+    #[test]
+    fn load_pack_skips_appledouble_and_ds_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        std::fs::write(
+            p.join("pack.toml"),
+            "id = \"t\"\nname = \"T\"\ndate = \"2026-11-05\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            p.join("water.md"),
+            "---\nid: water\ntitle: Water\nsource_url: https://www.ready.gov/water\nlicense: public-domain\n---\nStore water.\n",
+        )
+        .unwrap();
+        std::fs::write(p.join("._water.md"), b"\x00\x05\x16\x07Mac OS X").unwrap();
+        std::fs::write(p.join("._pack.toml"), b"\x00\x05\x16\x07").unwrap();
+        std::fs::write(p.join(".DS_Store"), b"\x00\x00\x00\x01Bud1").unwrap();
+        let pack = load_pack(p).unwrap();
+        assert_eq!(pack.articles.len(), 1);
+        assert_eq!(pack.articles[0].1.id, "water");
     }
 
     #[test]

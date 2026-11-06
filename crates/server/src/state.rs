@@ -30,6 +30,9 @@ pub struct AppState {
     pub settings: Mutex<Settings>,
     pub library: Option<Arc<dyn LibraryBackend>>,
     pub library_error: Option<String>,
+    /// `None` when `maps/` could not be read (a missing folder is an empty `Maps`).
+    pub maps: Option<Arc<prepstick_maps::Maps>>,
+    pub maps_error: Option<String>,
     pub http: reqwest::Client,
     /// Cancelled on shutdown; every chat stream holds a child token.
     pub shutdown: CancellationToken,

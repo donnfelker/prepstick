@@ -2,6 +2,7 @@
 id: ready-gov-water
 title: Water
 source_url: https://www.ready.gov/water
+category: Water
 license: public-domain
 pack: seed
 weight: 1.5

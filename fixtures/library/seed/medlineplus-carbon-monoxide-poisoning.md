@@ -2,6 +2,7 @@
 id: medlineplus-carbon-monoxide-poisoning
 title: Carbon Monoxide Poisoning
 source_url: https://medlineplus.gov/carbonmonoxidepoisoning.html
+category: Poisoning
 license: public-domain
 credit: Courtesy of MedlinePlus from the National Library of Medicine
 pack: seed

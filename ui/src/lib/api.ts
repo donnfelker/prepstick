@@ -4,6 +4,9 @@ import { readSse } from './sse';
 import type {
   About,
   Article,
+  BrowseIndex,
+  BrowsePage,
+  LetterCounts,
   Chat,
   DocumentInfo,
   Message,
@@ -60,6 +63,21 @@ async function toError(res: Response): Promise<ApiError> {
 
 const enc = encodeURIComponent;
 
+/** Filters for the browse list. Empty fields are left out of the request. */
+export interface BrowseFilter {
+  pack?: string;
+  category?: string;
+  letter?: string;
+  title?: string;
+}
+
+function browseParams(f: BrowseFilter, extra: Record<string, number> = {}): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
+  for (const [k, v] of Object.entries(extra)) p.set(k, String(v));
+  return p.toString();
+}
+
 export const api = {
   status: () => request<Status>('GET', '/api/status'),
   heartbeat: () => request<void>('POST', '/api/heartbeat'),
@@ -79,6 +97,11 @@ export const api = {
     request<SearchHit[]>('GET', `/api/library/search?q=${enc(q)}&limit=${limit}`, undefined, signal),
   article: (id: string) => request<Article>('GET', `/api/library/articles/${enc(id)}`),
   packs: () => request<PackInfo[]>('GET', '/api/library/packs'),
+  browse: () => request<BrowseIndex>('GET', '/api/library/browse'),
+  browseArticles: (f: BrowseFilter, offset = 0, limit = 100, signal?: AbortSignal) =>
+    request<BrowsePage>('GET', `/api/library/browse/articles?${browseParams(f, { offset, limit })}`, undefined, signal),
+  browseLetters: (f: Pick<BrowseFilter, 'pack' | 'category'>, signal?: AbortSignal) =>
+    request<LetterCounts>('GET', `/api/library/browse/letters?${browseParams(f)}`, undefined, signal),
 
   documents: () => request<DocumentInfo[]>('GET', '/api/documents'),
   uploadDocument: (file: File) => {
@@ -96,7 +119,7 @@ export const api = {
   regenerate: (chatId: string, signal: AbortSignal) => stream(`/api/chats/${enc(chatId)}/regenerate`, {}, signal),
 };
 
-const KNOWN = new Set(['message', 'tool', 'show_article', 'delta', 'sources', 'done', 'error']);
+const KNOWN = new Set(['message', 'tool', 'show_article', 'show_place', 'delta', 'sources', 'done', 'error']);
 
 async function* stream(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<StreamEvent> {
   const res = await fetch(path, {

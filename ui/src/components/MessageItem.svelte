@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte';
   import { copyText } from '../lib/clipboard';
   import { GENERAL_ANSWER_WARNING, isGeneralAnswer } from '../lib/answer';
+  import { mapHref } from '../lib/links';
 
   let {
     message,
@@ -43,7 +44,19 @@
         </p>
       {/if}
 
-      {#if isGeneralAnswer(message)}
+      {#if message.places?.length}
+        <ul class="places" aria-label="Places on the map">
+          {#each message.places as place, i (i)}
+            <li>
+              <a class="btn small" href={mapHref({ lat: place.lat, lon: place.lon, zoom: place.zoom, label: place.name })}>
+                Show {place.name} on the map
+              </a>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+
+      {#if isGeneralAnswer(message) && !message.places?.length}
         <p class="general" role="note"><Icon name="alert" size={16} />{GENERAL_ANSWER_WARNING}</p>
       {/if}
 
@@ -148,5 +161,13 @@
     display: flex;
     gap: 0.4rem;
     margin-top: 0.6rem;
+  }
+  .places {
+    list-style: none;
+    padding: 0;
+    margin: 0.5rem 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
   }
 </style>

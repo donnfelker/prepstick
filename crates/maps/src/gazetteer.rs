@@ -1,0 +1,332 @@
+//! Place-name search over `maps/gazetteer-<region>.sqlite`.
+//!
+//! The file is built by `tools/map-build` from the same OSM extract as the basemap.
+//! It holds one `places` row per named place (settlements, peaks, water bodies, and
+//! the POI kinds the basemap keeps) and a contentless FTS5 index over the name plus
+//! a few words for the kind ("hospital", "gas station", ...), so "hospital" finds
+//! every hospital and "mission" finds Mission Hospital.
+//!
+//! Like the library index, the file is opened read-only and immutable: no locks and
+//! no `-wal` files on the stick.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use rusqlite::{Connection, OpenFlags, params};
+use serde::Serialize;
+
+pub const SCHEMA: &str = "
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE places (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    lat REAL NOT NULL,
+    lon REAL NOT NULL,
+    importance INTEGER NOT NULL DEFAULT 0
+);
+CREATE VIRTUAL TABLE places_fts USING fts5(
+    name, kind_words, content='', tokenize='unicode61 remove_diacritics 2'
+);
+";
+
+/// Candidates read from FTS before ranking in Rust.
+const CANDIDATES: usize = 400;
+/// At most this many words from one query.
+const MAX_TERMS: usize = 8;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Place {
+    pub name: String,
+    /// `city`, `town`, `village`, `hamlet`, `suburb`, `locality`, `peak`, `water`,
+    /// `hospital`, `pharmacy`, `fuel`, `police`, `fire_station`, `shelter`,
+    /// `drinking_water`, `spring`, ...
+    pub kind: String,
+    pub lat: f64,
+    pub lon: f64,
+    /// Region id of the gazetteer it came from.
+    pub region: String,
+    #[serde(skip)]
+    pub importance: i64,
+}
+
+/// Words indexed with a kind, so plain-language searches find it.
+pub fn kind_words(kind: &str) -> &'static str {
+    match kind {
+        "hospital" => "hospital medical emergency room er",
+        "clinic" => "clinic medical doctor",
+        "pharmacy" => "pharmacy drugstore chemist",
+        "fuel" => "fuel gas station petrol",
+        "police" => "police station sheriff",
+        "fire_station" => "fire station department",
+        "shelter" => "shelter emergency",
+        "drinking_water" => "drinking water source tap fountain",
+        "spring" => "spring water source",
+        "water" => "lake pond reservoir water",
+        "peak" => "mountain peak summit",
+        "city" => "city",
+        "town" => "town",
+        "village" => "village town",
+        "hamlet" => "hamlet community",
+        "suburb" | "neighbourhood" => "neighborhood",
+        _ => "",
+    }
+}
+
+/// Settlements: used to resolve "near Asheville".
+pub fn is_settlement(kind: &str) -> bool {
+    matches!(
+        kind,
+        "city" | "town" | "village" | "hamlet" | "suburb" | "neighbourhood" | "locality"
+    )
+}
+
+/// Default importance for a kind (bigger sorts first among equal matches).
+pub fn importance(kind: &str) -> i64 {
+    match kind {
+        "city" => 100,
+        "town" => 80,
+        "village" => 60,
+        "hospital" => 55,
+        "suburb" => 45,
+        "hamlet" => 40,
+        "peak" | "water" => 30,
+        "neighbourhood" | "locality" => 20,
+        _ => 10,
+    }
+}
+
+/// Lowercased letter and digit runs, like the `unicode61` tokenizer.
+fn tokens(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for w in text.split(|c: char| !c.is_alphanumeric()) {
+        let w = w.to_lowercase();
+        if w.is_empty() || w.chars().count() > 40 || out.contains(&w) {
+            continue;
+        }
+        out.push(w);
+        if out.len() == MAX_TERMS {
+            break;
+        }
+    }
+    out
+}
+
+/// A safe FTS5 MATCH expression: only quoted alphanumeric prefix terms and `OR`.
+/// `all` joins terms with AND (implicit), otherwise with OR.
+pub fn match_expression(input: &str, all: bool) -> Option<String> {
+    let t = tokens(input);
+    if t.is_empty() {
+        return None;
+    }
+    let parts: Vec<String> = t.iter().map(|w| format!("\"{w}\"*")).collect();
+    Some(parts.join(if all { " " } else { " OR " }))
+}
+
+pub struct Gazetteer {
+    pub region: String,
+    conn: Mutex<Connection>,
+}
+
+impl Gazetteer {
+    pub fn open(path: &Path, region: &str) -> anyhow::Result<Self> {
+        let abs = std::path::absolute(path)?;
+        let uri = format!(
+            "file:{}?immutable=1",
+            abs.to_string_lossy()
+                .replace('\\', "/")
+                .replace('%', "%25")
+                .replace('?', "%3f")
+                .replace('#', "%23")
+        );
+        let conn = Connection::open_with_flags(
+            uri,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )?;
+        conn.query_row("SELECT count(*) FROM places", [], |r| r.get::<_, i64>(0))?;
+        Ok(Self {
+            region: region.to_string(),
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn place_count(&self) -> anyhow::Result<u64> {
+        let c = self.lock()?;
+        Ok(c.query_row("SELECT count(*) FROM places", [], |r| r.get::<_, i64>(0))? as u64)
+    }
+
+    fn lock(&self) -> anyhow::Result<std::sync::MutexGuard<'_, Connection>> {
+        self.conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("gazetteer lock poisoned"))
+    }
+
+    /// FTS candidates for `query`, best text match first. All words must match;
+    /// if nothing does, any word may.
+    pub fn candidates(&self, query: &str) -> anyhow::Result<Vec<(Place, f64)>> {
+        let mut out = Vec::new();
+        for all in [true, false] {
+            let Some(expr) = match_expression(query, all) else {
+                return Ok(out);
+            };
+            let c = self.lock()?;
+            let mut stmt = c.prepare_cached(
+                "SELECT p.name, p.kind, p.lat, p.lon, p.importance, bm25(places_fts, 10.0, 1.0)
+                 FROM places_fts JOIN places p ON p.id = places_fts.rowid
+                 WHERE places_fts MATCH ?1 ORDER BY bm25(places_fts, 10.0, 1.0) LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![expr, CANDIDATES as i64], |r| {
+                Ok((
+                    Place {
+                        name: r.get(0)?,
+                        kind: r.get(1)?,
+                        lat: r.get(2)?,
+                        lon: r.get(3)?,
+                        importance: r.get(4)?,
+                        region: self.region.clone(),
+                    },
+                    r.get::<_, f64>(5)?,
+                ))
+            })?;
+            for row in rows {
+                out.push(row?);
+            }
+            if !out.is_empty() || tokens(query).len() < 2 {
+                break;
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Order candidates: exact name, then name prefix, then importance, then BM25.
+pub fn rank(query: &str, mut hits: Vec<(Place, f64)>, limit: usize) -> Vec<Place> {
+    let q = tokens(query).join(" ");
+    let tier = |p: &Place| {
+        let n = tokens(&p.name).join(" ");
+        if n == q {
+            0
+        } else if n.starts_with(&q) {
+            1
+        } else {
+            2
+        }
+    };
+    hits.sort_by(|(a, sa), (b, sb)| {
+        tier(a)
+            .cmp(&tier(b))
+            .then(b.importance.cmp(&a.importance))
+            .then(sa.total_cmp(sb))
+            .then(a.name.cmp(&b.name))
+    });
+    let mut seen = std::collections::HashSet::new();
+    hits.into_iter()
+        .map(|(p, _)| p)
+        // The same place mapped as a node and an area shows up twice.
+        .filter(|p| {
+            seen.insert((
+                p.name.to_lowercase(),
+                p.kind.clone(),
+                (p.lat * 200.0).round() as i64,
+                (p.lon * 200.0).round() as i64,
+            ))
+        })
+        .take(limit)
+        .collect()
+}
+
+/// Great-circle distance in kilometres.
+pub fn distance_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let (p1, p2) = (lat1.to_radians(), lat2.to_radians());
+    let dp = (lat2 - lat1).to_radians();
+    let dl = (lon2 - lon1).to_radians();
+    let a = (dp / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
+    6371.0 * 2.0 * a.sqrt().asin()
+}
+
+/// Writes a gazetteer file (used by `tools/map-build` and tests).
+pub struct GazetteerWriter {
+    conn: Connection,
+}
+
+impl GazetteerWriter {
+    pub fn create(path: &Path) -> anyhow::Result<Self> {
+        if path.exists() {
+            std::fs::remove_file(path)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; BEGIN;")?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Self { conn })
+    }
+
+    pub fn add(&self, name: &str, kind: &str, lat: f64, lon: f64) -> anyhow::Result<()> {
+        let name = name.trim();
+        if name.is_empty() || !lat.is_finite() || !lon.is_finite() {
+            return Ok(());
+        }
+        self.conn
+            .prepare_cached(
+                "INSERT INTO places (name, kind, lat, lon, importance) VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?
+            .execute(params![name, kind, lat, lon, importance(kind)])?;
+        let id = self.conn.last_insert_rowid();
+        self.conn
+            .prepare_cached("INSERT INTO places_fts (rowid, name, kind_words) VALUES (?1, ?2, ?3)")?
+            .execute(params![id, name, kind_words(kind)])?;
+        Ok(())
+    }
+
+    pub fn set_meta(&self, key: &str, value: &str) -> anyhow::Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn finish(self) -> anyhow::Result<()> {
+        self.conn.execute_batch(
+            "COMMIT; INSERT INTO places_fts(places_fts) VALUES ('optimize'); VACUUM;",
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn match_expression_is_safe() {
+        for nasty in [
+            "name:x",
+            "NEAR(a b)",
+            "a AND NOT b",
+            "\"unbalanced",
+            "x) OR (y",
+            "*",
+            "-a ^b",
+        ] {
+            if let Some(e) = match_expression(nasty, true) {
+                assert!(
+                    e.chars()
+                        .all(|c| c.is_alphanumeric() || matches!(c, '"' | '*' | ' ')),
+                    "{e}"
+                );
+            }
+        }
+        assert_eq!(match_expression("?!", true), None);
+        assert_eq!(
+            match_expression("Black Mountain", false).unwrap(),
+            "\"black\"* OR \"mountain\"*"
+        );
+    }
+
+    #[test]
+    fn distance_is_sane() {
+        // Asheville to Black Mountain, about 21 km.
+        let d = distance_km(35.5951, -82.5515, 35.6179, -82.3212);
+        assert!((d - 21.0).abs() < 1.5, "{d}");
+    }
+}

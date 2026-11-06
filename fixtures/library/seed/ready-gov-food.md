@@ -2,6 +2,7 @@
 id: ready-gov-food
 title: Food
 source_url: https://www.ready.gov/food
+category: Food
 license: public-domain
 pack: seed
 weight: 1.5

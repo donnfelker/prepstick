@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseHash, readerHref, rewritePrepLink } from './links';
+import { browseHref, parseHash, readerHref, rewritePrepLink, searchHref } from './links';
 
 describe('rewritePrepLink', () => {
   it('rewrites library links with a passage', () => {
@@ -29,5 +29,22 @@ describe('parseHash', () => {
   });
   it('round-trips readerHref', () => {
     expect(parseHash(readerHref('a-1', 0))).toEqual({ name: 'article', id: 'a-1', passage: 0 });
+  });
+});
+
+describe('browse routes', () => {
+  it('parses and builds browse locations', () => {
+    const loc = { pack: 'essentials', category: 'Water & food', letter: 'B', title: '', all: false };
+    const href = browseHref(loc);
+    expect(href).toBe('#/library/browse?pack=essentials&category=Water+%26+food&letter=B');
+    expect(parseHash(href)).toEqual({ name: 'browse', ...loc });
+    expect(parseHash('#/library/browse?pack=documents&letter=%23')).toMatchObject({ pack: 'documents', letter: '#' });
+    expect(parseHash('#/library/browse?pack=x&letter=bad')).toMatchObject({ letter: '' });
+    expect(parseHash('#/library/browse?pack=x&all=1')).toMatchObject({ all: true });
+    expect(browseHref({})).toBe('#/library');
+  });
+  it('builds search links', () => {
+    expect(searchHref(' cpr ')).toBe('#/library?q=cpr');
+    expect(searchHref('')).toBe('#/library');
   });
 });

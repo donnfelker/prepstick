@@ -5,13 +5,18 @@
 //! calls them on `spawn_blocking`, so a panic in the library becomes a request error
 //! instead of taking the server down.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
 use prepstick_library::citations::{CitationTracker, Source};
 use prepstick_library::tools::ToolOutput;
-use prepstick_library::{Article, DocumentInfo, Library, PackInfo, SearchHit};
+use prepstick_library::{
+    Article, ArticleInfo, ArticleQuery, DocumentInfo, Library, PackInfo, SearchHit,
+};
 use serde_json::Value;
+
+use crate::browse::{self, BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery};
 
 pub trait LibraryBackend: Send + Sync + 'static {
     fn packs(&self) -> anyhow::Result<Vec<PackInfo>>;
@@ -29,6 +34,39 @@ pub trait LibraryBackend: Send + Sync + 'static {
     fn strip_model_sources(&self, answer: &str) -> String;
     /// Tool runner for one answer, with its own citation tracker.
     fn new_answer(&self) -> Box<dyn AnswerTools>;
+
+    // Browse index (docs/api.md "Library browse"). Defaults are empty so fakes that
+    // do not browse still compile. User documents are listed by the server itself.
+
+    /// Categories of one pack, or of every pack. Articles without a category count
+    /// under [`crate::browse::OTHER_CATEGORY`].
+    fn categories(&self, _pack: Option<&str>) -> anyhow::Result<Vec<BrowseCategory>> {
+        Ok(Vec::new())
+    }
+    /// One page of articles, sorted by title. `pack = "documents"` lists the user's
+    /// documents (the default does only that, from `list_documents`).
+    fn list_articles(&self, query: &BrowseQuery) -> anyhow::Result<BrowsePage> {
+        if query.pack.as_deref() == Some(browse::DOCUMENTS_PACK) {
+            return Ok(browse::documents_page(&self.list_documents()?, query));
+        }
+        Ok(BrowsePage::default())
+    }
+    /// Article count per first letter ("A" to "Z", "#"). Same `pack` rules as
+    /// `list_articles`.
+    fn letter_counts(
+        &self,
+        pack: Option<&str>,
+        _category: Option<&str>,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        if pack == Some(browse::DOCUMENTS_PACK) {
+            return Ok(browse::document_letters(&self.list_documents()?));
+        }
+        Ok(BTreeMap::new())
+    }
+    /// Browse category of one article, if it has one.
+    fn article_category(&self, _id: &str) -> anyhow::Result<Option<String>> {
+        Ok(None)
+    }
 }
 
 /// Tools for one assistant answer.
@@ -87,6 +125,56 @@ impl LibraryBackend for RealLibrary {
             lib: Arc::clone(&self.lib),
             tracker: CitationTracker::new(),
         })
+    }
+    fn categories(&self, pack: Option<&str>) -> anyhow::Result<Vec<BrowseCategory>> {
+        Ok(self
+            .lib
+            .categories(pack)?
+            .into_iter()
+            .map(|c| BrowseCategory {
+                pack: c.pack,
+                name: c.name,
+                article_count: c.article_count,
+            })
+            .collect())
+    }
+    fn list_articles(&self, q: &BrowseQuery) -> anyhow::Result<BrowsePage> {
+        let page = self.lib.list_articles(&ArticleQuery {
+            pack: q.pack.clone(),
+            category: q.category.clone(),
+            letter: q.letter.clone(),
+            title_prefix: q.title_prefix.clone(),
+            offset: q.offset,
+            limit: q.limit,
+        })?;
+        Ok(BrowsePage {
+            total: page.total,
+            articles: page.articles.into_iter().map(browse_article).collect(),
+        })
+    }
+    fn letter_counts(
+        &self,
+        pack: Option<&str>,
+        category: Option<&str>,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        self.lib.letter_counts(pack, category)
+    }
+    fn article_category(&self, id: &str) -> anyhow::Result<Option<String>> {
+        Ok(self.lib.article_info(id)?.and_then(|i| i.category))
+    }
+}
+
+fn browse_article(a: ArticleInfo) -> BrowseArticle {
+    BrowseArticle {
+        id: a.id,
+        title: a.title,
+        pack: a.pack,
+        category: a.category,
+        source_url: a.source_url,
+        license: a.license,
+        credit: a.credit,
+        origin: a.origin,
+        passage_count: a.passage_count,
     }
 }
 

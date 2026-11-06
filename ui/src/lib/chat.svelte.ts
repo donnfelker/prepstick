@@ -3,12 +3,14 @@
 
 import { api, ApiError, isAbort } from './api';
 import { app } from './app.svelte';
-import type { Message, MessageStatus, Source } from './types';
+import type { Message, MessageStatus, ShowPlace, Source } from './types';
 
 export interface UiMessage extends Message {
   streaming?: boolean;
   toolLabel?: string | null;
   errorMessage?: string | null;
+  /** Places the model found with find_place (this session only; not saved). */
+  places?: ShowPlace[];
 }
 
 let tempId = 0;
@@ -83,6 +85,9 @@ export class ChatSession {
             break;
           case 'show_article':
             app.panel = { articleId: ev.data.article_id, passage: ev.data.passage ?? null };
+            break;
+          case 'show_place':
+            m.places = [...(m.places ?? []), ev.data];
             break;
           case 'delta':
             m.toolLabel = null;

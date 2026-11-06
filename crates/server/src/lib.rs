@@ -24,13 +24,16 @@ mod answer_filter;
 mod api;
 mod assets;
 mod auth;
+pub mod browse;
 mod chat;
 mod db;
 mod engine;
 mod error;
 pub mod library_backend;
+mod maps_api;
 mod state;
 
+pub use browse::{BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery};
 pub use library_backend::{AnswerTools, LibraryBackend, RealLibrary};
 
 use state::AppState;
@@ -163,6 +166,16 @@ pub async fn start_with(
         }
     };
 
+    let maps_paths = config.paths.clone();
+    let (maps, maps_error) = tokio::task::spawn_blocking(move || maps_api::open(&maps_paths))
+        .await
+        .unwrap_or_else(|e| {
+            (
+                None,
+                Some(format!("the map code stopped unexpectedly: {e}")),
+            )
+        });
+
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port))
         .await
         .with_context(|| format!("bind 127.0.0.1:{}", config.port))?;
@@ -183,6 +196,8 @@ pub async fn start_with(
         settings: Mutex::new(settings),
         library,
         library_error,
+        maps,
+        maps_error,
         http: engine::http_client(&config.session_token)?,
         shutdown: CancellationToken::new(),
         tasks: TaskTracker::new(),
@@ -251,6 +266,9 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/api/library/search", get(api::search))
         .route("/api/library/articles/{id}", get(api::article))
         .route("/api/library/packs", get(api::packs))
+        .route("/api/library/browse", get(browse::browse))
+        .route("/api/library/browse/articles", get(browse::articles))
+        .route("/api/library/browse/letters", get(browse::letters))
         .route(
             "/api/documents",
             get(api::list_documents)
@@ -259,6 +277,21 @@ fn router(state: Arc<AppState>) -> Router {
         )
         .route("/api/documents/{id}", delete(api::delete_document))
         .route("/api/about", get(api::about))
+        .route("/api/maps", get(maps_api::packs))
+        .route("/api/maps/places", get(maps_api::places))
+        .route(
+            "/api/maps/pins",
+            get(maps_api::list_pins).post(maps_api::add_pin),
+        )
+        .route(
+            "/api/maps/pins/{id}",
+            patch(maps_api::update_pin).delete(maps_api::delete_pin),
+        )
+        .route(
+            "/api/maps/here",
+            axum::routing::put(maps_api::set_here).delete(maps_api::clear_here),
+        )
+        .route("/maps/{file}", get(maps_api::tile_file))
         .route("/api/{*rest}", axum::routing::any(api::not_found))
         .fallback(assets::serve)
         .layer(axum::middleware::from_fn_with_state(

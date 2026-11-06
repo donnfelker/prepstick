@@ -8,6 +8,8 @@ export interface MockArticle {
   license: string | null;
   credit: string | null;
   passages: { index: number; text: string }[];
+  /** Browse category; "Other" when missing. */
+  category?: string | null;
 }
 
 export const packs = [
@@ -17,6 +19,7 @@ export const packs = [
 export const articles: MockArticle[] = [
   {
     id: 'readygov-water',
+    category: 'Water',
     title: 'Water (sample article)',
     pack: 'essentials',
     source_url: 'https://www.ready.gov/water',
@@ -31,6 +34,7 @@ export const articles: MockArticle[] = [
   },
   {
     id: 'fema-kit',
+    category: 'Emergency kits',
     title: 'Build a Kit (sample article)',
     pack: 'essentials',
     source_url: 'https://www.ready.gov/kit',
@@ -43,6 +47,7 @@ export const articles: MockArticle[] = [
   },
   {
     id: 'medlineplus-sample',
+    category: 'Health topics',
     title: 'Health topic (sample article)',
     pack: 'essentials',
     source_url: 'https://medlineplus.gov/',

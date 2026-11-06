@@ -1,0 +1,103 @@
+# Offline maps
+
+Prep Stick ships a topo map of one region: roads, places, land cover, water, hillshade, contour lines, a few overlays (FEMA flood zones, shelter sites, hospitals, water sources), place search, and the user's pins. Max zoom is 13 (the map overzooms past it). There is no routing, no GPS, and no satellite imagery. Nothing is downloaded at run time.
+
+![Map page](maps-screenshot.png)
+
+## Files on the stick
+
+```
+maps/
+├── basemap-<region>.pmtiles     OSM vector tiles (Planetiler, profile below)
+├── hillshade-<region>.pmtiles   Terrain-RGB elevation, z5 to z13 (raster PNG)
+├── contours-<region>.pmtiles    40 ft lines, 200 ft index lines (vector)
+├── overlays-<region>.pmtiles    flood_zones, shelters, hospitals, water_sources, water_bodies (vector)
+├── gazetteer-<region>.sqlite    place names, SQLite FTS5
+├── region-<region>.json         display name, build date, credits, sizes, build notes
+└── ATTRIBUTION.md               data credits
+```
+
+Several regions can sit side by side; the app lists every `<kind>-<region>` file it finds. Pins and the "I'm here" spot are in `data/pins.json` (atomic writes, see `crates/maps/src/pins.rs`).
+
+### Vector layers
+
+| File | Layer | Features and attributes |
+|---|---|---|
+| basemap | `earth` | land polygons (Natural Earth 10m, or OSM land polygons when available) |
+| basemap | `water` | lakes and rivers as polygons, waterways as lines; `kind`, `name` |
+| basemap | `landcover` | forest, grass, wetland, rock, farmland; `kind` |
+| basemap | `landuse` | residential, industrial, parks, protected areas, cemeteries; `kind`, `name` |
+| basemap | `roads` | motorway to residential from z5 to z12, service roads, tracks, trails at z13; `kind`, `name`, `ref`, `link`, `bridge`, `tunnel` |
+| basemap | `places` | city, town, village, hamlet, suburb, neighbourhood, locality; `kind`, `name`, `population` |
+| basemap | `pois` | hospital, pharmacy, fuel, police, fire_station, shelter, drinking_water, water_point, spring, water_well, peak; `kind`, `name`, `ele` |
+| contours | `contours` | `ele_ft` (integer), `idx` (true every 200 ft); index lines from z10, all lines from z12 |
+| overlays | `flood_zones` | FEMA NFHL special flood hazard areas; `kind` = `1pct`, `floodway`, or `0.2pct`; `zone` |
+| overlays | `shelters` | FEMA National Shelter System sites and OSM shelters; `name`, `source`, `capacity` |
+| overlays | `hospitals`, `water_sources`, `water_bodies` | from OSM; `kind`, `name`, `source` |
+
+No buildings and no administrative boundaries.
+
+## Building a region
+
+Install the tools (macOS):
+
+```
+brew install gdal osmium-tool tippecanoe pmtiles openjdk@21
+```
+
+Then, from the repo root:
+
+```
+cargo run --release -p map-build -- \
+  --region buncombe-nc --name "Buncombe County, NC" \
+  --bbox=-82.95,35.38,-82.2,35.88 \
+  --pbf tools/map-build/out/downloads/north-carolina-latest.osm.pbf \
+  --java /opt/homebrew/opt/openjdk@21/bin/java
+```
+
+Downloads and intermediates go to `tools/map-build/out/` (gitignored); the pack goes to `dev-stick/maps/` (`--out` to change). The Planetiler jar and Natural Earth land are downloaded on first use. `--steps basemap,contours` reruns only some steps; each reads the earlier steps' files from `tools/map-build/out/<region>/`.
+
+| Step | What it does |
+|---|---|
+| `clip` | `osmium extract` the Geofabrik extract to the bbox |
+| `basemap` | clip land polygons with `ogr2ogr`, then Planetiler `generate-custom` with `tools/map-build/profile/prepstick.yml`, max zoom 13 |
+| `dem` | USGS 3DEP 1/3 arc-second 1x1 degree tiles from `prd-tnm.s3.amazonaws.com`, read in place with GDAL `/vsicurl/`, clipped to the bbox plus 0.03 degrees |
+| `contours` | resample to about 20 m, convert to feet, `gdal_contour -i 40`, mark 200 ft index lines, `tippecanoe` z10 to z13 |
+| `terrain` | per zoom, `gdalwarp` to the Web Mercator tile grid, encode Terrain-RGB PNG tiles in Rust, write MBTiles, `pmtiles convert` |
+| `osm` | `ogr2ogr` with `tools/map-build/profile/osmconf.ini`: named and POI points and areas as GeoJSON |
+| `overlays` | FEMA NFHL flood zones and FEMA NSS shelter sites (ArcGIS REST, paged), OSM hospitals, shelters, water; `tippecanoe` z8 to z13 |
+| `gazetteer` | classify OSM features (and FEMA shelter sites) into kinds and write the FTS5 file |
+| `manifest` | `region-<region>.json` with sizes and build notes, and `ATTRIBUTION.md` |
+
+A source that cannot be reached is skipped and noted in `region-<region>.json` (`notes`). HIFLD Open is no longer online, so hospitals come from OSM.
+
+## Measured sizes
+
+Two real 0.75 x 0.5 degree boxes (about 3,770 km² each), built 2026-11-05:
+
+| Layer | Buncombe County, NC (mountains) | Wayne County, NC (coastal plain) |
+|---|---|---|
+| basemap | 5.4 MB | 3.6 MB |
+| contours | 9.3 MB | 0.7 MB |
+| hillshade | 17.7 MB | 5.6 MB |
+| overlays | 1.1 MB | 2.4 MB |
+| gazetteer | 0.14 MB (1,139 places) | 0.09 MB (534 places) |
+| total | 33.5 MB | 12.3 MB |
+
+Extrapolated by area, mixing the two per-km² rates (see `docs/decisions/2026-11-05-maps-dev-region-and-size-estimate.md`): a ten-state Southeast pack is about 5 GB (3.6 GB if all flat, 9.9 GB if all mountains); the continental US is about 38 to 42 GB, which does not fit next to the models and the Full library on a 64 GB stick without cutting hillshade detail.
+
+## How the app uses it
+
+- Server (`crates/server/src/maps_api.rs`): serves `maps/*.pmtiles` with HTTP range requests behind the session check, lists regions, searches places, and stores pins. API: `docs/api.md` "Maps".
+- Crate (`crates/maps`): reads PMTiles headers, the gazetteer (safe FTS5 queries), pins, and the `find_place` tool.
+- Chat: `find_place(query, near?)` returns up to five matches with straight-line distances; the stream sends `show_place` and the answer gets a "Show <name> on the map" link.
+- UI (`ui/src/pages/MapPage.svelte`, `ui/src/lib/mapstyle.ts`): MapLibre GL JS and the `pmtiles` protocol, bundled from npm and loaded only when the map page opens. The style is built in code for light and dark themes. Glyphs are Noto Sans PBFs (Regular, Medium, Italic; ranges 0-255, 256-511, 8192-8447) in `ui/public/glyphs/`. No sprites: POIs are circles. Elevation under the cursor is read from the Terrain-RGB tiles. "© OpenStreetMap contributors" stays visible in the corner.
+
+## Credits
+
+- OpenStreetMap data: © OpenStreetMap contributors, ODbL 1.0.
+- USGS 3DEP elevation: public domain.
+- FEMA NFHL and National Shelter System: public domain.
+- Natural Earth: public domain.
+- Noto Sans glyphs: SIL Open Font License 1.1.
+- MapLibre GL JS and PMTiles: BSD-3-Clause. Planetiler (build only): Apache 2.0.

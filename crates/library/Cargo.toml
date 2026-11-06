@@ -17,6 +17,8 @@ sha2.workspace = true
 hex.workspace = true
 chrono.workspace = true
 pdf-extract.workspace = true
+# NFKC folds PDF ligatures (U+FB01 "ﬁ") and full-width forms so they match plain queries.
+unicode-normalization = "0.1.25"
 
 [dev-dependencies]
 tempfile.workspace = true

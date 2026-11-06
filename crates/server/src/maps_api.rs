@@ -1,0 +1,468 @@
+//! Offline maps: PMTiles files with HTTP range requests, region list, place
+//! search, pins, and the `find_place` chat tool (docs/api.md "Maps").
+//!
+//! Everything sits behind the session guard like the rest of the server.
+
+use std::sync::Arc;
+
+use axum::Json;
+use axum::body::{Body, Bytes};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use prepstick_common::StickPaths;
+use prepstick_maps::{Maps, PinFile, PinInput, ShowPlace};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+
+type S = State<Arc<AppState>>;
+
+/// One pins read-modify-write at a time.
+static PINS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Bytes read per chunk when streaming a range.
+const CHUNK: usize = 256 * 1024;
+
+/// Open `maps/`. A missing folder is not an error (no regions).
+pub fn open(paths: &StickPaths) -> (Option<Arc<Maps>>, Option<String>) {
+    match Maps::open(&paths.maps()) {
+        Ok(m) => {
+            for p in &m.problems {
+                tracing::warn!("map file skipped: {p}");
+            }
+            (Some(Arc::new(m)), None)
+        }
+        Err(e) => {
+            tracing::error!("maps failed to open: {e:#}");
+            (None, Some(format!("{e:#}")))
+        }
+    }
+}
+
+fn maps_missing(state: &AppState) -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "maps_unavailable",
+        format!(
+            "The maps could not be opened{}.",
+            state
+                .maps_error
+                .as_deref()
+                .map(|e| format!(": {e}"))
+                .unwrap_or_default()
+        ),
+    )
+}
+
+fn maps(state: &AppState) -> ApiResult<Arc<Maps>> {
+    state.maps.clone().ok_or_else(|| maps_missing(state))
+}
+
+/// `maps` section of `/api/status`.
+pub fn status(state: &AppState) -> Value {
+    match &state.maps {
+        Some(m) => json!({
+            "available": !m.is_empty(),
+            "regions": m.regions().iter().map(|r| json!({
+                "id": r.id,
+                "name": r.name,
+                "layers": r.layers.iter().map(|l| l.kind.as_str()).collect::<Vec<_>>(),
+                "places": r.gazetteer.is_some(),
+                "size_bytes": r.size_bytes,
+            })).collect::<Vec<_>>(),
+            "error": Value::Null,
+        }),
+        None => json!({ "available": false, "regions": [], "error": state.maps_error }),
+    }
+}
+
+// ---------- region packs ----------
+
+pub async fn packs(State(state): S) -> ApiResult<Json<Value>> {
+    let m = maps(&state)?;
+    let md = tokio::task::spawn_blocking({
+        let m = Arc::clone(&m);
+        move || m.attribution_md()
+    })
+    .await
+    .map_err(ApiError::internal)?;
+    Ok(Json(json!({
+        "regions": m.regions(),
+        "attribution": prepstick_maps::OSM_ATTRIBUTION,
+        "attribution_md": md,
+    })))
+}
+
+// ---------- place search ----------
+
+#[derive(Deserialize)]
+pub struct PlaceQuery {
+    pub q: Option<String>,
+    pub limit: Option<usize>,
+    /// Sort by distance from here when both are given (for example the map centre).
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+}
+
+pub async fn places(State(state): S, Query(q): Query<PlaceQuery>) -> ApiResult<Json<Value>> {
+    let m = maps(&state)?;
+    let query = q.q.unwrap_or_default().trim().to_string();
+    if query.is_empty() {
+        return Ok(Json(json!([])));
+    }
+    let limit = q.limit.unwrap_or(10).clamp(1, 50);
+    let near = match (q.lat, q.lon) {
+        (Some(lat), Some(lon)) if prepstick_maps::pins::valid_point(lat, lon) => Some((lat, lon)),
+        _ => None,
+    };
+    let out = tokio::task::spawn_blocking(move || -> anyhow::Result<Value> {
+        Ok(match near {
+            Some((lat, lon)) => json!(
+                m.search_near(&query, lat, lon, limit)?
+                    .into_iter()
+                    .map(|(p, d)| {
+                        let mut v = json!(p);
+                        v["distance_km"] = json!((d * 10.0).round() / 10.0);
+                        v
+                    })
+                    .collect::<Vec<_>>()
+            ),
+            None => json!(m.search(&query, limit)?),
+        })
+    })
+    .await
+    .map_err(ApiError::internal)??;
+    Ok(Json(out))
+}
+
+// ---------- pins ----------
+
+async fn with_pins<T: Send + 'static>(
+    state: &AppState,
+    f: impl FnOnce(&mut PinFile) -> Result<(T, bool), ApiError> + Send + 'static,
+) -> ApiResult<T> {
+    let _lock = PINS_LOCK.lock().await;
+    let path = state.data.pins();
+    tokio::task::spawn_blocking(move || {
+        let mut file = PinFile::load(&path).map_err(|e| {
+            ApiError::internal(format!("pins file {} is damaged: {e:#}", path.display()))
+        })?;
+        let (out, changed) = f(&mut file)?;
+        if changed {
+            file.save(&path).map_err(ApiError::from)?;
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(ApiError::internal)?
+}
+
+pub async fn list_pins(State(state): S) -> ApiResult<Json<PinFile>> {
+    Ok(Json(with_pins(&state, |f| Ok((f.clone(), false))).await?))
+}
+
+#[derive(Deserialize, Default)]
+pub struct PinBody {
+    pub name: Option<String>,
+    pub note: Option<String>,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+}
+
+impl From<PinBody> for PinInput {
+    fn from(b: PinBody) -> Self {
+        PinInput {
+            name: b.name,
+            note: b.note,
+            lat: b.lat,
+            lon: b.lon,
+        }
+    }
+}
+
+pub async fn add_pin(State(state): S, Json(body): Json<PinBody>) -> ApiResult<Json<Value>> {
+    let pin = with_pins(&state, move |f| {
+        let pin = f.add(body.into()).map_err(ApiError::bad_request)?;
+        Ok((pin, true))
+    })
+    .await?;
+    Ok(Json(json!(pin)))
+}
+
+pub async fn update_pin(
+    State(state): S,
+    Path(id): Path<String>,
+    Json(body): Json<PinBody>,
+) -> ApiResult<Json<Value>> {
+    let pin = with_pins(&state, move |f| match f.update(&id, body.into()) {
+        Ok(Some(p)) => Ok((p, true)),
+        Ok(None) => Err(ApiError::not_found("No pin with that id.")),
+        Err(e) => Err(ApiError::bad_request(e)),
+    })
+    .await?;
+    Ok(Json(json!(pin)))
+}
+
+pub async fn delete_pin(State(state): S, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    with_pins(&state, move |f| {
+        if f.remove(&id) {
+            Ok(((), true))
+        } else {
+            Err(ApiError::not_found("No pin with that id."))
+        }
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct HereBody {
+    pub lat: f64,
+    pub lon: f64,
+}
+
+pub async fn set_here(State(state): S, Json(body): Json<HereBody>) -> ApiResult<Json<Value>> {
+    let here = with_pins(&state, move |f| {
+        let h = f
+            .set_here(body.lat, body.lon)
+            .map_err(ApiError::bad_request)?;
+        Ok((h, true))
+    })
+    .await?;
+    Ok(Json(json!(here)))
+}
+
+pub async fn clear_here(State(state): S) -> ApiResult<StatusCode> {
+    with_pins(&state, |f| {
+        let changed = f.here.take().is_some();
+        Ok(((), changed))
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------- tiles with HTTP range ----------
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RangeSpec {
+    /// No usable Range header: send the whole file with 200.
+    Full,
+    /// Inclusive byte range.
+    Part(u64, u64),
+    Unsatisfiable,
+}
+
+/// Parse a `Range` header for a file of `len` bytes (RFC 9110). Only one range is
+/// served; unknown units, several ranges, or malformed values fall back to the
+/// whole file, which the RFC allows.
+pub fn parse_range(header: Option<&str>, len: u64) -> RangeSpec {
+    let Some(spec) = header.map(str::trim).and_then(|h| h.strip_prefix("bytes=")) else {
+        return RangeSpec::Full;
+    };
+    let spec = spec.trim();
+    if spec.contains(',') {
+        return RangeSpec::Full;
+    }
+    let Some((a, b)) = spec.split_once('-') else {
+        return RangeSpec::Full;
+    };
+    let (a, b) = (a.trim(), b.trim());
+    if a.is_empty() {
+        // Suffix: the last n bytes.
+        let Ok(n) = b.parse::<u64>() else {
+            return RangeSpec::Full;
+        };
+        if n == 0 || len == 0 {
+            return RangeSpec::Unsatisfiable;
+        }
+        return RangeSpec::Part(len.saturating_sub(n), len - 1);
+    }
+    let Ok(start) = a.parse::<u64>() else {
+        return RangeSpec::Full;
+    };
+    let end = if b.is_empty() {
+        u64::MAX
+    } else {
+        match b.parse::<u64>() {
+            Ok(e) if e >= start => e,
+            _ => return RangeSpec::Full,
+        }
+    };
+    if start >= len {
+        return RangeSpec::Unsatisfiable;
+    }
+    RangeSpec::Part(start, end.min(len - 1))
+}
+
+pub async fn tile_file(State(state): S, Path(file): Path<String>, headers: HeaderMap) -> Response {
+    let Some(path) = state.maps.as_ref().and_then(|m| m.tile_path(&file)) else {
+        return ApiError::not_found("No map file with that name.").into_response();
+    };
+    let meta = match tokio::fs::metadata(&path).await {
+        Ok(m) => m,
+        Err(_) => return ApiError::not_found("No map file with that name.").into_response(),
+    };
+    let len = meta.len();
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let etag = format!("\"{len:x}-{mtime:x}\"");
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    let (status, start, end) = match parse_range(range, len) {
+        RangeSpec::Full => (StatusCode::OK, 0, len.saturating_sub(1)),
+        RangeSpec::Part(s, e) => (StatusCode::PARTIAL_CONTENT, s, e),
+        RangeSpec::Unsatisfiable => {
+            let mut r = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            let h = r.headers_mut();
+            h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{len}")) {
+                h.insert(header::CONTENT_RANGE, v);
+            }
+            return r;
+        }
+    };
+    let count = if len == 0 { 0 } else { end - start + 1 };
+    let mut f = match tokio::fs::File::open(&path).await {
+        Ok(f) => f,
+        Err(e) => return ApiError::internal(e).into_response(),
+    };
+    if start > 0
+        && let Err(e) = f.seek(std::io::SeekFrom::Start(start)).await
+    {
+        return ApiError::internal(e).into_response();
+    }
+    let body = Body::from_stream(async_stream::stream! {
+        let mut left = count;
+        let mut buf = vec![0u8; CHUNK];
+        while left > 0 {
+            let want = (left as usize).min(CHUNK);
+            match f.read(&mut buf[..want]).await {
+                Ok(0) => break,
+                Ok(n) => {
+                    left -= n as u64;
+                    yield Ok::<Bytes, std::io::Error>(Bytes::copy_from_slice(&buf[..n]));
+                }
+                Err(e) => {
+                    yield Err(e);
+                    break;
+                }
+            }
+        }
+    });
+    let mut b = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(header::CONTENT_LENGTH, count)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::ETAG, etag);
+    if status == StatusCode::PARTIAL_CONTENT {
+        b = b.header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"));
+    }
+    b.body(body)
+        .unwrap_or_else(|e| ApiError::internal(e).into_response())
+}
+
+// ---------- chat tool ----------
+
+/// Map tools and prompt, when a gazetteer is installed.
+pub fn chat_tools(state: &AppState) -> Option<(Value, String)> {
+    let m = state.maps.as_ref().filter(|m| m.has_gazetteer())?;
+    Some((
+        prepstick_maps::tools::definitions(),
+        prepstick_maps::tools::system_prompt(m),
+    ))
+}
+
+/// Append the map tools to the library's, and the map prompt to its prompt.
+pub fn merge_tools(
+    state: &AppState,
+    defs: Option<Value>,
+    prompt: String,
+) -> (Option<Value>, String) {
+    let Some((map_defs, map_prompt)) = chat_tools(state) else {
+        return (defs, prompt);
+    };
+    let mut all = match defs {
+        Some(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
+    if let Value::Array(m) = map_defs {
+        all.extend(m);
+    }
+    let prompt = if prompt.trim().is_empty() {
+        map_prompt
+    } else {
+        format!("{}\n{map_prompt}", prompt.trim_end())
+    };
+    (Some(Value::Array(all)), prompt)
+}
+
+pub fn is_map_tool(name: &str) -> bool {
+    prepstick_maps::tools::is_map_tool(name)
+}
+
+/// UI label for a tool call (map tools here, library tools in the library crate).
+pub fn tool_label(name: &str, arguments: &str) -> String {
+    if is_map_tool(name) {
+        prepstick_maps::tools::label(arguments)
+    } else {
+        prepstick_library::tools::label(name, arguments)
+    }
+}
+
+/// Run `find_place`. Returns the tool message content and what the UI should show.
+pub async fn find_place(state: &AppState, arguments: &str) -> (String, Option<ShowPlace>) {
+    let Some(m) = state.maps.clone().filter(|m| m.has_gazetteer()) else {
+        return (
+            "The map is not available right now. Answer without it.".into(),
+            None,
+        );
+    };
+    let pins = state.data.pins();
+    let args = arguments.to_string();
+    match tokio::task::spawn_blocking(move || {
+        let here = PinFile::load(&pins)
+            .ok()
+            .and_then(|f| f.here)
+            .map(|h| (h.lat, h.lon));
+        prepstick_maps::tools::execute(&m, &args, here)
+    })
+    .await
+    {
+        Ok(out) => (out.content, out.show),
+        Err(e) => {
+            tracing::error!("find_place failed: {e}");
+            ("The map search failed. Answer without it.".into(), None)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn range_parsing() {
+        use RangeSpec::*;
+        assert_eq!(parse_range(None, 100), Full);
+        assert_eq!(parse_range(Some("bytes=0-9"), 100), Part(0, 9));
+        assert_eq!(parse_range(Some("bytes=90-"), 100), Part(90, 99));
+        assert_eq!(parse_range(Some("bytes=90-500"), 100), Part(90, 99));
+        assert_eq!(parse_range(Some("bytes=-10"), 100), Part(90, 99));
+        assert_eq!(parse_range(Some("bytes=-500"), 100), Part(0, 99));
+        assert_eq!(parse_range(Some("bytes=100-"), 100), Unsatisfiable);
+        assert_eq!(parse_range(Some("bytes=-0"), 100), Unsatisfiable);
+        assert_eq!(parse_range(Some("bytes=0-1"), 0), Unsatisfiable);
+        assert_eq!(parse_range(Some("bytes=5-1"), 100), Full);
+        assert_eq!(parse_range(Some("bytes=0-1,5-6"), 100), Full);
+        assert_eq!(parse_range(Some("items=0-1"), 100), Full);
+        assert_eq!(parse_range(Some("bytes=x-1"), 100), Full);
+    }
+}

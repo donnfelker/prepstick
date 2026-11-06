@@ -2,6 +2,7 @@
 id: epa-emergency-disinfection-drinking-water
 title: Emergency Disinfection of Drinking Water
 source_url: https://www.epa.gov/ground-water-and-drinking-water/emergency-disinfection-drinking-water
+category: Water
 license: public-domain
 pack: seed
 weight: 1.5

@@ -11,6 +11,7 @@ build = "build.rs"
 [dependencies]
 prepstick-common.workspace = true
 prepstick-library.workspace = true
+prepstick-maps.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

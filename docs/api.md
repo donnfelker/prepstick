@@ -31,7 +31,8 @@ The server agent implements this; the UI agent builds against it. Change it only
   "active_model": { "id": "...", "display_name": "...", "tier": "standard", "small_model_notice": true, "license": "Apache-2.0", "size_bytes": 0, "file": "...", "sha256": "...", "context_length": 8192 },
   "models": [ /* ModelEntry for every model the host can run */ ],
   "library": { "packs": [ { "id": "essentials", "name": "Essentials", "date": "2026-11-01", "article_count": 0 } ], "available": true, "error": null },
-  "profile_warning": null
+  "profile_warning": null,
+  "maps": { "available": true, "regions": [ { "id": "buncombe-nc", "name": "Buncombe County, NC", "layers": ["basemap", "hillshade", "contours", "overlays"], "places": true, "size_bytes": 0 } ], "error": null }
 }
 ```
 `engine` is the serialized `EngineState` from `prepstick-common` (`state` is one of `not_started`, `no_model`, `loading`, `ready`, `failed`; `loading` has `progress` and `message`, `failed` has `message`). Leave `base_url` in; the UI ignores it. The UI polls this every second while `state` is `loading` or `not_started`, then every 10 s.
@@ -55,6 +56,7 @@ The server agent implements this; the UI agent builds against it. Change it only
 | `message` | `{ "user_message_id", "assistant_message_id" }` | first event |
 | `tool` | `{ "name", "label" }` | model called a tool; `label` is UI text like "Searching the library for “water purification”" |
 | `show_article` | `{ "article_id", "passage" }` | model asked to show this article; UI may open it beside the chat |
+| `show_place` | `{ "name", "kind", "lat", "lon", "zoom" }` | model called `find_place`; the best match. The UI shows a "Show <name> on the map" link that opens `#/map` there |
 | `delta` | `{ "text" }` | answer text, append in order |
 | `sources` | `{ "sources": [Source] }` | built by the server from articles the model opened; replaces any "Sources:" text the model wrote |
 | `done` | `{ "status": "complete" }` | end |
@@ -78,16 +80,16 @@ When the engine is not ready: `409 { "error": { "code": "engine_not_ready" } }`.
 - `POST /api/models/switch` body `{ "model_id" }` → `202`. Saves `model_id` in settings and sends `ControlEvent::SwitchModel`. The engine goes to `loading`; the UI shows progress from `/api/status`. Unknown or too-large model: `400`.
 
 ### Library
-- `GET /api/library/search?q=<query>&limit=<n>` → `[SearchHit]` (default limit 20, max 50).
-- `GET /api/library/articles/{id}` → `Article` (all passages, for the reader; the UI highlights `#<passage>`).
+- `GET /api/library/search?q=<query>&limit=<n>` → `[SearchHit + "category"]` (default limit 20, max 50). Hits from user documents have `origin: "documents"` and `pack: null`; the UI labels them "My documents". `category` is the article's browse category (`"Other"` when none).
+- `GET /api/library/articles/{id}` → `Article + "category" + "origin"` (all passages, for the reader; the UI highlights `#<passage>`). `origin` is `"library"` or `"documents"`.
 - `GET /api/library/packs` → `[PackInfo]`.
 - When the library failed to open, library and document endpoints return `503 library_unavailable` (`/api/status` shows `library.available: false` and `library.error`). Chat still works, without tools.
 
 ### Library browse (index without searching)
 In an emergency with no internet, people must be able to find stored material fast, without guessing search words. The browse index lists everything on the stick: packs, then topic categories, then articles A to Z, plus the user's own documents.
 
-- `GET /api/library/browse` → `{ "packs": [ { "id", "name", "date", "article_count", "categories": [ { "name", "article_count" } ] } ], "documents": { "count" } }`. Categories sorted by name; an article with no category is listed under "Other".
-- `GET /api/library/browse/articles?pack=<id>&category=<name>&letter=<A-Z or #>&title=<prefix>&offset=<n>&limit=<n>` → `{ "total", "offset", "articles": [ ArticleInfo + "category" ] }`. All filters optional, sorted by title (case-insensitive, leading "The"/"A" ignored is not required). `pack=documents` lists the user's documents. Default limit 100, max 500. `letter` counts per pack/category come from `GET /api/library/browse/letters?pack=&category=` → `{ "A": 12, "B": 3, ... , "#": 1 }`.
+- `GET /api/library/browse` → `{ "packs": [ { "id", "name", "date", "article_count", "categories": [ { "name", "article_count" } ] } ], "documents": { "count" } }`. Categories sorted by name, "Other" last; an article with no category is listed under "Other".
+- `GET /api/library/browse/articles?pack=<id>&category=<name>&letter=<A-Z or #>&title=<prefix>&offset=<n>&limit=<n>` → `{ "total", "offset", "articles": [ { "id", "title", "pack", "category", "source_url", "license", "credit", "origin", "passage_count" } ] }`. All filters optional, sorted by letter ("#" first, then A to Z), then title, case-insensitive (leading "The"/"A" is not ignored). A `letter` other than one character A to Z (any case) or `#` is `400 bad_request`. A `title` prefix fixes the letter. `pack=documents` lists the user's documents. Default limit 100, max 500. `letter` counts per pack/category come from `GET /api/library/browse/letters?pack=&category=` → `{ "A": 12, "B": 3, ... , "#": 1 }`.
 - `GET /api/library/articles/{id}` (above) also serves user documents (`doc-` ids).
 
 Library crate (owner: library agent): `articles.category` column filled from the `category:` front matter key (and the pack builder's own grouping, e.g. MedlinePlus health topic groups, FEMA manual title, "Medicines" for DailyMed); `Library::categories(pack: Option<&str>) -> Result<Vec<CategoryInfo { pack, name, article_count }>>`, `Library::list_articles(&ArticleQuery { pack, category, letter, title_prefix, offset, limit }) -> Result<ArticlePage { total, articles: Vec<ArticleInfo> }>`, `Library::letter_counts(pack, category) -> Result<BTreeMap<String, u64>>`. `ArticleInfo` gains `category: Option<String>`.
@@ -100,5 +102,19 @@ Library crate (owner: library agent): `articles.category` column filled from the
 ### About
 - `GET /api/about` → `{ "licenses": [ { "name", "license", "text" } ], "library_licenses_md": string }`. Read from `licenses/` and `library/LICENSES.md`; missing files give empty lists.
 
+### Maps
+Region packs live in `maps/` on the stick (see `docs/maps.md`). A missing folder means no regions, not an error. When `maps/` cannot be read, these endpoints return `503 maps_unavailable` (`/api/status` shows `maps.available: false` and `maps.error`).
+
+- `GET /maps/<file>.pmtiles` → the file, with HTTP range support: `Accept-Ranges: bytes`; one `Range: bytes=a-b`, `a-`, or `-n` gives `206` with `Content-Range: bytes a-b/<len>`; a start at or past the end gives `416` with `Content-Range: bytes */<len>`; no Range (or several ranges, or another unit) gives `200` with the whole file. Also `ETag` and `Cache-Control: no-cache`. Only `.pmtiles` files listed in `/api/maps` are served (anything else is `404`). Same session check as every other path.
+- `GET /api/maps` → `{ "regions": [MapRegion], "attribution": "© OpenStreetMap contributors", "attribution_md": string }`. `MapRegion` = `{ "id", "name", "built", "bounds": [w, s, e, n], "center": [lon, lat], "layers": [ { "kind": "basemap"|"hillshade"|"contours"|"overlays", "file", "url": "/maps/<file>", "size_bytes", "min_zoom", "max_zoom", "tile_type": "mvt"|"png", "bounds" } ], "gazetteer": { "file", "size_bytes", "place_count" } | null, "size_bytes", "attribution": [string] }`. `attribution_md` is `maps/ATTRIBUTION.md`.
+- `GET /api/maps/places?q=<query>&limit=<n>&lat=<lat>&lon=<lon>` → `[ { "name", "kind", "lat", "lon", "region", "distance_km"? } ]` (default limit 10, max 50). With `lat` and `lon`, results are sorted by straight-line distance and carry `distance_km`. `kind` is one of `city`, `town`, `village`, `hamlet`, `suburb`, `neighbourhood`, `locality`, `peak`, `water`, `hospital`, `clinic`, `pharmacy`, `fuel`, `police`, `fire_station`, `shelter`, `drinking_water`, `spring`. Kind words also match ("hospital", "gas station", "drugstore").
+- `GET /api/maps/pins` → `{ "version": 1, "pins": [Pin], "here": { "lat", "lon", "set_at" } | null }`. `Pin` = `{ "id", "name", "note", "lat", "lon", "created_at", "updated_at" }`. Stored in `data/pins.json`.
+- `POST /api/maps/pins` body `{ "name"?, "note"?, "lat", "lon" }` → `Pin` (`400` for a point off the map; up to 5,000 pins; name up to 200 characters, note up to 2,000).
+- `PATCH /api/maps/pins/{id}` body with any of `name`, `note`, `lat`, `lon` → `Pin`; `404` for an unknown id.
+- `DELETE /api/maps/pins/{id}` → `204`; `404` for an unknown id.
+- `PUT /api/maps/here` body `{ "lat", "lon" }` → `{ "lat", "lon", "set_at" }`: the manual "I'm here" spot (there is no GPS). `DELETE /api/maps/here` → `204`.
+
+Chat tool: when a gazetteer is installed, the model also gets `find_place(query, near?)`. It returns up to 5 matches with coordinates and straight-line distances from `near` (a town), or from the "I'm here" spot when `near` is not given, and the stream sends `show_place` for the best match.
+
 ### UI routes
-The SPA uses hash routes so the server only serves `/`: `#/chat/<id>`, `#/library`, `#/library/<id>?p=<passage>`, `#/documents`, `#/settings`, `#/about`. Rendered `prep://library/<id>#<passage>` links are rewritten to `#/library/<id>?p=<passage>`.
+The SPA uses hash routes so the server only serves `/`: `#/chat/<id>`, `#/library` (and `#/library?q=<query>`), `#/library/browse?pack=<id>&category=<name>&letter=<A-Z or %23>&title=<prefix>&all=1` (browse; `pack=documents` for the user's files; `all=1` lists a whole pack A to Z instead of its categories; the id `browse` is reserved), `#/library/<id>?p=<passage>`, `#/documents`, `#/map` (and `#/map?lat=<lat>&lon=<lon>&z=<zoom>&name=<label>` to open the map at a place with a marker), `#/settings`, `#/about`. Rendered `prep://library/<id>#<passage>` links are rewritten to `#/library/<id>?p=<passage>`.

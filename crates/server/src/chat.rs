@@ -28,6 +28,9 @@ pub const MAX_TOOL_ROUNDS: usize = 6;
 const SAVE_EVERY: Duration = Duration::from_secs(2);
 const DEFAULT_CONTEXT: u32 = 8192;
 
+/// Opening text of a tool-offering round held back before it counts as answer text.
+const PLAN_HOLD_CHARS: usize = 300;
+
 /// Appended to the newest question sent to the engine (see `run`).
 const SEARCH_REMINDER: &str = "(Search the library before you answer.)";
 
@@ -236,6 +239,8 @@ impl Job {
             None => (None, String::new(), None),
         };
 
+        let (tool_defs, tools_prompt) =
+            crate::maps_api::merge_tools(&self.state, tool_defs, tools_prompt);
         let system = if tools_prompt.trim().is_empty() {
             SYSTEM_PROMPT.to_string()
         } else {
@@ -309,9 +314,7 @@ impl Job {
                 RoundEnd::Answer => return Outcome::Complete,
                 RoundEnd::Tools(calls, text) => (calls, text),
             };
-            if !round_text.is_empty() {
-                need_gap = true;
-            }
+            // need_gap is set in stream_round only when this round showed text.
             messages.push(json!({
                 "role": "assistant",
                 "content": if round_text.is_empty() { Value::Null } else { Value::String(round_text) },
@@ -327,9 +330,23 @@ impl Job {
                 }
                 self.send(event(
                     "tool",
-                    json!({ "name": call.name, "label": prepstick_library::tools::label(&call.name, &call.arguments) }),
+                    json!({ "name": call.name, "label": crate::maps_api::tool_label(&call.name, &call.arguments) }),
                 ))
                 .await;
+                if crate::maps_api::is_map_tool(&call.name) {
+                    let (content, show) =
+                        crate::maps_api::find_place(&self.state, &call.arguments).await;
+                    if let Some(place) = show {
+                        self.send(event("show_place", json!(place))).await;
+                    }
+                    messages.push(json!({
+                        "role": "tool",
+                        "tool_call_id": call.id,
+                        "name": call.name,
+                        "content": content,
+                    }));
+                    continue;
+                }
                 let output = match tools.take() {
                     Some(mut t) => {
                         let (name, args) = (call.name.clone(), call.arguments.clone());
@@ -393,6 +410,13 @@ impl Job {
         let mut acc = ToolCallAccumulator::default();
         let mut round_text = String::new();
         let mut finish: Option<String> = None;
+        // When tools are on offer, models often write a planning line ("I will search
+        // the library...") before a tool call. Hold the round's opening text until it
+        // is clearly an answer (PLAN_HOLD_CHARS with no tool call) or a tool call shows
+        // it was planning, which is then dropped. The engine still gets it as context.
+        let tools_offered = body.get("tools").is_some();
+        let mut held = String::new();
+        let mut committed = !tools_offered;
         loop {
             let next = tokio::select! {
                 _ = self.cancel.cancelled() => return Err(Outcome::Stopped),
@@ -403,17 +427,13 @@ impl Job {
                 Ok(None) => break,
                 Ok(Some(Chunk::Content(text))) => {
                     round_text.push_str(&text);
-                    let piece = if *need_gap && !filter.is_empty() {
-                        *need_gap = false;
-                        format!("\n\n{}", text.trim_start())
-                    } else {
-                        text
-                    };
-                    if let Some(shown) = filter.push(&piece) {
-                        self.send(event("delta", json!({ "text": shown }))).await;
-                        if last_save.elapsed() >= SAVE_EVERY {
-                            *last_save = Instant::now();
-                            self.save(filter.emitted().to_string(), "stopped", None)
+                    if committed {
+                        self.emit(filter, need_gap, last_save, text).await;
+                    } else if acc.is_empty() {
+                        held.push_str(&text);
+                        if held.chars().count() >= PLAN_HOLD_CHARS {
+                            committed = true;
+                            self.emit(filter, need_gap, last_save, std::mem::take(&mut held))
                                 .await;
                         }
                     }
@@ -423,15 +443,51 @@ impl Job {
                     id,
                     name,
                     arguments,
-                })) => acc.add(index, id, name, arguments),
+                })) => {
+                    if !committed {
+                        held.clear();
+                    }
+                    acc.add(index, id, name, arguments)
+                }
                 Ok(Some(Chunk::Finish(reason))) => finish = Some(reason),
             }
         }
         // Some templates report "stop" even with tool calls; trust the calls.
         if !acc.is_empty() && finish.as_deref() != Some("length") {
+            if committed && !round_text.trim().is_empty() {
+                *need_gap = true;
+            }
             return Ok(RoundEnd::Tools(acc.finish(), round_text));
         }
+        if !held.is_empty() {
+            self.emit(filter, need_gap, last_save, held).await;
+        }
         Ok(RoundEnd::Answer)
+    }
+
+    /// Send answer text through the filter to the UI, with a paragraph break after
+    /// text shown in an earlier round, saving progress now and then.
+    async fn emit(
+        &self,
+        filter: &mut AnswerFilter,
+        need_gap: &mut bool,
+        last_save: &mut Instant,
+        text: String,
+    ) {
+        let piece = if *need_gap && !filter.is_empty() {
+            *need_gap = false;
+            format!("\n\n{}", text.trim_start())
+        } else {
+            text
+        };
+        if let Some(shown) = filter.push(&piece) {
+            self.send(event("delta", json!({ "text": shown }))).await;
+            if last_save.elapsed() >= SAVE_EVERY {
+                *last_save = Instant::now();
+                self.save(filter.emitted().to_string(), "stopped", None)
+                    .await;
+            }
+        }
     }
 
     async fn finish(

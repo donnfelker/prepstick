@@ -8,6 +8,8 @@
   import SettingsPage from './pages/SettingsPage.svelte';
   import AboutPage from './pages/AboutPage.svelte';
   import LibraryOnly from './pages/LibraryOnly.svelte';
+  import BrowsePage from './pages/BrowsePage.svelte';
+  import { browseHref } from './lib/links';
 
   const route = $derived(app.route);
   const warning = $derived(app.status?.profile_warning ?? null);
@@ -54,10 +56,25 @@
         {:else}
           <main class="scroll" id="main" tabindex="-1"><LibraryOnly /></main>
         {/if}
+      {:else if route.name === 'map'}
+        <main id="main" tabindex="-1" class="map-main">
+          <!-- MapLibre is large, so the map page loads only when opened. -->
+          {#await import('./pages/MapPage.svelte')}
+            <p class="map-loading" role="status">Loading the map…</p>
+          {:then m}
+            <m.default focus={route} />
+          {:catch}
+            <p class="map-loading" role="alert">The map could not be loaded.</p>
+          {/await}
+        </main>
       {:else}
         <main class="scroll" id="main" tabindex="-1">
           {#if route.name === 'library'}
             <LibraryPage q={route.q} />
+          {:else if route.name === 'browse'}
+            {#key browseHref(route)}
+              <BrowsePage loc={route} />
+            {/key}
           {:else if route.name === 'article'}
             {#key route.id}
               <ReaderPage id={route.id} passage={route.passage} />
@@ -139,5 +156,17 @@
   .skip:focus {
     left: 0.5rem;
     top: 0.5rem;
+  }
+  .map-main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .map-main > :global(*) {
+    flex: 1;
+    min-height: 0;
+  }
+  .map-loading {
+    padding: 1.5rem;
   }
 </style>

@@ -24,7 +24,7 @@ pub const MAX_UPLOAD_BYTES: u64 = 50 * 1024 * 1024;
 const DOC_EXTENSIONS: &[&str] = &["pdf", "txt", "md"];
 
 /// Run a library call on a blocking thread. A panic inside the library becomes a 500.
-async fn lib_call<T, F>(state: &AppState, f: F) -> ApiResult<T>
+pub(crate) async fn lib_call<T, F>(state: &AppState, f: F) -> ApiResult<T>
 where
     T: Send + 'static,
     F: FnOnce(&dyn LibraryBackend) -> anyhow::Result<T> + Send + 'static,
@@ -83,6 +83,7 @@ pub async fn status(State(state): S) -> Json<Value> {
             "error": state.library_error,
         },
         "profile_warning": state.profile_warning,
+        "maps": crate::maps_api::status(&state),
     }))
 }
 
@@ -230,25 +231,72 @@ pub struct SearchQuery {
     pub limit: Option<usize>,
 }
 
+/// A search hit plus its article's browse category (for the UI result list).
+#[derive(serde::Serialize)]
+pub struct SearchHitOut {
+    #[serde(flatten)]
+    pub hit: SearchHit,
+    pub category: Option<String>,
+}
+
 pub async fn search(
     State(state): S,
     Query(q): Query<SearchQuery>,
-) -> ApiResult<Json<Vec<SearchHit>>> {
+) -> ApiResult<Json<Vec<SearchHitOut>>> {
     let query = q.q.unwrap_or_default().trim().to_string();
     if query.is_empty() {
         return Ok(Json(Vec::new()));
     }
     let limit = q.limit.unwrap_or(20).clamp(1, 50);
     Ok(Json(
-        lib_call(&state, move |l| l.search(&query, limit)).await?,
+        lib_call(&state, move |l| {
+            let hits = l.search(&query, limit)?;
+            let mut cats = std::collections::HashMap::new();
+            let mut out = Vec::with_capacity(hits.len());
+            for hit in hits {
+                if !cats.contains_key(&hit.article_id) {
+                    let c = l.article_category(&hit.article_id).unwrap_or(None);
+                    cats.insert(hit.article_id.clone(), c);
+                }
+                let category = cats[&hit.article_id].clone();
+                out.push(SearchHitOut { hit, category });
+            }
+            Ok(out)
+        })
+        .await?,
     ))
 }
 
-pub async fn article(State(state): S, Path(id): Path<String>) -> ApiResult<Json<Article>> {
-    lib_call(&state, move |l| l.read_article(&id))
-        .await?
-        .map(Json)
-        .ok_or_else(|| ApiError::not_found("No article with that id."))
+/// An article plus where it sits in the browse index (for the reader's breadcrumb).
+#[derive(serde::Serialize)]
+pub struct ArticleOut {
+    #[serde(flatten)]
+    pub article: Article,
+    pub category: Option<String>,
+    /// "library" or "documents".
+    pub origin: &'static str,
+}
+
+pub async fn article(State(state): S, Path(id): Path<String>) -> ApiResult<Json<ArticleOut>> {
+    lib_call(&state, move |l| {
+        let Some(article) = l.read_article(&id)? else {
+            return Ok(None);
+        };
+        let category = l.article_category(&id).unwrap_or(None);
+        let origin = if id.starts_with(prepstick_library::DOC_PREFIX) {
+            "documents"
+        } else {
+            "library"
+        };
+        Ok(Some(ArticleOut {
+            article,
+            category,
+            origin,
+        }))
+    })
+    .await?
+    .map(Json)
+    .ok_or_else(|| ApiError::not_found("No article with that id."))
 }
 
 pub async fn packs(State(state): S) -> ApiResult<Json<Vec<PackInfo>>> {

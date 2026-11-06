@@ -2,6 +2,7 @@
 id: ready-gov-build-a-kit
 title: Build A Kit
 source_url: https://www.ready.gov/kit
+category: Emergency kits
 license: public-domain
 pack: seed
 weight: 1.5

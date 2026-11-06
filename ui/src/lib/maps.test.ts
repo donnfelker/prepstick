@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { decodeTerrainRgb, ElevationSampler, formatElevation, tilePixel } from './elevation';
+import { buildStyle, DEFAULT_TOGGLES, glyphsUrl, pmtilesUrl, toggleLayerIds } from './mapstyle';
+import { mapHref, parseHash } from './links';
+import type { MapRegion } from './types';
+import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+
+const region: MapRegion = {
+  id: 'test',
+  name: 'Test County',
+  built: '2026-11-05',
+  bounds: [-82.9, 35.4, -82.2, 35.9],
+  center: [-82.55, 35.65],
+  gazetteer: null,
+  size_bytes: 1,
+  attribution: ['© OpenStreetMap contributors'],
+  layers: ['basemap', 'hillshade', 'contours', 'overlays'].map((kind) => ({
+    kind,
+    file: `${kind}-test.pmtiles`,
+    url: `/maps/${kind}-test.pmtiles`,
+    size_bytes: 1,
+    min_zoom: 0,
+    max_zoom: 13,
+    tile_type: kind === 'hillshade' ? 'png' : 'mvt',
+    bounds: [-82.9, 35.4, -82.2, 35.9] as [number, number, number, number],
+  })),
+};
+
+const empty = { type: 'FeatureCollection' as const, features: [] };
+
+describe('terrain-rgb', () => {
+  it('decodes heights', () => {
+    expect(decodeTerrainRgb(1, 134, 160)).toBeCloseTo(0, 5);
+    expect(formatElevation(2037)).toBe('6,683 ft (2,037 m)');
+  });
+  it('finds the tile and pixel', () => {
+    const t = tilePixel(-82.5515, 35.5951, 13);
+    expect([t.x, t.y]).toEqual([2217, 3228]);
+    expect(t.px).toBeGreaterThanOrEqual(0);
+    expect(t.px).toBeLessThan(256);
+  });
+  it('returns null outside the data', async () => {
+    const s = new ElevationSampler({ getZxy: async () => undefined }, 5, 13, [-82.9, 35.4, -82.2, 35.9]);
+    expect(await s.at(0, 0, 12)).toBeNull();
+    expect(await s.at(-82.5, 35.6, 12)).toBeNull();
+  });
+});
+
+describe('map style', () => {
+  const style = buildStyle({
+    origin: 'http://127.0.0.1:4321',
+    basePath: '/',
+    regions: [region],
+    theme: 'light',
+    toggles: { ...DEFAULT_TOGGLES, flood: false },
+    pins: empty,
+    here: empty,
+    focus: empty,
+  });
+
+  it('only points at this server', () => {
+    const json = JSON.stringify(style);
+    const urls = json.match(/[a-z]+:\/\/[^"]+/g) ?? [];
+    expect(urls.length).toBeGreaterThan(0);
+    for (const u of urls) {
+      expect(u.startsWith('pmtiles://http://127.0.0.1:4321/maps/') || u.startsWith('http://127.0.0.1:4321/glyphs/')).toBe(true);
+    }
+    expect(style.sprite).toBeUndefined();
+    expect(style.glyphs).toBe(glyphsUrl('http://127.0.0.1:4321', '/'));
+  });
+
+  it('passes the MapLibre style validator', () => {
+    expect(validateStyleMin(style).map((e) => e.message)).toEqual([]);
+  });
+
+  it('wires sources and toggles', () => {
+    expect(style.sources['hillshade-test']).toMatchObject({ type: 'raster-dem', encoding: 'mapbox' });
+    expect(style.sources['basemap-test']).toMatchObject({ type: 'vector', url: pmtilesUrl('http://127.0.0.1:4321', '/maps/basemap-test.pmtiles') });
+    const flood = style.layers.find((l) => l.id === 'flood-test');
+    expect(flood?.layout).toMatchObject({ visibility: 'none' });
+    const ids = new Set(style.layers.map((l) => l.id));
+    for (const t of ['hillshade', 'contours', 'flood', 'shelters', 'hospitals', 'water', 'pois', 'pins'] as const) {
+      for (const id of toggleLayerIds([region], t)) expect(ids.has(id)).toBe(true);
+    }
+    expect(ids.has('pins') && ids.has('here') && ids.has('focus')).toBe(true);
+  });
+
+  it('builds a dark style too', () => {
+    const dark = buildStyle({
+      origin: 'http://127.0.0.1:1',
+      basePath: '/',
+      regions: [region],
+      theme: 'dark',
+      toggles: DEFAULT_TOGGLES,
+      pins: empty,
+      here: empty,
+      focus: empty,
+    });
+    const bg = dark.layers[0] as unknown as { paint: Record<string, string> };
+    expect(bg.paint['background-color']).not.toBe((style.layers[0] as unknown as { paint: Record<string, string> }).paint['background-color']);
+  });
+});
+
+describe('map route', () => {
+  it('parses and builds map links', () => {
+    expect(parseHash('#/map')).toEqual({ name: 'map', lat: null, lon: null, zoom: null, label: '' });
+    const href = mapHref({ lat: 35.5776, lon: -82.549, zoom: 14, label: 'Mission Hospital' });
+    expect(parseHash(href)).toEqual({ name: 'map', lat: 35.5776, lon: -82.549, zoom: 14, label: 'Mission Hospital' });
+    expect(parseHash('#/map?lat=999&lon=1')).toMatchObject({ lat: null, lon: null });
+  });
+});

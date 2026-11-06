@@ -17,7 +17,7 @@
 //! not change while the app runs. A missing bundled index means zero packs, not an
 //! error. The documents index is read-write in WAL mode.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
@@ -89,6 +89,49 @@ pub struct ArticleInfo {
     /// "library" or "documents".
     pub origin: String,
     pub passage_count: u32,
+    /// Browse category. "Other" when the source gave none (and for user documents).
+    pub category: Option<String>,
+}
+
+/// Pseudo pack id for browsing the user's documents.
+pub const DOCUMENTS_PACK: &str = "documents";
+/// Browse page size when `ArticleQuery::limit` is 0.
+pub const BROWSE_DEFAULT_LIMIT: u64 = 100;
+/// Largest browse page.
+pub const BROWSE_MAX_LIMIT: u64 = 500;
+
+/// One browse category in one pack.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CategoryInfo {
+    /// Pack id, or "documents" for the user's documents.
+    pub pack: String,
+    /// Category name; "Other" for articles with none.
+    pub name: String,
+    pub article_count: u64,
+}
+
+/// Filters for [`Library::list_articles`]. Every field is optional.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ArticleQuery {
+    /// Pack id. `None` lists every bundled pack; "documents" lists user documents.
+    pub pack: Option<String>,
+    pub category: Option<String>,
+    /// "A" to "Z" (any case) or "#" for titles that start with anything else.
+    pub letter: Option<String>,
+    /// Case-insensitive title prefix.
+    pub title_prefix: Option<String>,
+    pub offset: u64,
+    /// 0 means [`BROWSE_DEFAULT_LIMIT`]; capped at [`BROWSE_MAX_LIMIT`].
+    pub limit: u64,
+}
+
+/// One page of [`Library::list_articles`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ArticlePage {
+    /// Matching articles across all pages.
+    pub total: u64,
+    pub articles: Vec<ArticleInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -121,6 +164,8 @@ pub enum HitText {
 
 pub struct Library {
     bundled: Option<Mutex<Connection>>,
+    /// The bundled index has the schema v2 browse columns and `browse_counts`.
+    bundled_browse: bool,
     documents: Mutex<Connection>,
 }
 
@@ -136,12 +181,13 @@ pub fn document_id(file_name: &str) -> String {
 
 impl Library {
     pub fn open(library_index: &Path, documents_index: &Path) -> anyhow::Result<Self> {
-        let bundled = if library_index.is_file() {
+        let (bundled, bundled_browse) = if library_index.is_file() {
             let conn = open_read_only(library_index)?;
             schema::check_version(&conn, "the library index")?;
-            Some(Mutex::new(conn))
+            let browse = schema::has_browse_columns(&conn)?;
+            (Some(Mutex::new(conn)), browse)
         } else {
-            None
+            (None, false)
         };
 
         if let Some(parent) = documents_index.parent()
@@ -156,8 +202,15 @@ impl Library {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         schema::create_documents(&conn)?;
+        if schema::text_normalization(&conn).as_deref() != Some(schema::TEXT_NORMALIZATION) {
+            // Indexed before NFKC normalization: drop the rows so the next
+            // `sync_documents` re-indexes every file from `data/documents/`.
+            clear_documents(&conn)?;
+            schema::set_text_normalization(&conn)?;
+        }
         Ok(Self {
             bundled,
+            bundled_browse,
             documents: Mutex::new(conn),
         })
     }
@@ -206,14 +259,13 @@ impl Library {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let mut hits = Vec::new();
-        if let Some(b) = &self.bundled {
-            hits.extend(search_db(&lock(b), &expr, limit, text)?);
-        }
-        hits.extend(search_db(&lock(&self.documents), &expr, limit, text)?);
-        hits.sort_by(|a, b| b.score.total_cmp(&a.score));
-        hits.truncate(limit);
-        Ok(hits)
+        let terms = query::query_terms(query);
+        let library = match &self.bundled {
+            Some(b) => search_db(&lock(b), &expr, &terms, limit, text)?,
+            None => Vec::new(),
+        };
+        let documents = search_db(&lock(&self.documents), &expr, &terms, limit, text)?;
+        Ok(merge_hits(library, documents, limit))
     }
 
     pub fn read_article(&self, id: &str) -> anyhow::Result<Option<Article>> {
@@ -222,7 +274,7 @@ impl Library {
             None => return Ok(None),
         };
         let conn = lock(conn);
-        let info = article_info(&conn, id)?;
+        let info = article_info(&conn, id, self.browse_for(id))?;
         let Some(info) = info else { return Ok(None) };
         let mut stmt =
             conn.prepare("SELECT idx, text FROM passages WHERE article_id = ?1 ORDER BY idx")?;
@@ -248,7 +300,7 @@ impl Library {
     /// Metadata for one article, without its passages.
     pub fn article_info(&self, id: &str) -> anyhow::Result<Option<ArticleInfo>> {
         match self.db_for(id) {
-            Some(c) => article_info(&lock(c), id),
+            Some(c) => article_info(&lock(c), id, self.browse_for(id)),
             None => Ok(None),
         }
     }
@@ -300,6 +352,7 @@ impl Library {
                 credit: None,
                 origin: schema::ORIGIN_DOCUMENTS,
                 weight: schema::WEIGHT_DOCUMENTS,
+                category: None,
             },
             &passages,
         )?;
@@ -417,6 +470,180 @@ impl Library {
         Ok(())
     }
 
+    /// Pack ids, categories with counts, sorted by pack then category name ("Other"
+    /// last). `pack = None` lists every bundled pack; `Some("documents")` lists the
+    /// user's documents (all in "Other").
+    pub fn categories(&self, pack: Option<&str>) -> anyhow::Result<Vec<CategoryInfo>> {
+        let map = |r: &rusqlite::Row<'_>| {
+            Ok(CategoryInfo {
+                pack: r.get(0)?,
+                name: r.get(1)?,
+                article_count: r.get::<_, i64>(2)?.max(0) as u64,
+            })
+        };
+        if pack == Some(DOCUMENTS_PACK) {
+            let conn = lock(&self.documents);
+            let mut stmt = conn.prepare_cached(
+                "SELECT ?1, category, COUNT(*) FROM articles GROUP BY category
+                 ORDER BY category = 'Other', category COLLATE NOCASE",
+            )?;
+            return Ok(stmt
+                .query_map([DOCUMENTS_PACK], map)?
+                .collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+        let Some(b) = &self.bundled else {
+            return Ok(Vec::new());
+        };
+        let conn = lock(b);
+        let sql = if self.bundled_browse {
+            "SELECT pack, category, SUM(n) FROM browse_counts WHERE (?1 IS NULL OR pack = ?1)
+             GROUP BY pack, category
+             ORDER BY pack, category = 'Other', category COLLATE NOCASE"
+        } else {
+            "SELECT pack, 'Other', COUNT(*) FROM articles WHERE (?1 IS NULL OR pack = ?1)
+             GROUP BY pack ORDER BY pack"
+        };
+        let mut stmt = conn.prepare_cached(sql)?;
+        Ok(stmt
+            .query_map([pack], map)?
+            .collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Article counts per browse letter (`A` to `Z`, `#`), only letters with articles.
+    /// Same `pack` rules as [`Library::categories`].
+    pub fn letter_counts(
+        &self,
+        pack: Option<&str>,
+        category: Option<&str>,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        let rows: Vec<(String, i64)> = if pack == Some(DOCUMENTS_PACK) {
+            let conn = lock(&self.documents);
+            let mut stmt = conn.prepare_cached(
+                "SELECT letter, COUNT(*) FROM articles WHERE (?1 IS NULL OR category = ?1)
+                 GROUP BY letter",
+            )?;
+            stmt.query_map([category], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        } else {
+            let Some(b) = &self.bundled else {
+                return Ok(BTreeMap::new());
+            };
+            let conn = lock(b);
+            if self.bundled_browse {
+                let mut stmt = conn.prepare_cached(
+                    "SELECT letter, SUM(n) FROM browse_counts
+                     WHERE (?1 IS NULL OR pack = ?1) AND (?2 IS NULL OR category = ?2)
+                     GROUP BY letter",
+                )?;
+                stmt.query_map(params![pack, category], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?
+            } else {
+                legacy_rows(&conn, pack, category)?
+                    .into_iter()
+                    .map(|i| (schema::title_letter(&i.title), 1))
+                    .collect()
+            }
+        };
+        let mut out = BTreeMap::new();
+        for (letter, n) in rows {
+            if n > 0 {
+                *out.entry(letter).or_insert(0) += n as u64;
+            }
+        }
+        Ok(out)
+    }
+
+    /// One page of articles for the browse view, sorted by letter (`#` first, then
+    /// `A` to `Z`) and then title, case-insensitive. Same `pack` rules as
+    /// [`Library::categories`]. `limit` 0 means [`BROWSE_DEFAULT_LIMIT`]; larger
+    /// values are capped at [`BROWSE_MAX_LIMIT`]. An invalid `letter` is an error.
+    pub fn list_articles(&self, q: &ArticleQuery) -> anyhow::Result<ArticlePage> {
+        let limit = match q.limit {
+            0 => BROWSE_DEFAULT_LIMIT,
+            n => n.min(BROWSE_MAX_LIMIT),
+        };
+        let mut letter = q.letter.as_deref().map(normalize_letter).transpose()?;
+        let prefix = q
+            .title_prefix
+            .as_deref()
+            .map(str::trim_start)
+            .filter(|p| !p.is_empty());
+        if let Some(p) = prefix {
+            // A title prefix fixes the letter, which keeps the query on an index.
+            let pl = schema::title_letter(p);
+            if letter.as_ref().is_some_and(|l| *l != pl) {
+                return Ok(ArticlePage::default());
+            }
+            letter = Some(pl);
+        }
+        let docs = q.pack.as_deref() == Some(DOCUMENTS_PACK);
+        let (db, browse) = if docs {
+            (&self.documents, true)
+        } else {
+            match &self.bundled {
+                Some(b) => (b, self.bundled_browse),
+                None => return Ok(ArticlePage::default()),
+            }
+        };
+        let conn = lock(db);
+        let pack = if docs { None } else { q.pack.as_deref() };
+        let category = q.category.as_deref();
+
+        if !browse {
+            let mut rows: Vec<ArticleInfo> = legacy_rows(&conn, pack, category)?
+                .into_iter()
+                .filter(|i| {
+                    letter
+                        .as_deref()
+                        .is_none_or(|l| schema::title_letter(&i.title) == l)
+                        && prefix
+                            .is_none_or(|p| i.title.to_lowercase().starts_with(&p.to_lowercase()))
+                })
+                .collect();
+            rows.sort_by_cached_key(|i| (schema::title_letter(&i.title), i.title.to_lowercase()));
+            let total = rows.len() as u64;
+            let articles = rows
+                .into_iter()
+                .skip(q.offset.min(usize::MAX as u64) as usize)
+                .take(limit as usize)
+                .collect();
+            return Ok(ArticlePage { total, articles });
+        }
+
+        let (where_sql, args) = browse_where(pack, category, letter.as_deref(), prefix);
+        let total: i64 = if prefix.is_none() && !docs {
+            // Precomputed by the builder; no scan even for a 900k article pack.
+            let mut stmt = conn.prepare_cached(
+                "SELECT COALESCE(SUM(n), 0) FROM browse_counts
+                 WHERE (?1 IS NULL OR pack = ?1) AND (?2 IS NULL OR category = ?2)
+                   AND (?3 IS NULL OR letter = ?3)",
+            )?;
+            stmt.query_row(params![pack, category, letter], |r| r.get(0))?
+        } else {
+            let sql = format!("SELECT COUNT(*) FROM articles a {where_sql}");
+            let mut stmt = conn.prepare_cached(&sql)?;
+            stmt.query_row(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?
+        };
+        let sql = browse_select_sql(&where_sql);
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let mut all = args.clone();
+        all.push(rusqlite::types::Value::Integer(limit as i64));
+        all.push(rusqlite::types::Value::Integer(
+            q.offset.min(i64::MAX as u64) as i64,
+        ));
+        let articles = stmt
+            .query_map(rusqlite::params_from_iter(all.iter()), info_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ArticlePage {
+            total: total.max(0) as u64,
+            articles,
+        })
+    }
+
+    fn browse_for(&self, id: &str) -> bool {
+        id.starts_with(DOC_PREFIX) || self.bundled_browse
+    }
+
     fn db_for(&self, id: &str) -> Option<&Mutex<Connection>> {
         if id.starts_with(DOC_PREFIX) {
             Some(&self.documents)
@@ -424,6 +651,20 @@ impl Library {
             self.bundled.as_ref()
         }
     }
+}
+
+/// Remove every user document's index rows (the files are untouched).
+fn clear_documents(conn: &Connection) -> Result<()> {
+    let ids: Vec<String> = {
+        let mut stmt = conn.prepare("SELECT id FROM articles")?;
+        stmt.query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for id in ids {
+        schema::delete_article(conn, &id)?;
+        conn.execute("DELETE FROM documents WHERE id = ?1", [&id])?;
+    }
+    Ok(())
 }
 
 fn lock(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
@@ -439,61 +680,211 @@ fn mtime_ns(meta: &std::fs::Metadata) -> i64 {
         .unwrap_or(0)
 }
 
-fn article_info(conn: &Connection, id: &str) -> Result<Option<ArticleInfo>> {
-    Ok(conn
-        .query_row(
-            "SELECT a.id, a.title, a.pack, a.source_url, a.license, a.credit, a.origin,
-                    (SELECT COUNT(*) FROM passages p WHERE p.article_id = a.id)
-             FROM articles a WHERE a.id = ?1",
-            [id],
-            |r| {
-                Ok(ArticleInfo {
-                    id: r.get(0)?,
-                    title: r.get(1)?,
-                    pack: r.get(2)?,
-                    source_url: r.get(3)?,
-                    license: r.get(4)?,
-                    credit: r.get(5)?,
-                    origin: r.get(6)?,
-                    passage_count: r.get::<_, i64>(7)?.max(0) as u32,
-                })
-            },
-        )
-        .optional()?)
+fn article_info(conn: &Connection, id: &str, browse: bool) -> Result<Option<ArticleInfo>> {
+    let sql = format!(
+        "SELECT {INFO_COLUMNS} FROM articles a WHERE a.id = ?1",
+        INFO_COLUMNS = info_columns(browse)
+    );
+    Ok(conn.query_row(&sql, [id], info_from_row).optional()?)
+}
+
+/// Columns read by [`info_from_row`], for a schema with or without `category`.
+fn info_columns(browse: bool) -> &'static str {
+    if browse {
+        "a.id, a.title, a.pack, a.source_url, a.license, a.credit, a.origin,
+         (SELECT COUNT(*) FROM passages p WHERE p.article_id = a.id), a.category"
+    } else {
+        "a.id, a.title, a.pack, a.source_url, a.license, a.credit, a.origin,
+         (SELECT COUNT(*) FROM passages p WHERE p.article_id = a.id), 'Other'"
+    }
+}
+
+/// `letter` as stored: `A` to `Z` (case-insensitive input) or `#`.
+fn normalize_letter(l: &str) -> Result<String> {
+    let t = l.trim();
+    let mut chars = t.chars();
+    match (chars.next(), chars.next()) {
+        (Some('#'), None) => Ok("#".into()),
+        (Some(c), None) if c.is_ascii_alphabetic() => Ok(c.to_ascii_uppercase().to_string()),
+        _ => bail!("letter must be A to Z or #, got {l:?}"),
+    }
+}
+
+/// WHERE clause and arguments for a browse query on a schema v2 database.
+fn browse_where(
+    pack: Option<&str>,
+    category: Option<&str>,
+    letter: Option<&str>,
+    prefix: Option<&str>,
+) -> (String, Vec<rusqlite::types::Value>) {
+    use rusqlite::types::Value;
+    let mut conds = Vec::new();
+    let mut args = Vec::new();
+    if let Some(p) = pack {
+        conds.push("a.pack = ?");
+        args.push(Value::Text(p.to_string()));
+    }
+    if let Some(c) = category {
+        conds.push("a.category = ?");
+        args.push(Value::Text(c.to_string()));
+    }
+    if let Some(l) = letter {
+        conds.push("a.letter = ?");
+        args.push(Value::Text(l.to_string()));
+    }
+    if let Some(p) = prefix {
+        // A range on the NOCASE title index. U+10FFFF sorts after any continuation.
+        conds.push("a.title >= ? COLLATE NOCASE AND a.title < ? COLLATE NOCASE");
+        args.push(Value::Text(p.to_string()));
+        args.push(Value::Text(format!("{p}\u{10FFFF}")));
+    }
+    let sql = if conds.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", conds.join(" AND "))
+    };
+    (sql, args)
+}
+
+fn browse_select_sql(where_sql: &str) -> String {
+    format!(
+        "SELECT {} FROM articles a {where_sql}
+         ORDER BY a.letter, a.title COLLATE NOCASE LIMIT ? OFFSET ?",
+        info_columns(true)
+    )
+}
+
+/// Every article in a schema v1 index matching `pack` (categories are all "Other").
+fn legacy_rows(
+    conn: &Connection,
+    pack: Option<&str>,
+    category: Option<&str>,
+) -> Result<Vec<ArticleInfo>> {
+    if category.is_some_and(|c| c != schema::CATEGORY_OTHER) {
+        return Ok(Vec::new());
+    }
+    let sql = format!(
+        "SELECT {} FROM articles a WHERE (?1 IS NULL OR a.pack = ?1)",
+        info_columns(false)
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    Ok(stmt
+        .query_map([pack], info_from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ArticleInfo> {
+    Ok(ArticleInfo {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        pack: r.get(2)?,
+        source_url: r.get(3)?,
+        license: r.get(4)?,
+        credit: r.get(5)?,
+        origin: r.get(6)?,
+        passage_count: r.get::<_, i64>(7)?.max(0) as u32,
+        category: r.get(8)?,
+    })
+}
+
+/// One database's hit with its raw BM25 relevance (positive, higher is better) and
+/// source weight, before scores are made comparable across databases.
+struct RawHit {
+    hit: SearchHit,
+    relevance: f64,
+    weight: f64,
+    /// Share of the query's words in the passage and title (see [`query::coverage`]).
+    coverage: f64,
 }
 
 /// Top passages from one database. BM25 picks a candidate set (oversampled so the
-/// source weight can reorder it), then the score is `-bm25 * weight` (higher is better).
-fn search_db(conn: &Connection, expr: &str, limit: usize, text: HitText) -> Result<Vec<SearchHit>> {
+/// source weight can reorder it), then passages are ordered by `-bm25 * weight`.
+fn search_db(
+    conn: &Connection,
+    expr: &str,
+    terms: &[String],
+    limit: usize,
+    text: HitText,
+) -> Result<Vec<RawHit>> {
     let text_col = match text {
         HitText::Snippet => "m.snip",
         HitText::Full => "p.text",
     };
     let sql = format!(
-        "SELECT p.article_id, p.idx, a.title, {text_col}, -m.r * a.weight AS score, a.origin, a.pack
+        "SELECT p.article_id, p.idx, a.title, {text_col}, -m.r AS rel, a.weight, a.origin, a.pack,
+                p.text
          FROM (SELECT rowid AS pid, bm25(passages_fts, 2.0, 1.0) AS r,
                       snippet(passages_fts, 1, '', '', '…', 40) AS snip
                FROM passages_fts WHERE passages_fts MATCH ?1 ORDER BY r LIMIT ?2) m
          JOIN passages p ON p.pid = m.pid
          JOIN articles a ON a.id = p.article_id
-         ORDER BY score DESC LIMIT ?3"
+         ORDER BY rel * a.weight DESC LIMIT ?3"
     );
     let candidates = (limit.saturating_mul(4)).max(20) as i64;
     let mut stmt = conn.prepare_cached(&sql)?;
     let hits = stmt
         .query_map(params![expr, candidates, limit as i64], |r| {
-            Ok(SearchHit {
-                article_id: r.get(0)?,
-                passage: r.get::<_, i64>(1)? as u32,
-                title: r.get(2)?,
-                text: r.get(3)?,
-                score: r.get(4)?,
-                origin: r.get(5)?,
-                pack: r.get(6)?,
+            let relevance: f64 = r.get(4)?;
+            let weight: f64 = r.get(5)?;
+            let title: String = r.get(2)?;
+            let full: String = r.get(8)?;
+            let coverage = query::coverage(terms, &title, &full);
+            Ok(RawHit {
+                hit: SearchHit {
+                    article_id: r.get(0)?,
+                    passage: r.get::<_, i64>(1)? as u32,
+                    title: r.get(2)?,
+                    text: r.get(3)?,
+                    score: relevance * weight,
+                    origin: r.get(6)?,
+                    pack: r.get(7)?,
+                },
+                relevance,
+                weight,
+                coverage,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(hits)
+}
+
+/// Share of the result list kept for user documents when they match (one in three).
+pub const DOCUMENT_SHARE_DIVISOR: usize = 3;
+
+/// Merge library and document hits into one list of `limit`.
+///
+/// Raw BM25 values are not comparable across the two databases: IDF depends on each
+/// database's size, and FTS5 clamps it to 1e-6 when a term is in half the rows, so a
+/// small documents index scores around 1e-6 against about 10 for the library. So
+/// each hit's score is `weight * coverage * (0.5 + 0.5 * relevance / best)`, where
+/// `coverage` is the share of query words the passage contains (comparable across
+/// databases) and `relevance / best` is BM25 scaled so each database's best hit is
+/// 1.0. Matching user documents also keep at least `limit / 3` places (rounded up)
+/// when they have that many hits, so they never drop out behind a large library.
+fn merge_hits(library: Vec<RawHit>, documents: Vec<RawHit>, limit: usize) -> Vec<SearchHit> {
+    fn normalize(hits: Vec<RawHit>) -> Vec<SearchHit> {
+        let best = hits.iter().map(|h| h.relevance).fold(0.0_f64, f64::max);
+        hits.into_iter()
+            .map(|mut h| {
+                let rel = if best > 0.0 { h.relevance / best } else { 1.0 };
+                h.hit.score = h.weight * h.coverage.max(0.05) * (0.5 + 0.5 * rel);
+                h.hit
+            })
+            .collect()
+    }
+    let by_score = |a: &SearchHit, b: &SearchHit| b.score.total_cmp(&a.score);
+    let mut lib = normalize(library);
+    let mut docs = normalize(documents);
+    lib.sort_by(by_score);
+    docs.sort_by(by_score);
+
+    let share = limit.div_ceil(DOCUMENT_SHARE_DIVISOR).min(docs.len());
+    let mut out: Vec<SearchHit> = docs.drain(..share).collect();
+    let mut rest: Vec<SearchHit> = lib.into_iter().chain(docs).collect();
+    rest.sort_by(by_score);
+    out.extend(rest.into_iter().take(limit.saturating_sub(out.len())));
+    out.sort_by(by_score);
+    out
 }
 
 /// Open an index read-only and immutable. Falls back to a plain read-only open if
@@ -558,6 +949,391 @@ mod tests {
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         );
         assert_ne!(a, document_id("other.pdf"));
+    }
+
+    fn browse_fixture() -> (tempfile::TempDir, Library) {
+        let dir = tempfile::tempdir().unwrap();
+        let mk = |pack: &str, files: &[(&str, &str, Option<&str>)]| {
+            let p = dir.path().join(pack);
+            std::fs::create_dir_all(&p).unwrap();
+            std::fs::write(
+                p.join("pack.toml"),
+                format!("id = \"{pack}\"\nname = \"{pack}\"\ndate = \"2026-11-05\"\n"),
+            )
+            .unwrap();
+            for (id, title, cat) in files {
+                let cat = cat.map(|c| format!("category: {c}\n")).unwrap_or_default();
+                std::fs::write(
+                    p.join(format!("{id}.md")),
+                    format!(
+                        "---\nid: {id}\ntitle: {title}\nsource_url: https://www.ready.gov/{id}\nlicense: public-domain\n{cat}---\n# {title}\n\nSome text about {title}.\n"
+                    ),
+                )
+                .unwrap();
+            }
+            p
+        };
+        let a = mk(
+            "alpha",
+            &[
+                ("a-water", "water storage", Some("Water")),
+                ("a-boil", "Boil water", Some("Water")),
+                ("a-bleach", "Bleach", Some("Water")),
+                ("a-food", "Food safety", Some("Food")),
+                ("a-3m", "3M masks", None),
+                ("a-emile", "Émile", None),
+            ],
+        );
+        let b = mk("beta", &[("b-wells", "Wells", Some("Water"))]);
+        let out = dir.path().join("out");
+        build::build_library(&[a, b], &out).unwrap();
+        let lib = Library::open(
+            &out.join("index/library.sqlite"),
+            &dir.path().join("docs/documents.sqlite"),
+        )
+        .unwrap();
+        (dir, lib)
+    }
+
+    fn q(pack: Option<&str>) -> ArticleQuery {
+        ArticleQuery {
+            pack: pack.map(Into::into),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn browse_categories_and_letters() {
+        let (_d, lib) = browse_fixture();
+        let cats = lib.categories(Some("alpha")).unwrap();
+        let names: Vec<(&str, u64)> = cats
+            .iter()
+            .map(|c| (c.name.as_str(), c.article_count))
+            .collect();
+        assert_eq!(names, vec![("Food", 1), ("Water", 3), ("Other", 2)]);
+        assert_eq!(lib.categories(None).unwrap().len(), 4);
+        assert!(lib.categories(Some("nope")).unwrap().is_empty());
+
+        let letters = lib.letter_counts(Some("alpha"), None).unwrap();
+        assert_eq!(letters.get("B"), Some(&2));
+        assert_eq!(letters.get("E"), Some(&1));
+        assert_eq!(letters.get("#"), Some(&1));
+        assert_eq!(letters.get("Z"), None);
+        let water = lib.letter_counts(None, Some("Water")).unwrap();
+        assert_eq!(water.values().sum::<u64>(), 4);
+
+        let info = lib.article_info("a-boil").unwrap().unwrap();
+        assert_eq!(info.category.as_deref(), Some("Water"));
+        assert_eq!(
+            lib.article_info("a-3m")
+                .unwrap()
+                .unwrap()
+                .category
+                .as_deref(),
+            Some("Other")
+        );
+    }
+
+    #[test]
+    fn browse_lists_pages_in_title_order() {
+        let (_d, lib) = browse_fixture();
+        let page = lib.list_articles(&q(Some("alpha"))).unwrap();
+        assert_eq!(page.total, 6);
+        let titles: Vec<&str> = page.articles.iter().map(|a| a.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            vec![
+                "3M masks",
+                "Bleach",
+                "Boil water",
+                "Émile",
+                "Food safety",
+                "water storage"
+            ]
+        );
+        assert_eq!(page.articles[1].passage_count, 1);
+
+        let mut p2 = q(Some("alpha"));
+        p2.offset = 4;
+        p2.limit = 1;
+        let page = lib.list_articles(&p2).unwrap();
+        assert_eq!(page.total, 6);
+        assert_eq!(page.articles.len(), 1);
+        assert_eq!(page.articles[0].title, "Food safety");
+
+        let mut w = q(None);
+        w.category = Some("Water".into());
+        let page = lib.list_articles(&w).unwrap();
+        assert_eq!(page.total, 4);
+
+        let mut b = q(Some("alpha"));
+        b.letter = Some("b".into());
+        let page = lib.list_articles(&b).unwrap();
+        assert_eq!(page.total, 2);
+
+        let mut pre = q(Some("alpha"));
+        pre.title_prefix = Some("BO".into());
+        let page = lib.list_articles(&pre).unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.articles[0].id, "a-boil");
+        pre.letter = Some("W".into());
+        assert_eq!(lib.list_articles(&pre).unwrap().total, 0);
+
+        let mut bad = q(None);
+        bad.letter = Some("AB".into());
+        assert!(lib.list_articles(&bad).is_err());
+
+        let mut big = q(None);
+        big.limit = 100_000;
+        assert_eq!(lib.list_articles(&big).unwrap().articles.len(), 7);
+    }
+
+    #[test]
+    fn browse_lists_documents() {
+        let (d, lib) = browse_fixture();
+        let docs = d.path().join("docs/files");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(docs.join("zebra notes.txt"), "Stripes and more stripes.").unwrap();
+        std::fs::write(docs.join("apple plan.md"), "# Plan\n\nApples.").unwrap();
+        lib.sync_documents(&docs).unwrap();
+        let page = lib.list_articles(&q(Some(DOCUMENTS_PACK))).unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(page.articles[0].title, "apple plan");
+        assert_eq!(page.articles[0].category.as_deref(), Some("Other"));
+        let cats = lib.categories(Some(DOCUMENTS_PACK)).unwrap();
+        assert_eq!(cats.len(), 1);
+        assert_eq!(cats[0].article_count, 2);
+        let letters = lib.letter_counts(Some(DOCUMENTS_PACK), None).unwrap();
+        assert_eq!(letters.get("Z"), Some(&1));
+        // Library browse does not mix in documents.
+        assert_eq!(lib.list_articles(&q(None)).unwrap().total, 7);
+    }
+
+    /// A library with `n` articles that all mention water, and an empty documents index.
+    fn big_water_library(n: usize) -> (tempfile::TempDir, Library) {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("water");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(
+            p.join("pack.toml"),
+            "id = \"water\"\nname = \"Water\"\ndate = \"2026-11-05\"\n",
+        )
+        .unwrap();
+        for i in 0..n {
+            std::fs::write(
+                p.join(format!("w{i}.md")),
+                format!(
+                    "---\nid: w{i}\ntitle: Water note {i}\nsource_url: https://www.ready.gov/w{i}\nlicense: public-domain\n---\nStore water. Treat water with bleach. Water storage tip number {i}.\n"
+                ),
+            )
+            .unwrap();
+        }
+        let out = dir.path().join("out");
+        build::build_library(&[p], &out).unwrap();
+        let lib = Library::open(
+            &out.join("index/library.sqlite"),
+            &dir.path().join("docs/documents.sqlite"),
+        )
+        .unwrap();
+        (dir, lib)
+    }
+
+    #[test]
+    fn strong_document_matches_rank_near_the_top() {
+        let (d, lib) = big_water_library(80);
+        let docs = d.path().join("docs/files");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(
+            docs.join("our well.txt"),
+            "Our well water: treat well water with bleach before storage. Well water test results.",
+        )
+        .unwrap();
+        lib.sync_documents(&docs).unwrap();
+        let hits = lib.search("well water bleach storage", 10).unwrap();
+        assert_eq!(hits.len(), 10);
+        let pos = hits
+            .iter()
+            .position(|h| h.origin == "documents")
+            .expect("document missing from results");
+        assert!(pos <= 2, "document ranked {pos}: {hits:?}");
+        // Library results still fill the rest.
+        assert!(hits.iter().filter(|h| h.origin == "library").count() >= 6);
+    }
+
+    #[test]
+    fn sync_skips_appledouble_and_ds_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = dir.path().join("files");
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::write(files.join("notes.txt"), "Real notes about water.").unwrap();
+        // exFAT sidecars macOS writes next to real files.
+        std::fs::write(files.join("._notes.txt"), b"\x00\x05\x16\x07Mac OS X").unwrap();
+        std::fs::write(files.join("._report.pdf"), b"\x00\x05\x16\x07").unwrap();
+        std::fs::write(files.join(".DS_Store"), b"\x00\x00\x00\x01Bud1").unwrap();
+        let lib = Library::open(
+            &dir.path().join("none.sqlite"),
+            &dir.path().join("documents.sqlite"),
+        )
+        .unwrap();
+        let report = lib.sync_documents_report(&files).unwrap();
+        assert_eq!(report.added, vec!["notes.txt".to_string()]);
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        let names: Vec<String> = lib
+            .list_documents()
+            .unwrap()
+            .into_iter()
+            .map(|d| d.file_name)
+            .collect();
+        assert_eq!(names, vec!["notes.txt".to_string()]);
+    }
+
+    #[test]
+    fn documents_keep_a_fair_share() {
+        let (d, lib) = big_water_library(60);
+        let docs = d.path().join("docs/files");
+        std::fs::create_dir_all(&docs).unwrap();
+        for i in 0..6 {
+            std::fs::write(
+                docs.join(format!("note {i}.txt")),
+                format!("A short note {i} that says water once."),
+            )
+            .unwrap();
+        }
+        lib.sync_documents(&docs).unwrap();
+        let hits = lib.search("water", 9).unwrap();
+        assert_eq!(hits.len(), 9);
+        let n_docs = hits.iter().filter(|h| h.origin == "documents").count();
+        assert!(n_docs >= 3, "only {n_docs} documents in {hits:?}");
+        assert!(hits.windows(2).all(|w| w[0].score >= w[1].score));
+        // With no document match, the library fills the whole list.
+        assert_eq!(
+            lib.search("bleach", 9)
+                .unwrap()
+                .iter()
+                .filter(|h| h.origin == "library")
+                .count(),
+            9
+        );
+    }
+
+    #[test]
+    fn ligatures_and_wide_forms_match_plain_queries() {
+        let (d, lib) = browse_fixture();
+        let docs = d.path().join("docs/files");
+        std::fs::create_dir_all(&docs).unwrap();
+        // U+FB01 LATIN SMALL LIGATURE FI, as PDF text extraction often produces.
+        std::fs::write(
+            docs.join("birds.txt"),
+            "The zebra\u{FB01}nch eats seeds. ＷＡＴＥＲ.",
+        )
+        .unwrap();
+        lib.sync_documents(&docs).unwrap();
+        let hits = lib.search("zebrafinch", 5).unwrap();
+        assert!(hits.iter().any(|h| h.origin == "documents"), "{hits:?}");
+        // A query typed with the ligature also matches.
+        assert!(!lib.search("zebra\u{FB01}nch", 5).unwrap().is_empty());
+        let art = lib
+            .read_article(&document_id("birds.txt"))
+            .unwrap()
+            .unwrap();
+        assert!(art.passages[0].text.contains("zebrafinch"));
+        assert!(art.passages[0].text.contains("WATER"));
+    }
+
+    #[test]
+    fn documents_indexed_before_nfkc_are_reindexed() {
+        let dir = tempfile::tempdir().unwrap();
+        let docs_db = dir.path().join("documents.sqlite");
+        let files = dir.path().join("files");
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::write(files.join("a.txt"), "zebra\u{FB01}nch").unwrap();
+        {
+            let lib = Library::open(&dir.path().join("none.sqlite"), &docs_db).unwrap();
+            lib.sync_documents(&files).unwrap();
+            assert_eq!(lib.list_documents().unwrap().len(), 1);
+            // Pretend this index was written by an older build.
+            let c = lock(&lib.documents);
+            c.execute("DELETE FROM meta WHERE key = 'text_normalization'", [])
+                .unwrap();
+        }
+        let lib = Library::open(&dir.path().join("none.sqlite"), &docs_db).unwrap();
+        assert!(lib.list_documents().unwrap().is_empty(), "rows not cleared");
+        let report = lib.sync_documents_report(&files).unwrap();
+        assert_eq!(report.added, vec!["a.txt".to_string()]);
+        assert!(!lib.search("zebrafinch", 3).unwrap().is_empty());
+    }
+
+    #[test]
+    fn browse_reads_a_v1_bundled_index() {
+        let (d, lib) = browse_fixture();
+        drop(lib);
+        let idx = d.path().join("out/index/library.sqlite");
+        {
+            let c = Connection::open(&idx).unwrap();
+            c.execute_batch(
+                "DROP INDEX articles_browse_cat; DROP INDEX articles_browse_letter;
+                 DROP INDEX articles_browse_title; DROP TABLE browse_counts;
+                 ALTER TABLE articles DROP COLUMN category;
+                 ALTER TABLE articles DROP COLUMN letter;
+                 UPDATE meta SET value = '1' WHERE key = 'schema_version';",
+            )
+            .unwrap();
+        }
+        let lib = Library::open(&idx, &d.path().join("docs/documents.sqlite")).unwrap();
+        assert!(!lib.bundled_browse);
+        let cats = lib.categories(Some("alpha")).unwrap();
+        assert_eq!(cats.len(), 1);
+        assert_eq!((cats[0].name.as_str(), cats[0].article_count), ("Other", 6));
+        let mut b = q(Some("alpha"));
+        b.letter = Some("B".into());
+        let page = lib.list_articles(&b).unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(page.articles[0].title, "Bleach");
+        assert_eq!(
+            lib.letter_counts(Some("alpha"), None).unwrap().get("#"),
+            Some(&1)
+        );
+        assert_eq!(
+            lib.article_info("a-boil")
+                .unwrap()
+                .unwrap()
+                .category
+                .as_deref(),
+            Some("Other")
+        );
+        assert!(!lib.search("bleach", 3).unwrap().is_empty());
+    }
+
+    #[test]
+    fn browse_queries_use_indexes() {
+        let (_d, lib) = browse_fixture();
+        let conn = lock(lib.bundled.as_ref().unwrap());
+        let cases = [
+            (Some("alpha"), None, None, None),
+            (Some("alpha"), Some("Water"), None, None),
+            (Some("alpha"), Some("Water"), Some("B"), None),
+            (Some("alpha"), None, Some("B"), None),
+            (Some("alpha"), None, Some("B"), Some("Bo")),
+            (Some("alpha"), Some("Water"), Some("B"), Some("Bo")),
+        ];
+        for (pack, cat, letter, prefix) in cases {
+            let (w, args) = browse_where(pack, cat, letter, prefix);
+            let sql = format!("EXPLAIN QUERY PLAN {}", browse_select_sql(&w));
+            let mut all = args.clone();
+            all.push(rusqlite::types::Value::Integer(10));
+            all.push(rusqlite::types::Value::Integer(0));
+            let mut stmt = conn.prepare(&sql).unwrap();
+            let plan: Vec<String> = stmt
+                .query_map(rusqlite::params_from_iter(all.iter()), |r| r.get(3))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            let plan = plan.join("; ");
+            assert!(
+                !plan.contains("TEMP B-TREE") && !plan.contains("SCAN a"),
+                "{pack:?} {cat:?} {letter:?} {prefix:?}: {plan}"
+            );
+        }
     }
 
     #[test]

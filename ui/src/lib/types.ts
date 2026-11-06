@@ -52,6 +52,7 @@ export interface Status {
   models: ModelEntry[];
   library: { packs: PackInfo[]; available?: boolean; error?: string | null };
   profile_warning: string | null;
+  maps?: { available: boolean; regions: { id: string; name: string; layers: string[]; places: boolean; size_bytes: number }[]; error: string | null };
 }
 
 export interface Chat {
@@ -96,6 +97,8 @@ export interface SearchHit {
   score: number;
   origin: 'library' | 'documents' | string;
   pack: string | null;
+  /** Browse category of the hit's article. */
+  category?: string | null;
 }
 
 export interface Passage {
@@ -111,6 +114,9 @@ export interface Article {
   license: string | null;
   credit: string | null;
   passages: Passage[];
+  /** Browse category ("Other" when none). */
+  category?: string | null;
+  origin?: 'library' | 'documents' | string;
 }
 
 export interface DocumentInfo {
@@ -131,7 +137,116 @@ export type StreamEvent =
   | { event: 'message'; data: { user_message_id: string; assistant_message_id: string } }
   | { event: 'tool'; data: { name: string; label: string } }
   | { event: 'show_article'; data: { article_id: string; passage: number | null } }
+  | { event: 'show_place'; data: ShowPlace }
   | { event: 'delta'; data: { text: string } }
   | { event: 'sources'; data: { sources: Source[] } }
   | { event: 'done'; data: { status: MessageStatus } }
   | { event: 'error'; data: { message: string } };
+
+// Library browse (docs/api.md "Library browse").
+
+export interface BrowseCategory {
+  name: string;
+  article_count: number;
+}
+
+export interface BrowsePack extends PackInfo {
+  categories: BrowseCategory[];
+}
+
+export interface BrowseIndex {
+  packs: BrowsePack[];
+  documents: { count: number };
+}
+
+export interface BrowseArticle {
+  id: string;
+  title: string;
+  pack: string | null;
+  category: string | null;
+  source_url: string | null;
+  license: string | null;
+  credit: string | null;
+  origin: 'library' | 'documents' | string;
+  passage_count: number;
+}
+
+export interface BrowsePage {
+  total: number;
+  offset: number;
+  articles: BrowseArticle[];
+}
+
+/** Article count per first letter: "A" to "Z" and "#". Letters with none are left out. */
+export type LetterCounts = Record<string, number>;
+
+// ---------- maps (docs/api.md "Maps") ----------
+
+export interface MapLayer {
+  kind: 'basemap' | 'hillshade' | 'contours' | 'overlays' | string;
+  file: string;
+  url: string;
+  size_bytes: number;
+  min_zoom: number;
+  max_zoom: number;
+  tile_type: string;
+  bounds: [number, number, number, number];
+}
+
+export interface MapRegion {
+  id: string;
+  name: string;
+  built: string | null;
+  bounds: [number, number, number, number] | null;
+  center: [number, number] | null;
+  layers: MapLayer[];
+  gazetteer: { file: string; size_bytes: number; place_count: number } | null;
+  size_bytes: number;
+  attribution: string[];
+}
+
+export interface MapPacks {
+  regions: MapRegion[];
+  attribution: string;
+  attribution_md: string;
+}
+
+export interface Place {
+  name: string;
+  kind: string;
+  lat: number;
+  lon: number;
+  region: string;
+  distance_km?: number;
+}
+
+export interface Pin {
+  id: string;
+  name: string;
+  note: string;
+  lat: number;
+  lon: number;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface Here {
+  lat: number;
+  lon: number;
+  set_at: string;
+}
+
+export interface PinFile {
+  version: number;
+  pins: Pin[];
+  here: Here | null;
+}
+
+/** Sent when the model calls find_place: open the map here. */
+export interface ShowPlace {
+  name: string;
+  kind: string;
+  lat: number;
+  lon: number;
+  zoom: number;
+}

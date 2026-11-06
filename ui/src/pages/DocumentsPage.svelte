@@ -4,6 +4,8 @@
   import { readerHref } from '../lib/links';
   import type { DocumentInfo } from '../lib/types';
   import Icon from '../components/Icon.svelte';
+  import { library } from '../lib/library.svelte';
+  import { browseHref } from '../lib/links';
 
   const MAX_BYTES = 50 * 1024 * 1024;
   const ALLOWED = ['.pdf', '.txt', '.md'];
@@ -49,6 +51,7 @@
     }
     uploading = null;
     if (input) input.value = '';
+    library.invalidate();
     await load();
   }
 
@@ -56,6 +59,7 @@
     if (!confirm(`Remove "${d.file_name}" from the stick?`)) return;
     try {
       await api.deleteDocument(d.id);
+      library.invalidate();
       await load();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -71,7 +75,10 @@
 
 <div class="page">
   <h1>Your documents</h1>
-  <p>Files you add stay on the stick. Answers can cite them, and they show up in library search.</p>
+  <p>
+    Files you add stay on the stick. Answers can cite them, and they show up in library search and under
+    <a href={browseHref({ pack: 'documents' })}>My documents</a> in the library.
+  </p>
 
   <div
     class="drop"

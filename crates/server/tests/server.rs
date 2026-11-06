@@ -17,7 +17,10 @@ use prepstick_common::{
 use prepstick_library::citations::Source;
 use prepstick_library::tools::ToolOutput;
 use prepstick_library::{Article, DocumentInfo, PackInfo, Passage, SearchHit};
-use prepstick_server::{AnswerTools, AppConfig, LibraryBackend, RunningServer, ServerOptions};
+use prepstick_server::{
+    AnswerTools, AppConfig, BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery, LibraryBackend,
+    RunningServer, ServerOptions, browse,
+};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
@@ -169,6 +172,88 @@ impl LibraryBackend for FakeLib {
             opened: Vec::new(),
         })
     }
+    fn categories(&self, pack: Option<&str>) -> anyhow::Result<Vec<BrowseCategory>> {
+        let mut out: Vec<BrowseCategory> = Vec::new();
+        for a in &self.articles {
+            if pack.is_some_and(|p| a.pack.as_deref() != Some(p)) {
+                continue;
+            }
+            let name = fake_category(&a.id).to_string();
+            match out.iter_mut().find(|c| c.name == name) {
+                Some(c) => c.article_count += 1,
+                None => out.push(BrowseCategory {
+                    pack: a.pack.clone().unwrap_or_default(),
+                    name,
+                    article_count: 1,
+                }),
+            }
+        }
+        Ok(out)
+    }
+    fn list_articles(&self, q: &BrowseQuery) -> anyhow::Result<BrowsePage> {
+        if q.pack.as_deref() == Some("documents") {
+            return Ok(browse::documents_page(&self.list_documents()?, q));
+        }
+        let all: Vec<BrowseArticle> = self
+            .articles
+            .iter()
+            .filter(|a| q.pack.is_none() || a.pack == q.pack)
+            .filter(|a| {
+                q.category
+                    .as_deref()
+                    .is_none_or(|c| fake_category(&a.id) == c)
+            })
+            .filter(|a| {
+                q.letter
+                    .as_deref()
+                    .is_none_or(|l| browse::letter_of(&a.title) == l)
+            })
+            .map(|a| BrowseArticle {
+                id: a.id.clone(),
+                title: a.title.clone(),
+                pack: a.pack.clone(),
+                category: Some(fake_category(&a.id).into()),
+                source_url: a.source_url.clone(),
+                license: a.license.clone(),
+                credit: a.credit.clone(),
+                origin: "library".into(),
+                passage_count: a.passages.len() as u32,
+            })
+            .collect();
+        Ok(BrowsePage {
+            total: all.len() as u64,
+            articles: all
+                .into_iter()
+                .skip(q.offset as usize)
+                .take(q.limit as usize)
+                .collect(),
+        })
+    }
+    fn letter_counts(
+        &self,
+        pack: Option<&str>,
+        _category: Option<&str>,
+    ) -> anyhow::Result<std::collections::BTreeMap<String, u64>> {
+        if pack == Some("documents") {
+            return Ok(browse::document_letters(&self.list_documents()?));
+        }
+        Ok([("W".to_string(), self.articles.len() as u64)].into())
+    }
+    fn article_category(&self, id: &str) -> anyhow::Result<Option<String>> {
+        Ok(self
+            .articles
+            .iter()
+            .any(|a| a.id == id)
+            .then(|| fake_category(id).to_string()))
+    }
+}
+
+fn fake_category(id: &str) -> &'static str {
+    if id == "a1" {
+        "Water safety"
+    } else {
+        "Storage"
+    }
 }
 
 // ---------------- mock engine ----------------
@@ -246,6 +331,12 @@ async fn mock_completions(
     } else if !had_tool_result && body.get("tools").is_some() {
         events.push(chunk(
             json!({ "reasoning_content": "I should read the article." }),
+            None,
+        ));
+        // A planning line before the tool call, as Qwen3.5 9B writes. It must not
+        // reach the user (the full-send test checks the exact answer text).
+        events.push(chunk(
+            json!({ "content": "I will search the library for that. " }),
             None,
         ));
         events.push(chunk(
@@ -1083,4 +1174,215 @@ async fn real_engine_smoke() {
         println!("mock request {i} (should be none): {r}");
     }
     assert_eq!(events.last().unwrap().0, "done");
+}
+
+#[tokio::test]
+async fn library_browse_endpoints() {
+    let h = H::new().await;
+    let (s, b) = h
+        .json(reqwest::Method::GET, "/api/library/browse", None)
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(b["packs"][0]["id"], "essentials");
+    assert_eq!(b["packs"][0]["date"], "2026-11-01");
+    let cats: Vec<&str> = b["packs"][0]["categories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(cats, ["Storage", "Water safety"], "sorted by name");
+    assert_eq!(b["documents"]["count"], 0);
+
+    let (s, page) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/browse/articles?pack=essentials&category=Storage&letter=w",
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["offset"], 0);
+    assert_eq!(page["articles"][0]["id"], "a2");
+    assert_eq!(page["articles"][0]["category"], "Storage");
+    let (_, page) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/browse/articles?offset=1&limit=1",
+            None,
+        )
+        .await;
+    assert_eq!(page["total"], 2);
+    assert_eq!(page["offset"], 1);
+    assert_eq!(page["articles"].as_array().unwrap().len(), 1);
+    let (s, e) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/browse/articles?letter=ab",
+            None,
+        )
+        .await;
+    assert_eq!(s, 400);
+    assert_eq!(e["error"]["code"], "bad_request");
+    let (s, l) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/browse/letters?pack=essentials",
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(l, json!({ "W": 2 }));
+
+    // Search hits and articles carry their category.
+    let (_, hits) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/search?q=purification",
+            None,
+        )
+        .await;
+    assert_eq!(hits[0]["article_id"], "a1");
+    assert_eq!(hits[0]["category"], "Water safety");
+    assert_eq!(hits[0]["origin"], "library");
+    let (_, a) = h
+        .json(reqwest::Method::GET, "/api/library/articles/a1", None)
+        .await;
+    assert_eq!(a["category"], "Water safety");
+    assert_eq!(a["origin"], "library");
+    assert_eq!(a["passages"][0]["index"], 0);
+
+    // User documents are listed under pack=documents.
+    for name in ["water plan.txt", "Generator.md", "2026 list.txt"] {
+        let (ct, body) = multipart(name, b"Some text.");
+        let r = h
+            .req(reqwest::Method::POST, "/api/documents")
+            .header("content-type", ct)
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+    }
+    let (_, b) = h
+        .json(reqwest::Method::GET, "/api/library/browse", None)
+        .await;
+    assert_eq!(b["documents"]["count"], 3);
+    let (_, page) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/browse/articles?pack=documents",
+            None,
+        )
+        .await;
+    let titles: Vec<&str> = page["articles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["2026 list.txt", "Generator.md", "water plan.txt"]);
+    assert_eq!(page["articles"][0]["origin"], "documents");
+    let (_, page) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/browse/articles?pack=documents&letter=G",
+            None,
+        )
+        .await;
+    assert_eq!(page["total"], 1);
+    let (_, l) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/browse/letters?pack=documents",
+            None,
+        )
+        .await;
+    assert_eq!(l, json!({ "#": 1, "G": 1, "W": 1 }));
+
+    // Same auth as everything else.
+    let r = h
+        .client
+        .get(format!("{}/api/library/browse", h.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+}
+
+#[tokio::test]
+async fn real_library_documents_browse_search_and_read() {
+    let libdir = tempfile::tempdir().unwrap();
+    let lib = prepstick_server::RealLibrary::open(
+        &libdir.path().join("missing/library.sqlite"),
+        &libdir.path().join("documents.sqlite"),
+    )
+    .unwrap();
+    let h = H::with(ServerOptions {
+        library: Some(Arc::new(lib)),
+        ..Default::default()
+    })
+    .await;
+    let (ct, body) = multipart(
+        "Generator safety.txt",
+        b"Run a portable generator outside, far from windows and doors.",
+    );
+    let r = h
+        .req(reqwest::Method::POST, "/api/documents")
+        .header("content-type", ct)
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let info: Value = r.json().await.unwrap();
+    let id = info["id"].as_str().unwrap().to_string();
+    assert!(id.starts_with("doc-"));
+
+    let (_, page) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/browse/articles?pack=documents&letter=G",
+            None,
+        )
+        .await;
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["articles"][0]["id"], id.as_str());
+
+    let (s, hits) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/search?q=generator",
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(hits[0]["article_id"], id.as_str());
+    assert_eq!(hits[0]["origin"], "documents");
+
+    let (s, a) = h
+        .json(
+            reqwest::Method::GET,
+            &format!("/api/library/articles/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(a["origin"], "documents");
+    assert_eq!(a["title"], "Generator safety");
+    assert!(
+        a["passages"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("portable generator")
+    );
+
+    // No bundled index: browse still answers, with no packs.
+    let (s, b) = h
+        .json(reqwest::Method::GET, "/api/library/browse", None)
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(b["packs"], json!([]));
+    assert_eq!(b["documents"]["count"], 1);
 }

@@ -88,7 +88,7 @@ fn decode_text(bytes: &[u8]) -> String {
 
 /// Normalize line endings, page breaks, and runs of blank lines.
 fn normalize(text: &str) -> String {
-    let t = text
+    let t = crate::schema::normalize_text(text)
         .replace("\r\n", "\n")
         .replace(['\r', '\u{c}'], "\n")
         .replace('\0', "");

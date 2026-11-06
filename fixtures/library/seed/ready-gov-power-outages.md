@@ -2,6 +2,7 @@
 id: ready-gov-power-outages
 title: Power Outages
 source_url: https://www.ready.gov/power-outages
+category: Power outages
 license: public-domain
 pack: seed
 weight: 1.5

@@ -197,6 +197,8 @@ Port survival-llm's (MIT) fetch and build pipeline to Rust or shell; do not ship
 - [x] Discard the model's own "Sources:" line; build Sources from the articles the model actually opened.
 - [x] Each source entry links to `prep://library/<id>#<passage>` (opens in UI with the passage highlighted) plus the original source URL and license.
 - [x] Article reader view in the UI.
+- [ ] Browse index (added 2026-11-05 at Donn's request): every pack, category, and article A to Z plus the user's documents, reachable in one click and usable with no chat model; quick-topic buttons; reader with table of contents, find in article, and print view. Browse and search under 100 ms server time.
+- [ ] User documents verified end to end: upload PDF and text, find by browse and by search, open in the reader.
 - [x] Tests: a source the model did not open never appears in Sources.
 
 ### Offline maps (`tools/map-build`, `crates/server`, `ui/`)

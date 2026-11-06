@@ -178,16 +178,16 @@ Goal: prove the hardware promise before writing product code.
 
 ### Library build pipeline (`tools/library-build`)
 Port survival-llm's (MIT) fetch and build pipeline to Rust or shell; do not ship its Python runtime.
-- [ ] Fetch U.S. military and FEMA manuals (FM 21-76, first aid, FEMA guides).
-- [ ] Fetch Ready.gov, CDC, EPA, USDA canning guide content.
-- [ ] Fetch MedlinePlus health topic summaries and test information (with credit line).
-- [ ] Fetch DailyMed / FDA drug labels, trimmed to common drugs.
-- [ ] Extract WikiMed from its Kiwix ZIM.
-- [ ] Extract Wikipedia top ~900k articles from Kiwix ZIM for the Full pack.
+- [x] Fetch U.S. military and FEMA manuals (FM 21-76, first aid, FEMA guides). _Army manuals from Internet Archive copies of the official PDFs (armypubs unreachable); see `docs/library-sources.md`._
+- [x] Fetch Ready.gov, CDC, EPA, USDA canning guide content. _CDC via its syndication API (cdc.gov blocks scripts)._
+- [x] Fetch MedlinePlus health topic summaries and test information (with credit line). _Separate MedlinePlus pack pending legal review._
+- [x] Fetch DailyMed / FDA drug labels, trimmed to common drugs. _287 labels from a 246-name common-drug list._
+- [x] Extract WikiMed from its Kiwix ZIM. _65,021 articles._
+- [ ] Extract Wikipedia top ~900k articles from Kiwix ZIM for the Full pack. _Deferred: the ZIM path is proven on a 100-article ZIM; the build command is in `docs/library-sources.md`. `build_library` must stream before a 900k-article build._
 - [x] Exclusion checks: no MedlinePlus A.D.A.M. encyclopedia, no ASHP monographs, no wikiHow, iFixit, Appropedia, no Kiwix "zimgit" collections.
 - [x] Write `library/LICENSES.md` with per-source license, credit line, and per-article source URL; CC BY-SA notice on the library pack.
 - [x] Chunk into ~1,500-character passages; build SQLite FTS5 index with BM25, official sources weighted higher.
-- [ ] Package dated packs: Essentials (~3 to 4 GB) and Full (~20 GB). Record real sizes.
+- [ ] Package dated packs: Essentials (~3 to 4 GB) and Full (~20 GB). Record real sizes. _Essentials built: 65,828 articles, 464 MB text, 902 MB index. Full not built._
 
 ### Library search and citations (`crates/library`, `crates/server`)
 - [x] Index `library/` (prebuilt) and `data/documents/` (user files) at startup.

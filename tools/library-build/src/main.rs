@@ -1,21 +1,33 @@
-//! `library-build`: builds the bundled library from pack folders.
+//! `library-build`: fetches upstream sources into pack folders and builds the
+//! bundled library from them.
 //!
 //! ```text
-//! library-build build --out dev-stick/library fixtures/library/seed [more packs...]
+//! library-build fetch ready-gov --out tools/library-build/out/packs/essentials
+//! library-build build --out dev-stick/library tools/library-build/out/packs/essentials
 //! library-build check fixtures/library/seed
+//! library-build search --index dev-stick/library/index/library.sqlite "water purification"
 //! ```
 //!
 //! The input format and output layout are documented in `prepstick_library::build`.
-//! Fetchers for the real upstream sources (FEMA, CDC, Ready.gov, MedlinePlus,
-//! DailyMed, Kiwix ZIM) are a later wave; see `fetch.rs`.
+//! Sources are listed in `fetch.rs` and `docs/library-sources.md`.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use prepstick_library::build;
 
+mod dailymed;
 mod fetch;
+mod gov;
+mod html;
+mod http;
+mod medlineplus;
+mod pack;
+mod pdf;
+mod sources;
+mod zim;
 
 #[derive(Parser)]
 #[command(
@@ -43,12 +55,40 @@ enum Command {
         #[arg(required = true)]
         packs: Vec<PathBuf>,
     },
-    /// Fetch an upstream source into a pack folder (not built yet).
+    /// Fetch an upstream source into a pack folder.
     Fetch {
-        /// Source name, for example: fema, cdc, ready-gov, medlineplus, dailymed, zim.
+        /// army, fema, usda, ready-gov, epa, cdc, medlineplus, dailymed, wikimed, wikipedia.
         source: String,
+        /// Pack folder to write into (several sources can share one pack).
         #[arg(long)]
         out: PathBuf,
+        /// Pack id written to pack.toml.
+        #[arg(long, default_value = "essentials")]
+        pack: String,
+        /// Pack display name.
+        #[arg(long, default_value = "Essentials")]
+        pack_name: String,
+        /// Pack date (YYYY-MM-DD); defaults to today.
+        #[arg(long)]
+        date: Option<String>,
+        /// ZIM file for wikimed and wikipedia.
+        #[arg(long)]
+        zim: Option<PathBuf>,
+        /// Stop after this many ZIM articles (0 = all).
+        #[arg(long, default_value_t = 0)]
+        limit: usize,
+        /// Work folder for the download cache and the libzim venv.
+        #[arg(long)]
+        work: Option<PathBuf>,
+    },
+    /// Search a built index and print the top passages with timings.
+    Search {
+        #[arg(long)]
+        index: PathBuf,
+        #[arg(short, default_value_t = 5)]
+        n: usize,
+        #[arg(required = true)]
+        queries: Vec<String>,
     },
 }
 
@@ -66,7 +106,51 @@ fn main() -> Result<()> {
                 println!("{}: {} articles, ok", p.manifest.id, p.articles.len());
             }
         }
-        Command::Fetch { source, out } => fetch::fetch(&source, &out)?,
+        Command::Fetch {
+            source,
+            out,
+            pack,
+            pack_name,
+            date,
+            zim,
+            limit,
+            work,
+        } => fetch::fetch(&fetch::FetchArgs {
+            source,
+            out,
+            pack,
+            pack_name,
+            date: date.unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string()),
+            zim,
+            limit,
+            work: work.unwrap_or_else(fetch::default_work_dir),
+        })?,
+        Command::Search { index, n, queries } => {
+            let docs = std::env::temp_dir().join(format!(
+                "library-build-search-{}.sqlite",
+                std::process::id()
+            ));
+            let lib = prepstick_library::Library::open(&index, &docs)?;
+            for q in &queries {
+                let t = Instant::now();
+                let hits = lib.search(q, n)?;
+                println!("\n## {q} ({} ms)", t.elapsed().as_millis());
+                for h in hits {
+                    println!(
+                        "- {:.2} {} [{}#{}] {}",
+                        h.score,
+                        h.title,
+                        h.article_id,
+                        h.passage,
+                        h.text.replace('\n', " ")
+                    );
+                }
+            }
+            drop(lib);
+            for ext in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(format!("{}{ext}", docs.display()));
+            }
+        }
     }
     Ok(())
 }

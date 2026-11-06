@@ -1,0 +1,184 @@
+# Library sources
+
+What the bundled library holds, where each part came from, its license and credit line, how it was fetched, real sizes, and what was left out and why. Everything here was fetched on 2026-11-05 with `tools/library-build` (decisions: `docs/decisions/2026-11-05-library-*.md`).
+
+## Build it
+
+All downloads and intermediates go under `tools/library-build/out/` (gitignored). Build-time tools: `curl`, `pdftotext` (`brew install poppler`), and Python 3 for the ZIM reader venv, which `fetch wikimed` creates on first use.
+
+```sh
+cargo build --release -p library-build
+B=target/release/library-build
+E=tools/library-build/out/packs/essentials
+M=tools/library-build/out/packs/medlineplus
+
+for s in army fema usda ready-gov epa cdc dailymed; do $B fetch $s --out $E; done
+curl -L -o tools/library-build/out/downloads/wikipedia_en_medicine_nopic_2026-10.zim \
+  https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_nopic_2026-10.zim
+$B fetch wikimed --out $E --zim tools/library-build/out/downloads/wikipedia_en_medicine_nopic_2026-10.zim
+
+# MedlinePlus is its own pack (pending legal review, see below). Leave $M out to drop it.
+$B fetch medlineplus --out $M --pack medlineplus --pack-name MedlinePlus
+
+$B build --out dev-stick/library $E $M
+$B search --index dev-stick/library/index/library.sqlite "water purification" "hypothermia"
+```
+
+Fetching is polite: one request at a time with a 0.6 second pause, a User-Agent naming the project, curl retries with a 5 second delay on transient errors, and every response cached under `tools/library-build/out/cache/`, so a re-run does not hit the servers again. Each source writes only its own `<source>-*.md` files, so one source can be re-fetched alone.
+
+## Packs and sizes (2026-11-05)
+
+| Pack | Articles | Passages | Passage text | Pack folder on stick |
+|---|---:|---:|---:|---:|
+| Essentials (`essentials-2026-11-05`) | 65,828 | 475,294 | 464 MB | 635 MB |
+| MedlinePlus (`medlineplus-2026-11-05`) | 1,320 | 4,740 | 4.3 MB | 7.9 MB |
+
+Built index `library/index/library.sqlite`: **902 MB** (passages table 549 MB, FTS5 data 253 MB, articles and browse indexes 35 MB). `library/LICENSES.md`: 17.9 MB (one row per article). Whole `library/` folder: **1.56 GB**, well under the plan's 3 to 4 GB estimate for Essentials. The build took 30 seconds and 670 MB of RAM on an M-series Mac.
+
+Article text is stored twice on the stick: once as markdown in `packs/` and once as passages in the index. Dropping the markdown copies would save about 640 MB (see Follow-up).
+
+### By source
+
+| Source | Fetcher | Articles | Passages | Passage text |
+|---|---|---:|---:|---:|
+| US Army manuals | `army` | 68 | 1,763 | 1.9 MB |
+| FEMA Are You Ready? | `fema` | 1 | 53 | 0.07 MB |
+| USDA Complete Guide to Home Canning | `usda` | 8 | 287 | 0.33 MB |
+| Ready.gov | `ready-gov` | 51 | 251 | 0.22 MB |
+| EPA | `epa` | 7 | 61 | 0.05 MB |
+| CDC | `cdc` | 385 | 1,948 | 1.6 MB |
+| FDA drug labels (DailyMed) | `dailymed` | 287 | 3,069 | 3.3 MB |
+| WikiMed | `wikimed` | 65,021 | 467,862 | 457 MB |
+| MedlinePlus health topics | `medlineplus` | 1,017 | 2,572 | 2.2 MB |
+| MedlinePlus medical tests | `medlineplus` | 303 | 2,168 | 2.1 MB |
+
+Browse: Essentials has 70 categories, MedlinePlus 42 (`docs/decisions/2026-11-05-library-browse-categories.md`).
+
+## Sources, licenses, and credit lines
+
+Works of the US federal government are public domain in the US (17 U.S.C. 105). Each article's front matter carries its `source_url`, `license`, and `credit`, and `LICENSES.md` lists every one.
+
+### US Army manuals (public domain)
+
+| Manual | Source URL | Credit line |
+|---|---|---|
+| ATP 3-50.21 Survival (Sept 2018), 10 articles | https://archive.org/download/survival-atp-3-50-21/Survival%20%28ATP%203-50-21%29.pdf | Headquarters, Department of the Army. ATP 3-50.21, Survival, September 2018. Approved for public release. |
+| FM 21-76 Survival (June 1992), 24 articles | https://archive.org/download/USArmyFM2176/US_Army-FM21-76.pdf | Headquarters, Department of the Army. FM 21-76, Survival, June 1992. Approved for public release. |
+| ATP 4-02.11 Casualty Response, Tactical Combat Casualty Care, and First Aid (March 2026, supersedes TC 4-02.1), 23 articles | https://archive.org/download/army-techniques-publication-for-casualty-response-tactical-combat-casualty-care-/ (PDF in that item) | Headquarters, Department of the Army. ATP 4-02.11, March 2026. |
+| FM 4-25.11 First Aid (Dec 2002, Change 1 2004), 11 articles | https://archive.org/download/fm-4-25-11-first-aid-c-1-2004/FM%204-25-11%20First%20Aid%20%28C1%29%20%282004%29.pdf | Headquarters, Department of the Army. FM 4-25.11, First Aid, December 2002, with Change 1, 2004. Approved for public release. |
+
+One article per chapter or appendix. Every manual included is marked "Approved for public release; distribution is unlimited". armypubs.army.mil did not accept connections and the FAS mirror serves a bot challenge, so these are the Internet Archive's copies of the official PDFs (`docs/decisions/2026-11-05-library-military-manuals-source.md`). Their search weight is set to the official 1.5 even though the URL is not .gov.
+
+### FEMA (public domain)
+
+- Are You Ready? An In-depth Guide to Citizen Preparedness (36 pages): https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf. Credit: Federal Emergency Management Agency.
+
+### USDA Complete Guide to Home Canning, 2015 revision (public domain)
+
+USDA Agriculture Information Bulletin No. 539, hosted by the National Center for Home Food Preservation. Eight articles, one per PDF: https://nchfp.uga.edu/papers/guide/INTRO_HomeCanrev0715.pdf and `GUIDE01` to `GUIDE07` (`https://nchfp.uga.edu/papers/guide/GUIDE0N_HomeCan_rev0715.pdf`). Credit: U.S. Department of Agriculture. Complete Guide to Home Canning, Agriculture Information Bulletin No. 539, revised 2015. Weight 1.5.
+
+### Ready.gov (public domain)
+
+51 pages (list in `tools/library-build/src/sources.rs`), for example https://www.ready.gov/water, https://www.ready.gov/kit, https://www.ready.gov/power-outages, https://www.ready.gov/winter-weather. Credit: Ready.gov, Federal Emergency Management Agency.
+
+### EPA (public domain)
+
+7 pages, for example https://www.epa.gov/ground-water-and-drinking-water/emergency-disinfection-drinking-water and https://www.epa.gov/indoor-air-quality-iaq/carbon-monoxides-impact-indoor-air-quality. Credit: U.S. Environmental Protection Agency.
+
+### CDC (public domain)
+
+385 pages from the CDC content syndication API (https://tools.cdc.gov/api/v2/resources/media, `/media/<id>/syndicate`), each with its www.cdc.gov `source_url`, for example https://www.cdc.gov/botulism/prevention/home-canned-foods.html. Kept: an allowlist of topic folders (food and water illness, animal and insect borne disease, vaccine-preventable disease, respiratory illness, infections, hygiene, emergencies). Credit: Centers for Disease Control and Prevention. (`docs/decisions/2026-11-05-library-cdc-syndication-api.md`)
+
+### FDA drug labels via openFDA and DailyMed (public domain)
+
+287 labels for 246 drug names in `tools/library-build/data/common-drugs.txt`: the newest prescription label and the newest OTC label per name, from https://api.fda.gov/drug/label.json. `source_url` is the DailyMed page, for example `https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=<set_id>`. Credit: U.S. Food and Drug Administration drug label, via openFDA and DailyMed (National Library of Medicine).
+
+How the list was picked: the about 200 most prescribed US generics following the ClinCalc DrugStats Top 300 ranking (built from AHRQ's Medical Expenditure Panel Survey), plus common household OTC medicines and a few preparedness drugs (potassium iodide, naloxone, epinephrine, activated charcoal). Kept sections: boxed warning, purpose, uses, dosage and directions, dosage forms, contraindications, OTC "do not use" / "ask a doctor" / "when using" / "stop use", warnings, pregnancy, keep out of reach of children, drug interactions, overdose, active ingredient. Each section is cut at 6,000 characters on a sentence boundary with a note that the full section is on DailyMed. (`docs/decisions/2026-11-05-library-dailymed-common-drugs.md`)
+
+### WikiMed (CC BY-SA 4.0)
+
+65,021 articles from the Kiwix WikiMed Medical Encyclopedia ZIM `wikipedia_en_medicine_nopic_2026-10.zim` (1.0 GB, ZIM date 2026-10-10, https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_nopic_2026-10.zim). Each article's `source_url` is its English Wikipedia page, for example https://en.wikipedia.org/wiki/Hypothermia. License `CC-BY-SA-4.0`. Credit line per article: `Wikipedia contributors, "<Title>", Wikipedia, The Free Encyclopedia, CC BY-SA 4.0 (via Kiwix wikipedia_en_medicine_nopic_2026-10.zim). Converted to plain text.` `LICENSES.md` carries the CC BY-SA notice (license link, attribution, what changed, share-alike) and every article's URL. 39,178 ZIM pages were skipped as redirect stubs with no text. References, navigation boxes, edit links, and images are removed; infobox rows are kept as `Field | value` lines.
+
+### MedlinePlus (public domain, credit line required), separate pack
+
+- Health topic summaries: 1,017 English topics from the bulk XML https://medlineplus.gov/xml/mplus_topics_2026-11-05.xml (linked from https://medlineplus.gov/xml.html). Category is the topic's first health topic group.
+- Medical tests: 303 pages under https://medlineplus.gov/lab-tests/.
+- Credit line on every article: "Courtesy of MedlinePlus from the National Library of Medicine".
+
+#### MedlinePlus terms (checked 2026-11-05)
+
+The "AI systems" restriction the eval agent saw is in the A.D.A.M. copyright notice on Medical Encyclopedia pages. Verbatim, from https://medlineplus.gov/ency/article/002804.htm:
+
+> © 1997- 2026 A.D.A.M., a business unit of Ebix, Inc. Any duplication or distribution of the information contained herein is strictly prohibited. All content on this site including text, images, graphics, audio, video, data, metadata, and compilations is protected by copyright and other intellectual property laws. You may view the content for personal, noncommercial use. Any other use requires prior written consent from Ebix. You may not copy, reproduce, distribute, transmit, display, publish, reverse-engineer, adapt, modify, store beyond ordinary browser caching, index, mine, scrape, or create derivative works from this content. You may not use automated tools to access or extract content, including to create embeddings, vectors, datasets, or indexes for retrieval systems. Use of any content for training, fine-tuning, calibrating, testing, evaluating, or improving AI systems of any kind is prohibited without express written consent. This includes large language models, machine learning models, neural networks, generative systems, retrieval-augmented systems, and any software that ingests content to produce outputs. Any unauthorized use of the content including AI-related use is a violation of our rights and may result in legal action, damages, and statutory penalties to the fullest extent permitted by law.
+
+That notice was not on the health topic page (https://medlineplus.gov/carbonmonoxidepoisoning.html) or the medical test page (https://medlineplus.gov/lab-tests/complete-blood-count-cbc/) we use; their footer links only to the NLM copyright page. MedlinePlus's own usage page, verbatim from https://medlineplus.gov/about/using/usingcontent/:
+
+> Some of the content on MedlinePlus is in the public domain (not copyrighted), and other content is copyrighted and licensed specifically for use on MedlinePlus. There are different rules for linking to and using content that is in the public domain and content that is copyrighted.
+
+> Works produced by the federal government are not copyrighted under U.S. law. You may reproduce, redistribute, and link freely to non-copyrighted content, including on social media. MedlinePlus information that is in the public domain includes the following areas, in both English and Spanish: MedlinePlus homepage Summaries on health topic pages Medical test information Summaries on Genetics pages, including health condition, gene, and chromosome pages and the Help Me Understand Genetics handbook. [...]
+
+> Please acknowledge MedlinePlus as the source of the information by including the phrase "Courtesy of MedlinePlus from the National Library of Medicine" or "Source: MedlinePlus, National Library of Medicine."
+
+> MedlinePlus provides downloadable XML data via its web service and XML files. These services, which are designed for use by web developers, allow you to easily display, customize, and repurpose MedlinePlus data. [...] You are welcome to link to and display the data provided by these services.
+
+> Other content on MedlinePlus is copyrighted, and NLM licenses this material specifically for use on MedlinePlus. [...] The following materials on MedlinePlus, in both English and Spanish, are protected by U.S. copyright laws: Any content from the A.D.A.M. Medical Encyclopedia, including but not limited to articles and videos Drug monographs from the American Society of H[ealth-System Pharmacists] [...]
+
+The XML holds only health topic summaries, which the usage page lists as public domain. The library build refuses `medlineplus.gov/ency/` (A.D.A.M.) and `/druginfo/meds/` (ASHP) URLs. Even so, MedlinePlus is its own pack so Donn can keep or drop it after legal review, and MedlinePlus text must not be used in evals. (`docs/decisions/2026-11-05-library-medlineplus-separate-pack.md`)
+
+## Excluded and skipped
+
+Refused by the build (`build::check_exclusions`, unchanged): MedlinePlus A.D.A.M. encyclopedia (`/ency/`), MedlinePlus drug pages (`/druginfo/meds/`, ASHP), `ashp.org`, wikiHow, iFixit, Appropedia, any Kiwix "zimgit" collection (also refused by `fetch wikimed|wikipedia` on the file name), and any license with an NC term. None of these are fetched.
+
+Skipped:
+
+- **armypubs.army.mil**: no connection from the build machine (connect timeout). Used Internet Archive copies instead.
+- **irp.fas.org** (FAS mirror of Army manuals): serves an AWS WAF bot challenge (`x-amzn-waf-action: challenge`). Not worked around.
+- **TC 4-02.1 First Aid (2016)**: superseded by ATP 4-02.11 (March 2026), which is included.
+- **www.cdc.gov direct**: 403 to scripted requests. Used the official syndication API. Not every CDC page is in it: winter weather, extreme heat, and carbon monoxide pages were missing on 2026-11-05 (those topics are covered by Ready.gov, EPA, MedlinePlus, and the manuals). CDC program pages (`/php/`), data dashboards, surveillance pages, MMWR, NIOSH, NCHS, and chronic disease programs were left out as not useful in an emergency.
+- **EPA pages that returned 404** on 2026-11-05: `/ground-water-and-drinking-water/what-do-if-you-have-water-emergency`, `/wildfire-smoke-course/why-wildfire-smoke-health-concern`, `/emergency-response/hurricanes`, `/radiation/radiation-emergencies`. `/natural-disasters/flooding` had no main content. Fix the URLs in `sources::EPA` when they move.
+- **DailyMed**: `dextrose` had no prescription or OTC label under that exact generic name, so 246 names gave 287 labels. Combination products appear only where the list names the combination.
+- **Wikipedia Full pack**: not built (see below).
+
+## Search quality check (2026-11-05)
+
+`library-build search --index dev-stick/library/index/library.sqlite -n 6 <query>` on the built Essentials + MedlinePlus index, warm cache, M-series Mac SSD. Top results:
+
+| Query | Time | Top results |
+|---|---:|---|
+| water purification | 69 ms | ATP 3-50.21 ch. 3 Water (chemical purification, boiling), FM 21-76 ch. 6 Water Procurement, FM 21-76 survival kits |
+| burns first aid | 44 ms | FM 4-25.11 ch. 3 First Aid for Burns, ATP 4-02.11 ch. 12 Burns |
+| ibuprofen dosage | 10 ms | Ibuprofen Rx label "Dosage and directions", Ibuprofen OTC label directions, then contraindications and overdose |
+| carbon monoxide | 68 ms | EPA CO and indoor air, FM 21-76 cold weather (CO in shelters), MedlinePlus CO Poisoning, Ready.gov Winter Weather, WikiMed CO poisoning |
+| canning botulism | 121 ms | MedlinePlus Botulism, CDC Home-Canned Foods, CDC About Botulism, CDC Botulism Prevention |
+| hypothermia | 6 ms | ATP 4-02.11 ch. 8 Hypothermia Control (several passages), then WikiMed Hypothermia |
+| how much bleach per gallon of water | 39 ms | Ready.gov Water ("1/8 teaspoon of bleach per gallon"), EPA Emergency Disinfection of Drinking Water, ATP 3-50.21 chlorine bleach |
+
+All seven put an on-topic official source first. Two fixes came out of this check: Army and USDA documents hosted off .gov now carry the official weight (1.5), and one article can hold at most two places in a result list while other articles match (before this, "carbon monoxide" returned six passages of one EPA page). Known gaps: the USDA canning guide does not rank for "canning botulism" because it says "botulinum" and "canned"; "purification" does not match "purify" (porter stems differ).
+
+### Speed and size on a 300 MB/s stick
+
+The index is 902 MB and is opened read-only and immutable. A search reads only the FTS5 doclists for the query's terms plus the matching passage rows, a few MB at most for common words, so a cold first search should take well under a second at 300 MB/s and later searches run from the OS cache at the warm times above. This was estimated from page counts, not measured on a real stick; measure it during Phase 3 hardware testing. Size is not a problem for Essentials (1.56 GB total).
+
+## Wikipedia Full pack (not built)
+
+The ZIM path was proven on `wikipedia_en_100_2026-08.zim` (318 MB): 100 articles, 6.8 MB of text, under 1 second (`tools/library-build/out/packs/wikipedia-sample`, checked with `library-build check`). To build the Full pack later:
+
+```sh
+curl -L -C - -o tools/library-build/out/downloads/wikipedia_en_top1m_nopic_2026-04.zim \
+  https://download.kiwix.org/zim/wikipedia/wikipedia_en_top1m_nopic_2026-04.zim   # 16 GB
+target/release/library-build fetch wikipedia --out tools/library-build/out/packs/full \
+  --pack full --pack-name "Full" \
+  --zim tools/library-build/out/downloads/wikipedia_en_top1m_nopic_2026-04.zim
+target/release/library-build build --out <stick>/library \
+  tools/library-build/out/packs/essentials tools/library-build/out/packs/medlineplus \
+  tools/library-build/out/packs/full
+```
+
+Estimate from WikiMed's ratios (1.0 GB ZIM gave 483 MB of text and a 902 MB index): about 7 to 8 GB of text, a 14 GB index, and 7 to 8 GB more for the markdown copies, so about 21 GB with copies or 14 GB without. Before running it: `build_library` must stream articles instead of holding all bodies in memory, and the `packs/` copies should be dropped or made optional. Wikipedia and WikiMed overlap on medical articles; both are kept under different ids (`wikipedia-` and `wikimed-`). (`docs/decisions/2026-11-05-library-wikipedia-full-pack-deferred.md`)
+
+## Follow-up
+
+- Stream `build_library` for the Full pack, and decide whether `packs/` keeps markdown copies (saves about 640 MB on Essentials).
+- Switch Army manual URLs to armypubs.army.mil if it becomes reachable.
+- Review whether the superseded FM 4-25.11 first aid guidance should stay after the safety eval.
+- Measure cold search time on the real 64 GB stick.

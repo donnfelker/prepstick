@@ -1,27 +1,95 @@
-//! Upstream fetchers. Not built yet: they are a later wave.
+//! `library-build fetch <source> --out <pack dir>`: download one upstream source and
+//! write its articles into a pack folder (see `pack.rs`). Sources, licenses, and
+//! what was skipped are documented in `docs/library-sources.md`.
 //!
-//! Each fetcher will write one pack folder in the input format documented in
-//! `prepstick_library::build` (a `pack.toml` plus one markdown file per article with
-//! front matter), so `library-build build` can index it. Every fetched article must
-//! carry its real source URL and license, and pass `build::validate_article`
-//! (exclusion checks, credit lines). Planned:
-//!
-//! | source | what | license | notes |
-//! |---|---|---|---|
-//! | `fema` | FEMA guides, US military manuals (FM 21-76, first aid) | public-domain | PDF to text |
-//! | `ready-gov` | Ready.gov pages | public-domain | HTML main content to markdown |
-//! | `cdc` | CDC emergency pages | public-domain | cdc.gov blocks plain curl; needs a browser-like fetch or the CDC content API |
-//! | `epa`, `usda` | EPA water, USDA canning guide | public-domain | |
-//! | `medlineplus` | health topic summaries, test information | public-domain | credit line required; skip `/ency/` and `/druginfo/meds/` |
-//! | `dailymed` | FDA drug labels, common drugs only | public-domain | |
-//! | `zim` | WikiMed, Wikipedia top articles from Kiwix ZIM | CC-BY-SA | credit "Wikipedia contributors"; never "zimgit" collections |
+//! | source | what | license |
+//! |---|---|---|
+//! | `army` | ATP 3-50.21, FM 21-76, ATP 4-02.11, FM 4-25.11 (PDF, per chapter) | public-domain |
+//! | `fema` | FEMA "Are You Ready?" (PDF) | public-domain |
+//! | `usda` | USDA Complete Guide to Home Canning, 2015 (PDF) | public-domain |
+//! | `ready-gov` | Ready.gov preparedness pages | public-domain |
+//! | `epa` | EPA water, air, mold, and disaster pages | public-domain |
+//! | `cdc` | CDC pages through the content syndication API | public-domain |
+//! | `medlineplus` | health topics (bulk XML) and medical tests | public-domain, credit line |
+//! | `dailymed` | FDA labels for `data/common-drugs.txt` (openFDA) | public-domain |
+//! | `wikimed`, `wikipedia` | Kiwix ZIM file given with `--zim` | CC-BY-SA-4.0 |
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Result, bail};
 
-pub fn fetch(source: &str, _out: &Path) -> Result<()> {
-    bail!(
-        "fetching {source} is not built yet. Write pack folders by hand for now (see fixtures/library/seed)."
-    )
+use crate::http::Http;
+use crate::pack::PackWriter;
+use crate::{dailymed, gov, medlineplus, sources, zim};
+
+pub const SOURCES: &[&str] = &[
+    "army",
+    "fema",
+    "usda",
+    "ready-gov",
+    "epa",
+    "cdc",
+    "medlineplus",
+    "dailymed",
+    "wikimed",
+    "wikipedia",
+];
+
+pub struct FetchArgs {
+    pub source: String,
+    pub out: PathBuf,
+    pub pack: String,
+    pub pack_name: String,
+    pub date: String,
+    pub zim: Option<PathBuf>,
+    pub limit: usize,
+    pub work: PathBuf,
+}
+
+/// Default work folder (downloads cache, venv): `tools/library-build/out`.
+pub fn default_work_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("out")
+}
+
+pub fn fetch(a: &FetchArgs) -> Result<()> {
+    if !SOURCES.contains(&a.source.as_str()) {
+        bail!(
+            "unknown source {:?}. Sources: {}",
+            a.source,
+            SOURCES.join(", ")
+        );
+    }
+    let mut http = Http::new(&a.work.join("cache"), Duration::from_millis(600))?;
+    let mut w = PackWriter::open(&a.out, &a.pack, &a.pack_name, &a.date, &a.source)?;
+    match a.source.as_str() {
+        "army" => gov::manuals(&mut http, &mut w, sources::MILITARY)?,
+        "fema" => gov::manuals(&mut http, &mut w, sources::FEMA)?,
+        "usda" => gov::usda(&mut http, &mut w)?,
+        "ready-gov" => gov::ready_gov(&mut http, &mut w)?,
+        "epa" => gov::epa(&mut http, &mut w)?,
+        "cdc" => gov::cdc(&mut http, &mut w)?,
+        "medlineplus" => {
+            medlineplus::topics(&mut http, &mut w)?;
+            medlineplus::lab_tests(&mut http, &mut w)?;
+        }
+        "dailymed" => dailymed::fetch(&mut http, &mut w)?,
+        "wikimed" | "wikipedia" => {
+            let Some(z) = &a.zim else {
+                bail!(
+                    "{} needs --zim <file.zim> (download it from https://download.kiwix.org/zim/wikipedia/)",
+                    a.source
+                );
+            };
+            let flavor = if a.source == "wikimed" {
+                zim::Flavor::WikiMed
+            } else {
+                zim::Flavor::Wikipedia
+            };
+            zim::fetch(z, &a.work, flavor, a.limit, &mut w)?;
+        }
+        _ => unreachable!(),
+    }
+    w.report(&a.source);
+    Ok(())
 }

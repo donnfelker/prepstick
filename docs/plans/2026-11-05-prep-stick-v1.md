@@ -23,8 +23,8 @@ Durations are the spec's estimates (part-time pace, about 16 weeks for phases 1 
 
 These came up while reading the spec. Each one needs an answer before the phase that depends on it.
 
-- [ ] **Binary name.** Spec calls the Rust binary `pocketai` and the cache dir `~/.cache/pocketai/`, but the product is Prep Stick. Pick one name (suggest `prepstick`) and use it everywhere.
-- [ ] **USB layout.** The spec's "USB layout" code block is empty. Adopt the proposed layout below or replace it.
+- [x] **Binary name.** Spec calls the Rust binary `pocketai` and the cache dir `~/.cache/pocketai/`, but the product is Prep Stick. Pick one name (suggest `prepstick`) and use it everywhere.
+- [x] **USB layout.** The spec's "USB layout" code block is empty. Adopt the proposed layout below or replace it.
 - [ ] **Tier naming.** Risks table says "Small tier fallback"; Model selection calls the low tier "Library only" with no model. Confirm "Library only" is the fallback and update the risk row.
 - [ ] **Maps in the milestone plan.** Maps are a v1 feature and the spec says to measure map sizes "in milestone 3," but the milestones diagram does not list maps. This plan puts maps in Phase 3; confirm, or move maps to v1.1 to protect the Phase 3 timeline.
 - [ ] **Large tier model.** Spec offers "Qwen3.5 9B or Gemma 4 12B." Pick one after Phase 1 benchmarks and the Phase 3 eval.
@@ -80,17 +80,17 @@ These came up while reading the spec. Each one needs an answer before the phase 
 - [ ] Find a lawyer for license, terms of use, disclaimer, and product liability review.
 
 ### Repo and tooling
-- [ ] `git init`, add `.gitignore` (target/, *.gguf, build outputs, library and map build artifacts).
-- [ ] Create the Cargo workspace:
+- [x] `git init`, add `.gitignore` (target/, *.gguf, build outputs, library and map build artifacts).
+- [x] Create the Cargo workspace:
   - `crates/launcher` (hardware detection, model choice, process supervision, splash/tray)
   - `crates/server` (axum app server, API, SSE proxy, SQLite)
   - `crates/library` (chunking, FTS5 indexing, search, citation builder)
   - `crates/common` (paths, manifest types, config)
   - `ui/` (SPA source; pick Svelte or plain TypeScript)
   - `tools/` (library builder, map builder, eval runner, stick image builder)
-- [ ] Add `cargo fmt`, `clippy`, and test jobs to GitHub Actions on Windows, macOS, and Linux runners.
-- [ ] Evaluate cargo-dist for per-target builds and packaging; record the decision.
-- [ ] Write a `scripts/make-stick` outline that will assemble a stick image from build outputs (filled in over later phases).
+- [x] Add `cargo fmt`, `clippy`, and test jobs to GitHub Actions on Windows, macOS, and Linux runners. _Written and linted with actionlint; not run yet (no GitHub remote)._
+- [x] Evaluate cargo-dist for per-target builds and packaging; record the decision. _Not adopted; see `docs/decisions/2026-11-05-no-cargo-dist.md`._
+- [x] Write a `scripts/make-stick` outline that will assemble a stick image from build outputs (filled in over later phases).
 
 **Gate 0:** decisions above are recorded in `docs/decisions/`, long-lead items are ordered, CI runs on all three OSes.
 
@@ -101,13 +101,13 @@ These came up while reading the spec. Each one needs an answer before the phase 
 Goal: prove the hardware promise before writing product code.
 
 ### Engine builds
-- [ ] Obtain or build llama-server for each target: Windows x64 (CPU-AVX2, CPU-baseline, Vulkan, optional CUDA), macOS universal (Metal), Linux x64 (CPU-AVX2, CPU-baseline, Vulkan).
-- [ ] Pin the llama.cpp version and record build flags.
-- [ ] Confirm each build binds to 127.0.0.1 and exposes the OpenAI-compatible API and health endpoint.
+- [ ] Obtain or build llama-server for each target: Windows x64 (CPU-AVX2, CPU-baseline, Vulkan, optional CUDA), macOS universal (Metal), Linux x64 (CPU-AVX2, CPU-baseline, Vulkan). _Release builds fetched for all targets except CUDA; only macOS arm64 has run._
+- [ ] Pin the llama.cpp version and record build flags. _Pinned to b12110 (`scripts/engine-version.txt`); official builds, no custom flags yet._
+- [ ] Confirm each build binds to 127.0.0.1 and exposes the OpenAI-compatible API and health endpoint. _Confirmed on macOS only._
 
 ### Models
-- [ ] Download Qwen3.5 4B Q4_K_M GGUF; record actual file size and SHA-256.
-- [ ] Download Large tier candidates (Qwen3.5 9B, Gemma 4 12B) Q4_K_M; record sizes.
+- [x] Download Qwen3.5 4B Q4_K_M GGUF; record actual file size and SHA-256. _2,740,937,888 bytes, SHA-256 `00fe7986…11a4` (unsloth/Qwen3.5-4B-GGUF)._
+- [ ] Download Large tier candidates (Qwen3.5 9B, Gemma 4 12B) Q4_K_M; record sizes. _Sizes recorded (9B: 5.68 GB, Gemma 4 12B: 7.12 GB); not downloaded._
 - [ ] Confirm both model families are Apache 2.0 and save license texts.
 
 ### Measurements (run from the stick, not the internal disk)
@@ -122,7 +122,7 @@ Goal: prove the hardware promise before writing product code.
 - [ ] Confirm Linux noexec mount behavior on Ubuntu, Fedora, Debian and that copy-to-`~/.cache` works.
 
 ### Output
-- [ ] Write `docs/spike-results.md` with numbers per machine, chosen stick supplier shortlist, and engine decision.
+- [ ] Write `docs/spike-results.md` with numbers per machine, chosen stick supplier shortlist, and engine decision. _Written with M3 Max numbers (Metal 81 tok/s, load 0.95 s). Baseline laptop rows still empty._
 
 **Gate 1 (go/no-go):** Qwen3.5 4B streams 8+ tok/s and loads in under 30 s from the stick on the 8 GB, no-GPU baseline laptop. If it fails, stop and rethink the Standard tier before any product code.
 
@@ -131,44 +131,44 @@ Goal: prove the hardware promise before writing product code.
 ## Phase 2: Launcher and UI (~4 weeks)
 
 ### Launcher (`crates/launcher`)
-- [ ] Locate its own path and resolve `models/`, `data/`, `library/`, `maps/`, `bin/` relative to it.
-- [ ] Check `data/` is writable; if read-only or full, run in a temporary profile and show a warning.
-- [ ] Detect OS, CPU features (AVX2, NEON), total RAM (unified memory on Apple Silicon), and GPU (Metal, Vulkan, CUDA).
-- [ ] Choose the engine build: Metal / Vulkan / CUDA / CPU-AVX2 / CPU-baseline.
-- [ ] Choose the model tier: Library only (4 to 7 GB), Standard (8 to 15 GB), Large (16 GB+). Allow override from settings.
-- [ ] Verify model SHA-256 against `models/manifest.json` on first run and after updates; on failure show the repair download page URL (never fetch it).
-- [ ] Start llama-server on a random free 127.0.0.1 port; poll health; restart on crash.
-- [ ] Optional: "copy model to this computer for faster starts" cache in the user's app-data folder.
-- [ ] Show a native splash window or tray icon with load progress.
-- [ ] Generate a random per-session token; open the default browser to `http://127.0.0.1:<port>/?token=...`.
-- [ ] Stop the engine and flush SQLite on Quit, when the browser tab closes, or when the stick is ejected.
-- [ ] Unit tests for tier selection, path resolution, and engine selection.
+- [x] Locate its own path and resolve `models/`, `data/`, `library/`, `maps/`, `bin/` relative to it.
+- [x] Check `data/` is writable; if read-only or full, run in a temporary profile and show a warning.
+- [x] Detect OS, CPU features (AVX2, NEON), total RAM (unified memory on Apple Silicon), and GPU (Metal, Vulkan, CUDA). _Windows and Linux code compile-checked only._
+- [x] Choose the engine build: Metal / Vulkan / CUDA / CPU-AVX2 / CPU-baseline.
+- [x] Choose the model tier: Library only (4 to 7 GB), Standard (8 to 15 GB), Large (16 GB+). Allow override from settings.
+- [x] Verify model SHA-256 against `models/manifest.json` on first run and after updates; on failure show the repair download page URL (never fetch it).
+- [x] Start llama-server on a random free 127.0.0.1 port; poll health; restart on crash.
+- [x] Optional: "copy model to this computer for faster starts" cache in the user's app-data folder.
+- [x] Show a native splash window or tray icon with load progress. _Replaced by the browser loading screen; see `docs/decisions/2026-11-05-browser-loading-screen.md`._
+- [x] Generate a random per-session token; open the default browser to `http://127.0.0.1:<port>/?token=...`.
+- [x] Stop the engine and flush SQLite on Quit, when the browser tab closes, or when the stick is ejected.
+- [x] Unit tests for tier selection, path resolution, and engine selection.
 
 ### App server (`crates/server`)
-- [ ] axum server on a second random 127.0.0.1 port; reject requests without the session token.
-- [ ] Serve the UI from assets embedded with rust-embed.
-- [ ] Proxy chat completions to the engine with SSE streaming; support stop and regenerate.
-- [ ] SQLite via rusqlite in WAL mode under `data/`: chats, messages, settings. Debounce writes.
-- [ ] Settings API: model tier override, theme.
-- [ ] No network client for anything but localhost. Add a CI check (dependency audit) that no HTTP client crate pointing outward is pulled in.
+- [x] axum server on a second random 127.0.0.1 port; reject requests without the session token.
+- [x] Serve the UI from assets embedded with rust-embed.
+- [x] Proxy chat completions to the engine with SSE streaming; support stop and regenerate.
+- [x] SQLite via rusqlite in WAL mode under `data/`: chats, messages, settings. Debounce writes. _Settings are in `settings.json` per the decision record._
+- [x] Settings API: model tier override, theme.
+- [x] No network client for anything but localhost. Add a CI check (dependency audit) that no HTTP client crate pointing outward is pulled in. _reqwest without TLS, loopback-only URLs, `deny.toml` bans TLS crates; the CI job has not run yet._
 
 ### Chat UI (`ui/`)
-- [ ] Chat view with markdown rendering and code blocks.
-- [ ] Stop and regenerate buttons.
-- [ ] Chat list with history, rename, delete.
-- [ ] Model switcher (shows tiers the host can run).
-- [ ] "Offline" badge that states the app makes no outbound connections.
-- [ ] "Small model, check the source" notice on the Standard tier.
-- [ ] Library-only mode for 4 to 7 GB hosts: search and read, no chat.
-- [ ] Disclaimer: answers can be wrong and are not professional advice.
-- [ ] About screen listing licenses (models, llama.cpp, library, maps).
+- [x] Chat view with markdown rendering and code blocks.
+- [x] Stop and regenerate buttons.
+- [x] Chat list with history, rename, delete.
+- [x] Model switcher (shows tiers the host can run).
+- [x] "Offline" badge that states the app makes no outbound connections.
+- [x] "Small model, check the source" notice on the Standard tier.
+- [x] Library-only mode for 4 to 7 GB hosts: search and read, no chat.
+- [x] Disclaimer: answers can be wrong and are not professional advice.
+- [x] About screen listing licenses (models, llama.cpp, library, maps). _Maps entry is an OpenStreetMap placeholder._
 
 ### Per-OS launchers
 - [ ] Windows: `Start Prep Stick.exe` runs the launcher, which starts `bin/windows-x64/llama-server.exe`. No admin prompt.
-- [ ] macOS: universal (arm64 + x86_64) `Prep Stick.app` with the engine inside `Contents/MacOS`. Handle the one-time prompt to open localhost in the browser.
-- [ ] Linux: `start-linux.sh` copies binaries to `~/.cache/prepstick/` and runs them. Build an AppImage as a second option. Document `bash /media/.../start-linux.sh` for terminal users.
-- [ ] `README.txt` at the stick root with per-OS steps.
-- [ ] First version of `scripts/make-stick` that builds a working stick image.
+- [ ] macOS: universal (arm64 + x86_64) `Prep Stick.app` with the engine inside `Contents/MacOS`. Handle the one-time prompt to open localhost in the browser. _`packaging/macos/make-app.sh` builds the bundle; universal build and exFAT not tested._
+- [ ] Linux: `start-linux.sh` copies binaries to `~/.cache/prepstick/` and runs them. Build an AppImage as a second option. Document `bash /media/.../start-linux.sh` for terminal users. _Script done and container-tested; AppImage still TODO._
+- [x] `README.txt` at the stick root with per-OS steps.
+- [x] First version of `scripts/make-stick` that builds a working stick image. _macOS only; other platforms are placeholders._
 
 **Gate 2:** one double-click start on Windows 10, Windows 11, macOS (Apple Silicon and Intel), Ubuntu, Fedora, and Debian test machines, with chat history surviving a move between two machines.
 
@@ -184,20 +184,20 @@ Port survival-llm's (MIT) fetch and build pipeline to Rust or shell; do not ship
 - [ ] Fetch DailyMed / FDA drug labels, trimmed to common drugs.
 - [ ] Extract WikiMed from its Kiwix ZIM.
 - [ ] Extract Wikipedia top ~900k articles from Kiwix ZIM for the Full pack.
-- [ ] Exclusion checks: no MedlinePlus A.D.A.M. encyclopedia, no ASHP monographs, no wikiHow, iFixit, Appropedia, no Kiwix "zimgit" collections.
-- [ ] Write `library/LICENSES.md` with per-source license, credit line, and per-article source URL; CC BY-SA notice on the library pack.
-- [ ] Chunk into ~1,500-character passages; build SQLite FTS5 index with BM25, official sources weighted higher.
+- [x] Exclusion checks: no MedlinePlus A.D.A.M. encyclopedia, no ASHP monographs, no wikiHow, iFixit, Appropedia, no Kiwix "zimgit" collections.
+- [x] Write `library/LICENSES.md` with per-source license, credit line, and per-article source URL; CC BY-SA notice on the library pack.
+- [x] Chunk into ~1,500-character passages; build SQLite FTS5 index with BM25, official sources weighted higher.
 - [ ] Package dated packs: Essentials (~3 to 4 GB) and Full (~20 GB). Record real sizes.
 
 ### Library search and citations (`crates/library`, `crates/server`)
-- [ ] Index `library/` (prebuilt) and `data/documents/` (user files) at startup.
-- [ ] User document drop: accept PDFs and text files into `data/documents/`, chunk and index them.
-- [ ] List installed packs in the system prompt.
-- [ ] Tools exposed to the model via tool calling: `search_library(query)`, `read_article(id)`, `show_article(id, passage)`.
-- [ ] Discard the model's own "Sources:" line; build Sources from the articles the model actually opened.
-- [ ] Each source entry links to `prep://library/<id>#<passage>` (opens in UI with the passage highlighted) plus the original source URL and license.
-- [ ] Article reader view in the UI.
-- [ ] Tests: a source the model did not open never appears in Sources.
+- [x] Index `library/` (prebuilt) and `data/documents/` (user files) at startup.
+- [x] User document drop: accept PDFs and text files into `data/documents/`, chunk and index them.
+- [x] List installed packs in the system prompt.
+- [x] Tools exposed to the model via tool calling: `search_library(query)`, `read_article(id)`, `show_article(id, passage)`.
+- [x] Discard the model's own "Sources:" line; build Sources from the articles the model actually opened.
+- [x] Each source entry links to `prep://library/<id>#<passage>` (opens in UI with the passage highlighted) plus the original source URL and license.
+- [x] Article reader view in the UI.
+- [x] Tests: a source the model did not open never appears in Sources.
 
 ### Offline maps (`tools/map-build`, `crates/server`, `ui/`)
 - [ ] Planetiler custom profile at max zoom 13: keep earth, landcover, landuse, places, roads, water; drop buildings and boundaries; POIs limited to hospitals, pharmacies, fuel, police, fire, shelters, water sources.

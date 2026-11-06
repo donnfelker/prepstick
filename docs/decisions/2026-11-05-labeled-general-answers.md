@@ -1,7 +1,7 @@
 # Labeled general answers when the library has nothing
 
 - Date: 2026-11-05
-- Status: accepted
+- Status: superseded by 2026-11-05-grounded-sources-by-overlap.md (detection), warning copy and UI unchanged
 
 ## Decision
 

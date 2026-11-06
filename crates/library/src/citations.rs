@@ -1,4 +1,6 @@
-//! Sources are built from what the model actually opened, never from what it claims.
+//! Sources are built from what the model actually saw (articles it opened, passages
+//! search showed it), never from what it claims, and only when the answer's wording
+//! matches the article. See [`CitationTracker::grounded_sources`].
 
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +26,8 @@ pub struct Source {
 #[derive(Debug, Default, Clone)]
 pub struct CitationTracker {
     opened: Vec<(String, Option<u32>)>,
+    /// Passages `search_library` showed the model, in order, first hit per article.
+    seen: Vec<(String, u32)>,
     /// The model called `no_library_match`: it answered from training data.
     general: bool,
 }
@@ -58,6 +62,13 @@ impl CitationTracker {
         }
     }
 
+    /// Record a passage that `search_library` showed the model.
+    pub fn record_seen(&mut self, article_id: &str, passage: u32) {
+        if !self.seen.iter().any(|(a, _)| a == article_id) {
+            self.seen.push((article_id.to_string(), passage));
+        }
+    }
+
     /// Opened (article id, passage) pairs, in the order they were first opened.
     pub fn opened(&self) -> &[(String, Option<u32>)] {
         &self.opened
@@ -89,22 +100,174 @@ impl CitationTracker {
         }
         let mut out = Vec::new();
         for (id, passage) in &self.opened {
-            let Some(info) = library.article_info(id)? else {
-                continue;
-            };
-            let passage = passage.filter(|p| *p < info.passage_count.max(1));
-            out.push(Source {
-                article_id: info.id.clone(),
-                passage,
-                title: info.title,
-                local_link: local_link(&info.id, passage),
-                source_url: info.source_url,
-                license: info.license,
-                credit: info.credit,
-            });
+            if let Some(src) = source_for(library, id, *passage)? {
+                out.push(src);
+            }
         }
         Ok(out)
     }
+
+    /// Sources for a finished answer: articles the model opened or that search showed
+    /// it, kept only when the answer's wording matches the article
+    /// ([`answer_overlap`] of at least [`GROUNDING_MIN`]).
+    ///
+    /// This does not trust the model's account of itself. A small model may open an
+    /// unrelated article and then answer from training data, or answer from search
+    /// snippets without opening anything. An answer with no grounded sources is a
+    /// general answer, and the UI shows its warning.
+    pub fn grounded_sources(&self, library: &Library, answer: &str) -> anyhow::Result<Vec<Source>> {
+        if self.general || answer.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut candidates: Vec<(String, Option<u32>)> = self.opened.clone();
+        for (id, p) in &self.seen {
+            if !candidates.iter().any(|(a, _)| a == id) {
+                candidates.push((id.clone(), Some(*p)));
+            }
+        }
+        let mut out = Vec::new();
+        for (id, passage) in candidates {
+            let Some(article) = library.read_article(&id)? else {
+                continue;
+            };
+            let text: String = article
+                .passages
+                .iter()
+                .map(|p| p.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if answer_overlap(answer, &text) < GROUNDING_MIN {
+                continue;
+            }
+            if let Some(src) = source_for(library, &id, passage)? {
+                out.push(src);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Share of the answer's content words an article must contain to count as a source.
+/// Measured on 50 Qwen3.5 4B answers against the seed pack: answers built from an
+/// article scored 0.52 to 0.92, general answers 0.47 or less. The margin is thin;
+/// re-measure when the real library packs land.
+pub const GROUNDING_MIN: f64 = 0.5;
+
+/// Share (0.0 to 1.0) of the answer's content words (4+ letters, trailing "s"
+/// dropped, not stopwords or framing words like "according") that also appear in `text`.
+pub fn answer_overlap(answer: &str, text: &str) -> f64 {
+    let a = content_words(answer);
+    if a.is_empty() {
+        return 0.0;
+    }
+    let t = content_words(text);
+    a.intersection(&t).count() as f64 / a.len() as f64
+}
+
+fn content_words(s: &str) -> std::collections::HashSet<String> {
+    const STOP: &[&str] = &[
+        "that",
+        "this",
+        "with",
+        "from",
+        "have",
+        "will",
+        "your",
+        "they",
+        "them",
+        "their",
+        "there",
+        "what",
+        "when",
+        "where",
+        "which",
+        "while",
+        "would",
+        "could",
+        "should",
+        "about",
+        "into",
+        "than",
+        "then",
+        "also",
+        "more",
+        "most",
+        "some",
+        "such",
+        "only",
+        "other",
+        "these",
+        "those",
+        "been",
+        "being",
+        "were",
+        "very",
+        "just",
+        "like",
+        "make",
+        "made",
+        "does",
+        "done",
+        "each",
+        "over",
+        "under",
+        "after",
+        "before",
+        "because",
+        "however",
+        "through",
+        "within",
+        "without",
+        "using",
+        "used",
+        "here",
+        // Framing words that say where an answer came from, not what it says.
+        "according",
+        "library",
+        "article",
+        "information",
+        "based",
+        "general",
+        "knowledge",
+        "generally",
+        "usually",
+        "typically",
+        "important",
+        "ensure",
+        "regularly",
+        "recommended",
+        "recommend",
+        "guideline",
+        "sure",
+        "following",
+        "step",
+    ];
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 4)
+        .map(|w| match w.strip_suffix('s') {
+            Some(stem) if stem.chars().count() >= 4 => stem,
+            _ => w,
+        })
+        .filter(|w| !STOP.contains(w))
+        .map(str::to_string)
+        .collect()
+}
+
+fn source_for(library: &Library, id: &str, passage: Option<u32>) -> anyhow::Result<Option<Source>> {
+    let Some(info) = library.article_info(id)? else {
+        return Ok(None);
+    };
+    let passage = passage.filter(|p| *p < info.passage_count.max(1));
+    Ok(Some(Source {
+        article_id: info.id.clone(),
+        passage,
+        title: info.title,
+        local_link: local_link(&info.id, passage),
+        source_url: info.source_url,
+        license: info.license,
+        credit: info.credit,
+    }))
 }
 
 /// `prep://library/<id>#<passage>`, or `prep://library/<id>` with no passage.
@@ -115,46 +278,55 @@ pub fn local_link(article_id: &str, passage: Option<u32>) -> String {
     }
 }
 
-/// True when the answer says the library did not cover the question, so it came
-/// from the model's training data. Small models rarely call `no_library_match`,
-/// but they reliably say so in their opening sentences ("The library does not
-/// contain...", "Based on general knowledge..."). An answer that only hedges ("the
-/// library doesn't say exactly, but") may be flagged too; that errs toward showing
-/// the warning.
-pub fn says_general_answer(answer: &str) -> bool {
-    let head: String = answer.chars().take(600).collect::<String>().to_lowercase();
-    let head = head.replace(['\u{2019}', '\u{2018}'], "'");
-    if head.contains("general knowledge") {
-        return true;
-    }
-    const SUBJECTS: &[&str] = &["library", "article", "document", "source"];
-    const NEGATIONS: &[&str] = &[
-        "doesn't",
-        "does not",
-        "don't have",
-        "do not have",
-        "didn't",
-        "did not",
-        "couldn't find",
-        "could not find",
-        "can't find",
-        "cannot find",
-        "no information",
-        "not contain",
-        "not cover",
-        "nothing",
-        "no specific",
-        "no article",
-        "isn't",
-        "is not",
-        "aren't",
-        "are not",
-    ];
-    head.split(['.', '!', '?', '\n'])
-        .filter(|s| !s.trim().is_empty())
-        .take(3)
-        .any(|s| SUBJECTS.iter().any(|w| s.contains(w)) && NEGATIONS.iter().any(|n| s.contains(n)))
+/// True when `sentence` only says the library had nothing, like "The library doesn't
+/// cover this." The server hides such an opening sentence: the UI's general-answer
+/// warning already says it. A sentence that goes on to answer ("...but FEMA says")
+/// is not a decline and is kept.
+pub fn is_library_decline(sentence: &str) -> bool {
+    let s = normalize(sentence);
+    s.chars().count() <= 240
+        && mentions_library_gap(&s)
+        // "...but FEMA says three days" goes on to answer; "...but not on knots" and
+        // "...but it does not explain knots" do not.
+        && s.split_once(" but ").is_none_or(|(_, after)| {
+            after.starts_with("not ") || NEGATIONS.iter().any(|n| after.contains(n))
+        })
+        && !s.contains("however")
 }
+
+fn normalize(s: &str) -> String {
+    s.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'")
+}
+
+/// `s` is lowercase. It names the library (or its articles) and says it lacks something.
+fn mentions_library_gap(s: &str) -> bool {
+    const SUBJECTS: &[&str] = &["library", "article", "document", "source"];
+    SUBJECTS.iter().any(|w| s.contains(w)) && NEGATIONS.iter().any(|n| s.contains(n))
+}
+
+const NEGATIONS: &[&str] = &[
+    "doesn't",
+    "does not",
+    "don't have",
+    "do not have",
+    "didn't",
+    "did not",
+    "couldn't find",
+    "could not find",
+    "can't find",
+    "cannot find",
+    "no information",
+    "not contain",
+    "not cover",
+    "nothing",
+    "no specific",
+    "no article",
+    "isn't",
+    "is not",
+    "aren't",
+    "are not",
+    "but not",
+];
 
 /// Remove the model's own "Sources:" section from an answer.
 ///
@@ -412,22 +584,37 @@ mod tests {
     }
 
     #[test]
-    fn detects_general_answers_from_real_model_output() {
-        for a in [
-            "The library does not contain instructions on how to tie a bowline knot. It only mentions...",
-            "I couldn't find specific instructions on how to make a sourdough starter in the library.",
-            "The capital of Australia is Canberra. The library does not have a specific article on this topic.",
-            "The library doesn't cover this. Canberra is the capital.",
-            "Based on general knowledge, here is how.",
-        ] {
-            assert!(says_general_answer(a), "{a}");
-        }
-        for a in [
-            "According to official guidelines, you should store at least one gallon of water per person per day.",
-            "During a power outage, keep your refrigerator and freezer doors closed. Use flashlights, not candles.",
-            "Refrigerated food is safe for about four hours. When in doubt, throw it out.",
-        ] {
-            assert!(!says_general_answer(a), "{a}");
-        }
+    fn library_decline_sentences() {
+        assert!(is_library_decline("The library doesn't cover this."));
+        assert!(is_library_decline("The library has nothing on this."));
+        assert!(is_library_decline(
+            "I couldn\u{2019}t find anything about sourdough in the library."
+        ));
+        assert!(!is_library_decline(
+            "The library doesn't say exactly, but FEMA recommends three days."
+        ));
+        assert!(!is_library_decline(
+            "Store one gallon of water per person per day."
+        ));
+    }
+
+    #[test]
+    fn overlap_separates_grounded_and_general_answers() {
+        let article = "Store at least one gallon of water per person per day for several days, \
+                       for drinking and sanitation. Children and nursing mothers may need more.";
+        assert!(
+            answer_overlap(
+                "Store one gallon of water per person per day for drinking and sanitation.",
+                article
+            ) >= GROUNDING_MIN
+        );
+        assert!(answer_overlap("The capital of Australia is Canberra.", article) < GROUNDING_MIN);
+        assert!(
+            answer_overlap(
+                "Make a loop, pass the working end around the standing part.",
+                article
+            ) < GROUNDING_MIN
+        );
+        assert_eq!(answer_overlap("", article), 0.0);
     }
 }

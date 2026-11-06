@@ -28,6 +28,9 @@ pub const MAX_TOOL_ROUNDS: usize = 6;
 const SAVE_EVERY: Duration = Duration::from_secs(2);
 const DEFAULT_CONTEXT: u32 = 8192;
 
+/// Appended to the newest question sent to the engine (see `run`).
+const SEARCH_REMINDER: &str = "(Search the library before you answer.)";
+
 pub const SYSTEM_PROMPT: &str = "You are Prep Stick, a private assistant that runs entirely on this computer with no internet connection. \
 Answer in plain, clear language and keep answers short unless the user asks for detail. \
 When a question could be answered from the library, search it first, read the most relevant articles, and base your answer on what they say. \
@@ -251,7 +254,16 @@ impl Job {
             tokens(&system) + tokens(&self.user_text),
             context_length,
         ));
-        messages.push(json!({ "role": "user", "content": self.user_text }));
+        // Past tool calls are not kept in the history, so later in a chat the model sees
+        // answers with no searches and starts skipping them. A reminder on the newest
+        // question (sent to the engine only, not stored) keeps it searching. It goes in
+        // the user turn because Qwen templates reject system messages after the first.
+        let user_content = if tool_defs.is_some() {
+            format!("{}\n\n{SEARCH_REMINDER}", self.user_text)
+        } else {
+            self.user_text.clone()
+        };
+        messages.push(json!({ "role": "user", "content": user_content }));
 
         let mut filter = AnswerFilter::new();
         let mut last_save = Instant::now();
@@ -429,6 +441,8 @@ impl Job {
         tools: Option<Box<dyn AnswerTools>>,
         library: Option<Arc<dyn LibraryBackend>>,
     ) {
+        let mut filter = filter;
+        filter.flush();
         let kept = filter.kept().to_string();
         let emitted = filter.emitted().to_string();
         let lib = library.clone();
@@ -437,7 +451,7 @@ impl Job {
                 Some(l) => l.strip_model_sources(&kept),
                 None => kept,
             };
-            let sources = tools.map(|t| t.sources()).transpose();
+            let sources = tools.map(|t| t.sources(text.trim_end())).transpose();
             (text, sources)
         })
         .await
@@ -447,10 +461,6 @@ impl Job {
         });
         let final_text = final_text.trim_end().to_string();
         let sources = match sources {
-            // The model said the library did not cover this and answered from training
-            // data. Articles it opened along the way did not support the answer, so list
-            // none; the UI shows its general-answer warning for answers without sources.
-            Ok(_) if prepstick_library::citations::says_general_answer(&final_text) => Vec::new(),
             Ok(s) => s.unwrap_or_default(),
             Err(e) => {
                 tracing::error!("building sources failed: {e:#}");

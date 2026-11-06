@@ -84,7 +84,7 @@ impl AnswerTools for FakeAnswer {
             },
         }
     }
-    fn sources(&self) -> anyhow::Result<Vec<Source>> {
+    fn sources(&self, _answer: &str) -> anyhow::Result<Vec<Source>> {
         Ok(self
             .opened
             .iter()
@@ -606,6 +606,13 @@ async fn send_runs_tools_and_builds_sources() {
     assert_eq!(reqs[0]["stream"], true);
     let sys = reqs[0]["messages"][0]["content"].as_str().unwrap();
     assert!(sys.contains("Prep Stick") && sys.contains("Installed packs: Essentials."));
+    // The newest question carries the search reminder (engine only, not stored).
+    let first = reqs[0]["messages"].as_array().unwrap();
+    let asked = first.last().unwrap()["content"].as_str().unwrap();
+    assert!(
+        asked.ends_with("(Search the library before you answer.)"),
+        "{asked}"
+    );
     let m = reqs[1]["messages"].as_array().unwrap();
     assert_eq!(
         m[m.len() - 2]["tool_calls"][0]["function"]["arguments"],
@@ -624,6 +631,7 @@ async fn send_runs_tools_and_builds_sources() {
         .await;
     let msgs = msgs.as_array().unwrap();
     assert_eq!(msgs.len(), 2);
+    assert_eq!(msgs[0]["content"], "How do I make water safe to drink?");
     assert_eq!(msgs[1]["status"], "complete");
     assert_eq!(msgs[1]["content"], "Boil clear water for one minute.");
     assert_eq!(msgs[1]["sources"][0]["article_id"], "a1");

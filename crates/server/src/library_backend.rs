@@ -34,8 +34,9 @@ pub trait LibraryBackend: Send + Sync + 'static {
 /// Tools for one assistant answer.
 pub trait AnswerTools: Send {
     fn execute(&mut self, name: &str, arguments: &str) -> ToolOutput;
-    /// Sources from the articles this answer actually opened.
-    fn sources(&self) -> anyhow::Result<Vec<Source>>;
+    /// Sources for the finished `answer`: articles this answer saw whose wording the
+    /// answer matches (`CitationTracker::grounded_sources`).
+    fn sources(&self, answer: &str) -> anyhow::Result<Vec<Source>>;
 }
 
 pub struct RealLibrary {
@@ -98,7 +99,7 @@ impl AnswerTools for RealAnswer {
     fn execute(&mut self, name: &str, arguments: &str) -> ToolOutput {
         prepstick_library::tools::execute(&self.lib, &mut self.tracker, name, arguments)
     }
-    fn sources(&self) -> anyhow::Result<Vec<Source>> {
-        self.tracker.build_sources(&self.lib)
+    fn sources(&self, answer: &str) -> anyhow::Result<Vec<Source>> {
+        self.tracker.grounded_sources(&self.lib, answer)
     }
 }

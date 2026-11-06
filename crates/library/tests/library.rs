@@ -538,3 +538,38 @@ fn no_library_match_drops_sources_even_after_reading() {
     let defs = tools::definitions().to_string();
     assert!(defs.contains("no_library_match"));
 }
+
+#[test]
+fn grounded_sources_follow_the_answer_not_the_opens() {
+    let e = env();
+    let water = e.lib.read_article("gov-water").unwrap().unwrap();
+    let excerpt = water.passages[0].text.clone();
+
+    // Opened an article, then answered about something else: no sources.
+    let mut t = CitationTracker::new();
+    tools::execute(&e.lib, &mut t, "read_article", r#"{"id": "gov-water"}"#);
+    let general = "Make a loop, pass the working end around the standing part, and pull it tight.";
+    assert!(t.grounded_sources(&e.lib, general).unwrap().is_empty());
+    // Same opens, answer built from the article: cited.
+    let cited = t.grounded_sources(&e.lib, &excerpt).unwrap();
+    assert_eq!(cited.len(), 1);
+    assert_eq!(cited[0].article_id, "gov-water");
+
+    // Only searched, never opened, but answered from the snippet: still cited.
+    let mut t = CitationTracker::new();
+    let words: Vec<&str> = excerpt.split_whitespace().take(6).collect();
+    tools::execute(
+        &e.lib,
+        &mut t,
+        "search_library",
+        &serde_json::json!({ "query": words.join(" ") }).to_string(),
+    );
+    assert!(t.opened().is_empty());
+    let ids: Vec<String> = t
+        .grounded_sources(&e.lib, &excerpt)
+        .unwrap()
+        .into_iter()
+        .map(|s| s.article_id)
+        .collect();
+    assert!(ids.contains(&"gov-water".to_string()), "{ids:?}");
+}

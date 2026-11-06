@@ -120,7 +120,7 @@ pub fn execute(
 ) -> ToolOutput {
     let args = parse_arguments(arguments);
     match normalize_name(name).as_str() {
-        SEARCH_LIBRARY => search(library, &args),
+        SEARCH_LIBRARY => search(library, tracker, &args),
         READ_ARTICLE => read(library, tracker, &args),
         SHOW_ARTICLE => show(library, tracker, &args),
         NO_LIBRARY_MATCH => {
@@ -179,7 +179,7 @@ pub fn system_prompt(library: &Library) -> anyhow::Result<String> {
          1. Before you answer, call search_library with a few keywords.\n\
          2. Call read_article on the best result before you use it.\n\
          3. When you use an article, stick to what it says.\n\
-         4. If the results do not answer the question, call no_library_match. Start your answer with \"The library doesn't cover this.\" then answer from general knowledge.\n\
+         4. If the results do not answer the question, call no_library_match, then answer from general knowledge. Do not mention the library or add a warning; the app shows one.\n\
          5. Do not write a sources list. The app adds sources from the articles you read.\n",
     );
     Ok(s)
@@ -205,7 +205,7 @@ const PASSAGE_KEYS: &[&str] = &[
     "idx",
 ];
 
-fn search(library: &Library, args: &Args) -> ToolOutput {
+fn search(library: &Library, tracker: &mut CitationTracker, args: &Args) -> ToolOutput {
     let Some(query) = string_arg(args, QUERY_KEYS) else {
         return ToolOutput::text(
             "Error: search_library needs a query, for example {\"query\": \"boil water\"}.",
@@ -230,6 +230,9 @@ fn search(library: &Library, args: &Args) -> ToolOutput {
             "No results for \"{}\". Try other keywords. If nothing fits, tell the user the library has nothing on this.",
             truncate(&query, 100)
         ));
+    }
+    for h in &hits {
+        tracker.record_seen(&h.article_id, h.passage);
     }
     let mut out = format!("Results for \"{}\":\n", truncate(&query, 100));
     for (i, h) in hits.iter().enumerate() {

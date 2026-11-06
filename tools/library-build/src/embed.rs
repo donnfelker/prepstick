@@ -1,0 +1,347 @@
+//! `library-build embed`: embed every passage of a built index for hybrid search.
+//!
+//! Starts llama-server with `--embedding` on 127.0.0.1 (random port, random API key),
+//! or uses one that is already running (`--engine-url`), sends passages in batches
+//! from a few threads, and writes `index/vectors.bin` (see
+//! `prepstick_library::vectors`). Progress goes to `vectors.bin.partial` as it runs,
+//! so an interrupted run resumes where it stopped.
+
+use std::collections::HashSet;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail};
+use clap::Args;
+use prepstick_library::embed::{EmbedSpec, Embedder, HttpEmbedder, embed_fitting};
+use prepstick_library::vectors::{self, Quant, VectorMeta};
+use rusqlite::{Connection, OpenFlags};
+use sha2::{Digest, Sha256};
+
+#[derive(Debug, Args)]
+pub struct EmbedArgs {
+    /// Built index (`library/index/library.sqlite`).
+    #[arg(long)]
+    pub index: PathBuf,
+    /// Embedding model (GGUF).
+    #[arg(long)]
+    pub model_file: PathBuf,
+    /// Stable model id stored with the vectors, e.g. bge-small-en-v1.5-q8_0.
+    #[arg(long)]
+    pub model_id: String,
+    /// Prefix the model card asks for on search queries.
+    #[arg(long, default_value = "")]
+    pub query_prefix: String,
+    /// Prefix the model card asks for on documents.
+    #[arg(long, default_value = "")]
+    pub document_prefix: String,
+    /// Tokens per input (the engine's per-slot context). Longer passages are cut.
+    #[arg(long, default_value_t = 512)]
+    pub max_tokens: usize,
+    /// llama-server to start (with --embedding). Not needed with --engine-url.
+    #[arg(long)]
+    pub engine: Option<PathBuf>,
+    /// Use an embedding engine that is already running on 127.0.0.1.
+    #[arg(long)]
+    pub engine_url: Option<String>,
+    /// API key for --engine-url.
+    #[arg(long)]
+    pub api_key: Option<String>,
+    /// Output file (default: vectors.bin beside the index).
+    #[arg(long)]
+    pub out: Option<PathBuf>,
+    /// int8 (shipped) or f32 (only to measure what int8 costs).
+    #[arg(long, default_value = "int8")]
+    pub quant: String,
+    /// Only embed the passage ids in this file (one per line). For comparing models.
+    #[arg(long)]
+    pub pids_file: Option<PathBuf>,
+    /// Passages per request.
+    #[arg(long, default_value_t = 32)]
+    pub batch: usize,
+    /// Requests in flight (also the engine's slot count when this tool starts it).
+    #[arg(long, default_value_t = 4)]
+    pub concurrency: usize,
+    /// Engine threads when this tool starts it (default: llama-server's choice).
+    #[arg(long)]
+    pub threads: Option<usize>,
+    /// Run the engine on the CPU only.
+    #[arg(long)]
+    pub cpu: bool,
+}
+
+/// SHA-256 of a file, lowercase hex.
+pub fn sha256_file(path: &Path) -> Result<String> {
+    let mut f = std::fs::File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(hex::encode(h.finalize()))
+}
+
+struct Engine {
+    child: Option<Child>,
+    embedder: Arc<HttpEmbedder>,
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        if let Some(c) = &mut self.child {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+fn start_engine(args: &EmbedArgs) -> Result<Engine> {
+    let timeout = Duration::from_secs(300);
+    if let Some(url) = &args.engine_url {
+        return Ok(Engine {
+            child: None,
+            embedder: Arc::new(HttpEmbedder::from_base_url(
+                url,
+                args.api_key.clone(),
+                timeout,
+            )?),
+        });
+    }
+    let Some(exe) = &args.engine else {
+        bail!("pass --engine <llama-server> or --engine-url <http://127.0.0.1:port>");
+    };
+    let port = {
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        l.local_addr()?.port()
+    };
+    let key = hex::encode(Sha256::digest(format!(
+        "{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    )));
+    let slots = args.concurrency.max(1) * args.batch.max(1);
+    let mut cmd = Command::new(exe);
+    cmd.args(["--host", "127.0.0.1", "--port", &port.to_string()])
+        .arg("--model")
+        .arg(&args.model_file)
+        .args(["--embedding", "--offline", "--no-ui", "--log-colors", "off"])
+        .args(["--parallel", &slots.to_string()])
+        .args(["--ctx-size", &(slots * args.max_tokens).to_string()])
+        .args([
+            "--batch-size",
+            &(slots * args.max_tokens).min(16384).to_string(),
+        ])
+        .args(["--ubatch-size", &args.max_tokens.max(512).to_string()])
+        .env("LLAMA_API_KEY", &key)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(t) = args.threads {
+        cmd.args([
+            "--threads",
+            &t.to_string(),
+            "--threads-batch",
+            &t.to_string(),
+        ]);
+    }
+    if args.cpu {
+        cmd.args(["--device", "none"]);
+    }
+    if let Some(dir) = exe.parent() {
+        cmd.current_dir(dir);
+    }
+    let child = cmd
+        .spawn()
+        .with_context(|| format!("starting {}", exe.display()))?;
+    let engine = Engine {
+        child: Some(child),
+        embedder: Arc::new(HttpEmbedder::new(port, Some(key), timeout)),
+    };
+    let started = Instant::now();
+    loop {
+        if engine.embedder.embed(&["ready?".to_string()]).is_ok() {
+            break;
+        }
+        if started.elapsed() > Duration::from_secs(120) {
+            bail!("the embedding engine did not start within 120 s");
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    eprintln!("embedding engine ready on 127.0.0.1:{port}");
+    Ok(engine)
+}
+
+pub fn embed(args: EmbedArgs) -> Result<()> {
+    let quant = match args.quant.as_str() {
+        "int8" => Quant::Int8,
+        "f32" => Quant::F32,
+        q => bail!("--quant must be int8 or f32, got {q}"),
+    };
+    let out = args.out.clone().unwrap_or_else(|| {
+        args.index
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join(vectors::FILE_NAME)
+    });
+    let partial = out.with_extension("bin.partial");
+    eprintln!("hashing {}", args.model_file.display());
+    let sha = sha256_file(&args.model_file)?;
+
+    let conn = Connection::open_with_flags(&args.index, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .with_context(|| format!("opening {}", args.index.display()))?;
+    let built_at: Option<String> = conn
+        .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
+            r.get(0)
+        })
+        .ok();
+    let index_passages: i64 = conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?;
+
+    let engine = start_engine(&args)?;
+    let dims = engine.embedder.embed(&["dimension probe".to_string()])?[0].len();
+    let spec = EmbedSpec {
+        model_id: args.model_id.clone(),
+        model_sha256: sha,
+        dims,
+        query_prefix: args.query_prefix.clone(),
+        document_prefix: args.document_prefix.clone(),
+        max_tokens: args.max_tokens,
+    };
+    let meta = VectorMeta {
+        format: vectors::FORMAT,
+        model: spec.clone(),
+        quant,
+        count: 0,
+        index_built_at: built_at,
+        index_passages: Some(index_passages.max(0) as u64),
+        created_at: chrono::Utc::now().to_rfc3339(),
+        build_seconds: None,
+    };
+    let (writer, done) = vectors::open_partial(&partial, &meta)?;
+    let only: Option<HashSet<u32>> = match &args.pids_file {
+        Some(p) => Some(
+            std::fs::read_to_string(p)?
+                .lines()
+                .filter_map(|l| l.trim().parse().ok())
+                .collect(),
+        ),
+        None => None,
+    };
+    let todo_total = only
+        .as_ref()
+        .map_or(index_passages.max(0) as usize, HashSet::len);
+    eprintln!(
+        "{} dims; {} of {todo_total} passages already done",
+        dims,
+        done.len()
+    );
+
+    let started = Instant::now();
+    let (work_tx, work_rx) = mpsc::sync_channel::<Vec<(u32, String)>>(args.concurrency * 2);
+    let work_rx = Arc::new(Mutex::new(work_rx));
+    let (res_tx, res_rx) = mpsc::channel::<Result<Vec<(u32, Vec<f32>)>>>();
+    let mut workers = Vec::new();
+    for _ in 0..args.concurrency.max(1) {
+        let rx = Arc::clone(&work_rx);
+        let tx = res_tx.clone();
+        let e = Arc::clone(&engine.embedder);
+        workers.push(std::thread::spawn(move || {
+            loop {
+                let batch = match rx.lock().map(|r| r.recv()) {
+                    Ok(Ok(b)) => b,
+                    _ => return,
+                };
+                let texts: Vec<String> = batch.iter().map(|(_, t)| t.clone()).collect();
+                let r = embed_fitting(e.as_ref(), &texts)
+                    .map(|vs| batch.iter().map(|(p, _)| *p).zip(vs).collect::<Vec<_>>());
+                if tx.send(r).is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+    drop(res_tx);
+    // Only workers hold the receiver now: if they all stop (after an error), sends fail
+    // instead of blocking forever.
+    drop(work_rx);
+
+    let writer_thread = std::thread::spawn(move || -> Result<usize> {
+        let mut writer = writer;
+        let mut n = 0usize;
+        let mut last = Instant::now();
+        for r in res_rx {
+            for (pid, v) in r? {
+                writer.push(pid, &v)?;
+                n += 1;
+            }
+            if last.elapsed() > Duration::from_secs(30) {
+                writer.flush()?;
+                last = Instant::now();
+                let rate = n as f64 / started.elapsed().as_secs_f64().max(0.001);
+                eprintln!("{n} embedded, {rate:.0} passages/s");
+            }
+        }
+        writer.flush()?;
+        Ok(n)
+    });
+
+    let mut stmt = conn.prepare(
+        "SELECT p.pid, a.title, p.text FROM passages p JOIN articles a ON a.id = p.article_id
+         ORDER BY p.pid",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut batch = Vec::with_capacity(args.batch);
+    let mut sent_ok = true;
+    while let Some(r) = rows.next()? {
+        let pid: i64 = r.get(0)?;
+        let pid = u32::try_from(pid).context("passage id does not fit in 32 bits")?;
+        if done.contains(&pid) || only.as_ref().is_some_and(|o| !o.contains(&pid)) {
+            continue;
+        }
+        let title: String = r.get(1)?;
+        let text: String = r.get(2)?;
+        batch.push((pid, spec.document_text(&title, &text)));
+        if batch.len() >= args.batch {
+            if work_tx.send(std::mem::take(&mut batch)).is_err() {
+                sent_ok = false;
+                break;
+            }
+            batch.reserve(args.batch);
+        }
+    }
+    if sent_ok && !batch.is_empty() {
+        let _ = work_tx.send(batch);
+    }
+    drop(work_tx);
+    for w in workers {
+        let _ = w.join();
+    }
+    let new = writer_thread
+        .join()
+        .map_err(|_| anyhow::anyhow!("the writer thread stopped"))??;
+    let secs = started.elapsed().as_secs_f64();
+    eprintln!("embedded {new} passages in {secs:.0} s");
+
+    let mut meta = meta;
+    meta.build_seconds = Some(secs);
+    let fin = vectors::finish(&partial, &out, meta)?;
+    std::fs::remove_file(&partial)?;
+    let size = std::fs::metadata(&out)?.len();
+    println!(
+        "{}: {} vectors, {} dims, {:?}, {} bytes, model {} sha256 {}",
+        out.display(),
+        fin.count,
+        fin.model.dims,
+        fin.quant,
+        size,
+        fin.model.model_id,
+        fin.model.model_sha256
+    );
+    Ok(())
+}

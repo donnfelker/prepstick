@@ -17,6 +17,7 @@ serde_json.workspace = true
 chrono.workspace = true
 sha2.workspace = true
 hex.workspace = true
+rusqlite.workspace = true
 # Build-time only (this tool never ships on the stick): HTML and XML parsing.
 scraper = "0.26"
 roxmltree = "0.21"

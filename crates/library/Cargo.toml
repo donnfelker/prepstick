@@ -19,6 +19,9 @@ chrono.workspace = true
 pdf-extract.workspace = true
 # NFKC folds PDF ligatures (U+FB01 "ﬁ") and full-width forms so they match plain queries.
 unicode-normalization = "0.1.25"
+tracing.workspace = true
+# Read-only map of library/index/vectors.bin for brute-force vector search.
+memmap2 = "0.9"
 
 [dev-dependencies]
 tempfile.workspace = true

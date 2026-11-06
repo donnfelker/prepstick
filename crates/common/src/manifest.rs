@@ -11,6 +11,43 @@ pub struct Manifest {
     /// Page the launcher shows when a checksum fails. The app never fetches it.
     pub repair_url: String,
     pub models: Vec<ModelEntry>,
+    /// The embedding model for hybrid search. `None`: keyword search only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embedding: Option<EmbeddingEntry>,
+}
+
+/// The small embedding model the launcher runs beside the chat model for hybrid
+/// search (`library/index/vectors.bin` must have been made with the same file).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmbeddingEntry {
+    /// Stable id, e.g. "bge-small-en-v1.5-q8_0".
+    pub id: String,
+    /// File name inside `models/`.
+    pub file: String,
+    /// Lowercase hex SHA-256 of the file.
+    pub sha256: String,
+    pub size_bytes: u64,
+    /// SPDX id, e.g. "MIT".
+    pub license: String,
+    /// Tokens per input (the engine's context). Longer inputs are cut.
+    pub context_length: u32,
+}
+
+impl EmbeddingEntry {
+    /// As a `ModelEntry`, for the launcher's file check and engine supervisor.
+    pub fn as_model_entry(&self) -> ModelEntry {
+        ModelEntry {
+            id: self.id.clone(),
+            display_name: self.id.clone(),
+            file: self.file.clone(),
+            tier: Tier::LibraryOnly,
+            sha256: self.sha256.clone(),
+            size_bytes: self.size_bytes,
+            license: self.license.clone(),
+            context_length: self.context_length,
+            small_model_notice: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,10 +149,25 @@ mod tests {
             version: 1,
             repair_url: String::new(),
             models: vec![entry("small", Tier::Standard), entry("big", Tier::Large)],
+            embedding: None,
         };
         assert_eq!(m.default_for(Tier::Standard).unwrap().id, "small");
         assert_eq!(m.default_for(Tier::Large).unwrap().id, "big");
         assert!(m.default_for(Tier::LibraryOnly).is_none());
         assert_eq!(m.runnable(Tier::Standard).count(), 1);
+    }
+
+    #[test]
+    fn embedding_entry_is_optional() {
+        let without: Manifest =
+            serde_json::from_str(r#"{"version":1,"repair_url":"","models":[]}"#).unwrap();
+        assert!(without.embedding.is_none());
+        let with: Manifest = serde_json::from_str(
+            r#"{"version":1,"repair_url":"","models":[],"embedding":{"id":"e","file":"e.gguf","sha256":"ab","size_bytes":3,"license":"MIT","context_length":512}}"#,
+        )
+        .unwrap();
+        let e = with.embedding.unwrap();
+        assert_eq!(e.as_model_entry().file, "e.gguf");
+        assert_eq!(e.as_model_entry().context_length, 512);
     }
 }

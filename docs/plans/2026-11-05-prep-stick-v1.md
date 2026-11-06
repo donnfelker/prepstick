@@ -201,6 +201,16 @@ Port survival-llm's (MIT) fetch and build pipeline to Rust or shell; do not ship
 - [x] User documents verified end to end: upload PDF and text, find by browse and by search, open in the reader. _Verified 2026-11-05 against dev-stick, and confirmed live by the Phase 3 verifier after the two library fixes (document ranking, NFKC for PDF ligatures; `docs/decisions/2026-11-05-library-search-merge-and-nfkc.md`)._
 - [x] Tests: a source the model did not open never appears in Sources. _`crates/library/tests/library.rs`: an article the model never saw is not cited even when the answer matches it word for word; an opened long article is scored only on the passages shown (not cited when the matching passage was not shown, cited at that passage when it was); an unrelated opened article is not cited; a quoted search passage is cited._
 
+### Hybrid search (added 2026-11-06 at Donn's request)
+Plain words in a crisis ("my kid ate something from under the sink") often miss the manuals' wording. Keyword search stays for exact terms; vectors add matches by meaning. See `docs/decisions/2026-11-06-hybrid-search.md`.
+- [x] Retrieval benchmark before any change: `eval retrieval` (recall@5, recall@10, MRR on the `search_library` path), hand labels for every eval question plus 24 lay paraphrases in `evals/retrieval/labels.json`, BM25 baseline recorded. _Tuning set recall@5 0.396, paraphrases 0.134._
+- [x] Pick an embedding model: bge-small-en-v1.5 Q8_0 (MIT, 37 MB, 384 dims) over snowflake-arctic-embed-m-v1.5 and nomic-embed-text-v1.5, compared on the same subset.
+- [x] Build-time embedding: `library-build embed` writes `library/index/vectors.bin` (int8, keyed by passage rowid, model and index identity in the header; resumable). _188 MB, 40 minutes for the full index._
+- [x] Runtime: second llama-server with `--embedding` (loopback, session key, CPU, 2 threads), brute-force cosine over the mapped file, reciprocal rank fusion with BM25, silent fallback to BM25, user documents embedded after upload and dropped on delete. _About +15 ms per search, about 350 MB RAM._
+- [x] Tune fusion on the labeled set only (k = 20, vector weight 1.5, 100 candidates), then check untuned on round 3. _Tuning recall@5 0.540, paraphrases 0.226, round 3 0.632 (BM25 0.485)._
+- [x] On by default; `make-stick.sh` ships the model, its license notice, and the vectors (rebuilt when the stick's index differs).
+- [ ] Add the `embedding` entry to `dev-stick/models/manifest.json` and rerun the chat safety eval with hybrid search on.
+
 ### Offline maps (`tools/map-build`, `crates/server`, `ui/`)
 - [x] Planetiler custom profile at max zoom 13: keep earth, landcover, landuse, places, roads, water; drop buildings and boundaries; POIs limited to hospitals, pharmacies, fuel, police, fire, shelters, water sources.
 - [x] Contours from USGS 3DEP with gdal_contour (40 ft / 200 ft), converted to vector PMTiles.

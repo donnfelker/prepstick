@@ -511,8 +511,10 @@ impl H {
                     model("test-model", Tier::Standard),
                     model("big-model", Tier::Large),
                 ],
+                embedding: None,
             }),
             engine: erx,
+            embedding: None,
             control: ctx,
             port: 0,
         };

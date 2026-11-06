@@ -157,8 +157,10 @@ impl H {
                     context_length: 8192,
                     small_model_notice: true,
                 }],
+                embedding: None,
             }),
             engine: erx,
+            embedding: None,
             control: ctx,
             port: 0,
         };

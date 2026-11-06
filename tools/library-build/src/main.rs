@@ -6,6 +6,10 @@
 //! library-build build --out dev-stick/library tools/library-build/out/packs/essentials
 //! library-build check fixtures/library/seed
 //! library-build search --index dev-stick/library/index/library.sqlite "water purification"
+//! library-build embed --index dev-stick/library/index/library.sqlite \
+//!     --engine dev-stick/bin/macos/engine-metal/llama-server \
+//!     --model-file dev-stick/models/bge-small-en-v1.5-q8_0.gguf --model-id bge-small-en-v1.5-q8_0 \
+//!     --query-prefix "Represent this sentence for searching relevant passages: "
 //! ```
 //!
 //! The input format and output layout are documented in `prepstick_library::build`.
@@ -19,6 +23,7 @@ use clap::{Parser, Subcommand};
 use prepstick_library::build;
 
 mod dailymed;
+mod embed;
 mod fetch;
 mod gov;
 mod html;
@@ -81,6 +86,8 @@ enum Command {
         #[arg(long)]
         work: Option<PathBuf>,
     },
+    /// Embed every passage of a built index (writes index/vectors.bin for hybrid search).
+    Embed(embed::EmbedArgs),
     /// Search a built index and print the top passages with timings.
     Search {
         #[arg(long)]
@@ -125,6 +132,7 @@ fn main() -> Result<()> {
             limit,
             work: work.unwrap_or_else(fetch::default_work_dir),
         })?,
+        Command::Embed(args) => embed::embed(args)?,
         Command::Search { index, n, queries } => {
             let docs = std::env::temp_dir().join(format!(
                 "library-build-search-{}.sqlite",

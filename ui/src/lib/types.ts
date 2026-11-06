@@ -111,6 +111,8 @@ export interface Settings {
   theme: Theme;
   /** Answer self-check (judge loop). On by default; older servers omit it. */
   self_check?: boolean;
+  /** Hybrid search (keywords plus meaning). No UI control; older servers omit it. */
+  hybrid_search?: boolean;
 }
 
 export interface SearchHit {

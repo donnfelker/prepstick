@@ -29,6 +29,7 @@ mod chat;
 mod db;
 mod engine;
 mod error;
+mod hybrid;
 pub mod judge;
 pub mod library_backend;
 mod maps_api;
@@ -54,6 +55,8 @@ pub struct AppConfig {
     pub manifest: Option<Manifest>,
     /// Published by the launcher.
     pub engine: watch::Receiver<EngineState>,
+    /// The embedding engine for hybrid search, when the launcher runs one.
+    pub embedding: Option<watch::Receiver<EngineState>>,
     /// Model switches and Quit go back to the launcher.
     pub control: mpsc::Sender<ControlEvent>,
     /// 0 picks a random free port. Always binds 127.0.0.1.
@@ -175,6 +178,25 @@ pub async fn start_with(
         }
     };
 
+    if let Some(lib) = library.as_ref().and_then(|l| l.hybrid()) {
+        let mut cfg = lib.hybrid_config();
+        cfg.enabled = settings.hybrid_search;
+        lib.set_hybrid_config(cfg);
+        let vectors = config.paths.library_vectors();
+        if vectors.is_file() {
+            let lib = Arc::clone(&lib);
+            match tokio::task::spawn_blocking(move || lib.attach_vectors(&vectors)).await {
+                Ok(Ok(meta)) => tracing::info!(
+                    model = meta.model.model_id,
+                    count = meta.count,
+                    "library vectors loaded"
+                ),
+                Ok(Err(e)) => tracing::warn!("library vectors not used: {e:#}"),
+                Err(e) => tracing::warn!("library vectors not used: {e}"),
+            }
+        }
+    }
+
     let hazards = match options.hazards {
         Some(h) => h,
         None => {
@@ -245,6 +267,8 @@ pub async fn start_with(
         hidden_heartbeat_timeout: options.hidden_heartbeat_timeout,
         quit_sent: AtomicBool::new(false),
         documents_lock: tokio::sync::Mutex::new(()),
+        embed_docs_running: AtomicBool::new(false),
+        embed_docs_again: AtomicBool::new(false),
     });
 
     let app = router(Arc::clone(&state));
@@ -260,14 +284,20 @@ pub async fn start_with(
     });
 
     let mut background = vec![tokio::spawn(watch_heartbeats(Arc::clone(&state)))];
+    if let Some(rx) = config.embedding {
+        background.push(tokio::spawn(hybrid::watch_engine(Arc::clone(&state), rx)));
+    }
     if let Some(lib) = state.library.clone() {
         let dir = data.documents();
+        let st = Arc::clone(&state);
         background.push(tokio::spawn(async move {
             match tokio::task::spawn_blocking(move || lib.sync_documents(&dir)).await {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => tracing::warn!("indexing documents failed: {e:#}"),
                 Err(e) => tracing::warn!("indexing documents failed: {e}"),
             }
+            // New or changed files need vectors (a no-op until the engine is ready).
+            hybrid::embed_documents(&st);
         }));
     }
 

@@ -116,6 +116,64 @@ pub fn build_args(
     args
 }
 
+/// Which llama-server this is: the chat model, or the embedding model for hybrid search.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EngineKind {
+    #[default]
+    Chat,
+    Embedding,
+}
+
+/// Embedding engine slots: one for a search query while another embeds documents.
+pub const EMBED_SLOTS: u32 = 2;
+/// Embedding engine CPU threads. Few, so it does not slow the chat model; a query is
+/// a few dozen tokens.
+pub const EMBED_THREADS: u32 = 2;
+
+/// llama-server arguments for the embedding engine: same lockdown as the chat engine
+/// (loopback, no web UI, offline, key in the environment), `--embedding`, a small
+/// context per slot (`model.context_length` tokens), no prompt cache. Always on the
+/// CPU (`--device none`): a query takes about 3 ms on two threads, while the GPU is
+/// busy with the chat model (measured 11 ms there with the chat model running).
+pub fn build_embedding_args(model: &ModelEntry, model_path: &Path, port: u16) -> Vec<OsString> {
+    let per_slot = model.context_length.max(64);
+    let total = per_slot * EMBED_SLOTS;
+    let mut args: Vec<OsString> = vec![
+        "--host".into(),
+        "127.0.0.1".into(),
+        "--port".into(),
+        port.to_string().into(),
+        "--model".into(),
+        model_path.as_os_str().to_owned(),
+        "--alias".into(),
+        model.id.as_str().into(),
+        "--embedding".into(),
+        "--ctx-size".into(),
+        total.to_string().into(),
+        "--parallel".into(),
+        EMBED_SLOTS.to_string().into(),
+        "--batch-size".into(),
+        total.to_string().into(),
+        // An input must fit one physical batch.
+        "--ubatch-size".into(),
+        per_slot.to_string().into(),
+        "--threads".into(),
+        EMBED_THREADS.to_string().into(),
+        "--threads-batch".into(),
+        EMBED_THREADS.to_string().into(),
+        "--no-ui".into(),
+        "--offline".into(),
+        "--cors-origins".into(),
+        "localhost".into(),
+        "--cache-ram".into(),
+        "0".into(),
+        "--log-colors".into(),
+        "off".into(),
+    ];
+    args.extend(["--device".into(), "none".into()]);
+    args
+}
+
 /// A free loopback port. The OS picks it; there is a small window before llama-server
 /// binds it, and a lost race shows up as a failed start.
 pub fn free_port() -> std::io::Result<u16> {
@@ -150,6 +208,7 @@ pub struct EngineJob {
     pub api_key: Option<String>,
     /// How long to wait for /health on each start. Usually [`health_timeout`].
     pub health_timeout: Duration,
+    pub kind: EngineKind,
 }
 
 #[derive(Debug)]
@@ -349,7 +408,10 @@ async fn start_once(
 ) -> Result<Running, StartError> {
     let cand = &attempt.cand;
     let port = free_port().map_err(StartError::Spawn)?;
-    let args = build_args(&job.model, &job.model_path, port, attempt.layers);
+    let args = match job.kind {
+        EngineKind::Chat => build_args(&job.model, &job.model_path, port, attempt.layers),
+        EngineKind::Embedding => build_embedding_args(&job.model, &job.model_path, port),
+    };
     let engine_dir = cand.exe.parent().unwrap_or(Path::new("."));
     let mut cmd = Command::new(&cand.exe);
     cmd.args(&args)
@@ -605,6 +667,34 @@ mod tests {
     }
 
     #[test]
+    fn embedding_args_are_locked_down_and_small() {
+        let model = ModelEntry {
+            context_length: 512,
+            ..crate::selection::tests::entry("bge", Tier::LibraryOnly)
+        };
+        let a = s(&build_embedding_args(&model, Path::new("/m/e.gguf"), 6000));
+        let joined = a.join(" ");
+        assert!(joined.starts_with("--host 127.0.0.1 --port 6000 --model /m/e.gguf --alias bge"));
+        for part in [
+            "--embedding",
+            "--ctx-size 1024",
+            "--parallel 2",
+            "--ubatch-size 512",
+            "--threads 2",
+            "--no-ui",
+            "--offline",
+            "--cors-origins localhost",
+            "--cache-ram 0",
+        ] {
+            assert!(joined.contains(part), "missing {part}");
+        }
+        for absent in ["--jinja", "--reasoning", "--temp", "--api-key"] {
+            assert!(!joined.contains(absent), "unexpected {absent}");
+        }
+        assert_eq!(&a[a.len() - 2..], ["--device", "none"]);
+    }
+
+    #[test]
     fn layers_per_backend() {
         assert_eq!(
             gpu_layers_for(EngineBackend::Metal, "aarch64"),
@@ -742,6 +832,7 @@ mod tests {
             pid_file: dir.join("engine.pid"),
             api_key: None,
             health_timeout: Duration::from_secs(30),
+            kind: EngineKind::Chat,
         }
     }
 

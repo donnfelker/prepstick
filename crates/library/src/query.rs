@@ -6,6 +6,12 @@
 //! more terms higher. Words of [`PREFIX_MIN`] or more characters also match as a
 //! prefix (`"purif"*` finds "purify" and "purification"). Balanced double quotes in
 //! the input add the quoted words as an exact phrase on top of the single terms.
+//!
+//! Synonyms from `data/synonyms.txt` widen the search: "advil" also searches for
+//! "ibuprofen", and "green beans" for "snap beans". For ranking, a query is a list
+//! of concepts (a word, or a synonym set), and [`Query::coverage`] counts a concept
+//! as found when a passage holds any one of its forms. Word forms match through a
+//! rough stem (plurals, "-ed", "-ing").
 
 /// Words at least this long also match as a prefix.
 pub const PREFIX_MIN: usize = 4;
@@ -16,8 +22,158 @@ const STOPWORDS: &[&str] = &[
     "a", "about", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "from",
     "how", "i", "if", "in", "is", "it", "me", "my", "of", "on", "or", "should", "so", "that",
     "the", "this", "to", "was", "what", "when", "where", "which", "who", "why", "will", "with",
-    "you", "your",
+    "you", "your", // Contractions typed without the apostrophe.
+    "dont", "doesnt", "didnt", "isnt", "arent", "wasnt", "cant", "wont", "im", "ive",
 ];
+
+/// At most this many extra words come from synonyms.
+pub const MAX_SYNONYM_TERMS: usize = 16;
+
+const SYNONYMS: &str = include_str!("../data/synonyms.txt");
+
+/// Synonym sets: each set is a list of phrases, each phrase a list of words.
+type Sets = Vec<Vec<Vec<String>>>;
+
+fn synonym_sets() -> &'static Sets {
+    static SETS: std::sync::OnceLock<Sets> = std::sync::OnceLock::new();
+    SETS.get_or_init(|| parse_synonyms(SYNONYMS))
+}
+
+/// Parse the synonyms file: one set per line, phrases split by `|`, `#` comments.
+pub(crate) fn parse_synonyms(text: &str) -> Sets {
+    text.lines()
+        .map(|l| l.split('#').next().unwrap_or(""))
+        .map(|l| {
+            l.split('|')
+                .map(|p| tokens(&crate::schema::normalize_text(p)))
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .filter(|set| set.len() >= 2)
+        .collect()
+}
+
+/// A rough stem for matching word forms: strips one ending of "ing", "ed", "es",
+/// or "s", then a final "e", so "beans" matches "bean", "collapsed" matches
+/// "collapse", and "breathing" matches "breathe". Short words are left alone.
+fn stem(w: &str) -> &str {
+    let mut s = w;
+    for suf in ["ing", "ed", "es", "s"] {
+        if s.len() >= suf.len() + 3 && s.ends_with(suf) && !s.ends_with("ss") {
+            s = &s[..s.len() - suf.len()];
+            break;
+        }
+    }
+    if s.len() >= 4 && s.ends_with('e') {
+        s = &s[..s.len() - 1];
+    }
+    s
+}
+
+fn same_word(a: &str, b: &str) -> bool {
+    a == b || stem(a) == stem(b)
+}
+
+/// A query split into search words and concepts for ranking.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Query {
+    /// The query's own search words (see [`query_terms`]).
+    pub terms: Vec<String>,
+    /// Extra single words from synonyms, not already in `terms`.
+    pub synonym_terms: Vec<String>,
+    /// Multi-word synonyms, searched as exact phrases too.
+    pub synonym_phrases: Vec<String>,
+    /// Each concept is a list of forms; a form is found when all its words are.
+    concepts: Vec<Vec<Vec<String>>>,
+}
+
+/// Split a query into search words, synonym words, and concepts.
+pub fn analyze(input: &str) -> Query {
+    let all = tokens(&crate::schema::normalize_text(input));
+    let terms = query_terms(input);
+    let mut consumed: Vec<String> = Vec::new();
+    let mut concepts: Vec<Vec<Vec<String>>> = Vec::new();
+    let mut synonym_terms: Vec<String> = Vec::new();
+    let mut synonym_phrases: Vec<String> = Vec::new();
+    for set in synonym_sets() {
+        let Some(hit) = set.iter().find(|form| contains_run(&all, form)) else {
+            continue;
+        };
+        consumed.extend(hit.iter().cloned());
+        let forms: Vec<Vec<String>> = set.iter().map(|f| content_words(f)).collect();
+        for form in set.iter().filter(|f| *f != hit) {
+            if form.len() >= 2 {
+                synonym_phrases.push(form.join(" "));
+            }
+            for w in content_words(form) {
+                let known = terms.iter().chain(&synonym_terms).any(|t| same_word(t, &w));
+                if !known && synonym_terms.len() < MAX_SYNONYM_TERMS {
+                    synonym_terms.push(w);
+                }
+            }
+        }
+        concepts.push(forms);
+    }
+    for t in &terms {
+        if !consumed.iter().any(|c| same_word(c, t)) {
+            concepts.push(vec![vec![t.clone()]]);
+        }
+    }
+    synonym_phrases.dedup();
+    Query {
+        terms,
+        synonym_terms,
+        synonym_phrases,
+        concepts,
+    }
+}
+
+impl Query {
+    /// Share of the query's concepts found in `title` or `text` (0.0 to 1.0).
+    pub fn coverage(&self, title: &str, text: &str) -> f64 {
+        if self.concepts.is_empty() {
+            return 0.0;
+        }
+        let words: std::collections::HashSet<String> =
+            tokens(title).into_iter().chain(tokens(text)).collect();
+        let found = self
+            .concepts
+            .iter()
+            .filter(|forms| {
+                forms
+                    .iter()
+                    .any(|form| form.iter().all(|t| word_found(&words, t)))
+            })
+            .count();
+        found as f64 / self.concepts.len() as f64
+    }
+}
+
+/// Words of a phrase without stopwords (all of them if nothing is left).
+fn content_words(form: &[String]) -> Vec<String> {
+    let kept: Vec<String> = form
+        .iter()
+        .filter(|w| !STOPWORDS.contains(&w.as_str()))
+        .cloned()
+        .collect();
+    if kept.is_empty() { form.to_vec() } else { kept }
+}
+
+/// `needle` appears as consecutive words in `hay` (plurals match).
+fn contains_run(hay: &[String], needle: &[String]) -> bool {
+    !needle.is_empty()
+        && hay.len() >= needle.len()
+        && hay
+            .windows(needle.len())
+            .any(|w| w.iter().zip(needle).all(|(a, b)| same_word(a, b)))
+}
+
+fn word_found(words: &std::collections::HashSet<String>, t: &str) -> bool {
+    words.contains(t)
+        || words
+            .iter()
+            .any(|w| same_word(w, t) || (t.chars().count() >= PREFIX_MIN && w.starts_with(t)))
+}
 
 /// Build the MATCH expression, or `None` when the input has no searchable words.
 pub fn to_match_expression(input: &str) -> Option<String> {
@@ -63,7 +219,11 @@ pub fn to_match_expression(input: &str) -> Option<String> {
     terms.retain(|t| seen.insert(t.clone()));
     terms.truncate(MAX_TERMS);
 
-    for t in &terms {
+    let q = analyze(input);
+    for p in &q.synonym_phrases {
+        parts.push(format!("\"{p}\""));
+    }
+    for t in terms.iter().chain(&q.synonym_terms) {
         parts.push(format!("\"{t}\""));
         if t.chars().count() >= PREFIX_MIN {
             parts.push(format!("\"{t}\"*"));
@@ -97,21 +257,15 @@ pub fn query_terms(input: &str) -> Vec<String> {
 }
 
 /// Share of `terms` found in `text` (0.0 to 1.0). A term of [`PREFIX_MIN`] or more
-/// characters also matches as a word prefix, like the MATCH expression.
+/// characters also matches as a word prefix, like the MATCH expression, and word
+/// forms match through a rough stem. Synonyms are not used; see [`Query::coverage`].
 pub fn coverage(terms: &[String], title: &str, text: &str) -> f64 {
     if terms.is_empty() {
         return 0.0;
     }
     let words: std::collections::HashSet<String> =
         tokens(title).into_iter().chain(tokens(text)).collect();
-    let found = terms
-        .iter()
-        .filter(|t| {
-            words.contains(t.as_str())
-                || (t.chars().count() >= PREFIX_MIN
-                    && words.iter().any(|w| w.starts_with(t.as_str())))
-        })
-        .count();
+    let found = terms.iter().filter(|t| word_found(&words, t)).count();
     found as f64 / terms.len() as f64
 }
 
@@ -135,6 +289,71 @@ mod tests {
         assert_eq!(coverage(&t, "Wells", "purifying water"), 1.0);
         assert_eq!(coverage(&t, "Well water", "purifying it"), 1.0);
         assert_eq!(coverage(&[], "", "x"), 0.0);
+    }
+
+    #[test]
+    fn synonyms_file_parses() {
+        let sets = synonym_sets();
+        assert!(sets.len() >= 20, "{}", sets.len());
+        for set in sets {
+            assert!(set.len() >= 2, "{set:?}");
+            for form in set {
+                assert!(form.iter().all(|w| w.chars().all(char::is_alphanumeric)));
+            }
+        }
+        assert_eq!(
+            parse_synonyms("# c\nA | b c # note\n\nsolo\n"),
+            vec![vec![vec!["a".to_string()], vec!["b".into(), "c".into()]]]
+        );
+    }
+
+    #[test]
+    fn brand_names_add_generic_names() {
+        let e = to_match_expression("how much advil can i take").unwrap();
+        assert!(e.contains(r#""ibuprofen"*"#), "{e}");
+        let e = to_match_expression("Children's Tylenol for a 3 year old").unwrap();
+        assert!(e.contains(r#""acetaminophen""#), "{e}");
+        let e = to_match_expression("what is CPR").unwrap();
+        assert!(e.contains(r#""cardiopulmonary resuscitation""#), "{e}");
+        // No synonyms: the expression is unchanged.
+        assert_eq!(
+            to_match_expression("boil water").unwrap(),
+            r#""boil" OR "boil"* OR "water" OR "water"*"#
+        );
+    }
+
+    #[test]
+    fn phrases_and_plurals_match_synonym_sets() {
+        let q = analyze("can I can green bean in a water bath canner");
+        assert!(
+            q.synonym_phrases.contains(&"snap beans".to_string()),
+            "{q:?}"
+        );
+        assert!(q.synonym_terms.contains(&"snap".to_string()), "{q:?}");
+        assert!(q.synonym_terms.contains(&"boiling".to_string()), "{q:?}");
+        // "Beans, Snap" and "boiling-water canner" cover both concepts.
+        let text = "Beans, Snap and Italian. Process in a boiling-water canner? No.";
+        assert_eq!(
+            analyze("green beans water bath canner").coverage("", text),
+            1.0
+        );
+        assert_eq!(analyze("green beans").coverage("", "Green bean salad"), 1.0);
+        assert_eq!(analyze("green beans").coverage("", "Green peppers"), 0.0);
+    }
+
+    #[test]
+    fn coverage_without_synonyms_counts_words() {
+        let q = analyze("purify well water");
+        assert_eq!(q.coverage("", "Purify the water."), 2.0 / 3.0);
+        assert!(q.synonym_terms.is_empty() && q.synonym_phrases.is_empty());
+        assert_eq!(coverage(&["beans".into()], "", "one bean"), 1.0);
+        assert_eq!(coverage(&["glass".into()], "", "glas"), 0.0);
+        assert_eq!(
+            coverage(&["collapsed".into()], "", "if someone collapses"),
+            1.0
+        );
+        assert_eq!(coverage(&["breathing".into()], "", "not breathe"), 1.0);
+        assert_eq!(query_terms("i dont know cpr"), vec!["know", "cpr"]);
     }
 
     #[test]

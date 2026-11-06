@@ -4,12 +4,13 @@
 //!
 //! | source | what | license |
 //! |---|---|---|
-//! | `army` | ATP 3-50.21, FM 21-76, ATP 4-02.11, FM 4-25.11 (PDF, per chapter) | public-domain |
+//! | `army` | ATP 3-50.21, ATP 4-02.11 (PDF, per chapter) | public-domain |
 //! | `fema` | FEMA "Are You Ready?" (PDF) | public-domain |
 //! | `usda` | USDA Complete Guide to Home Canning, 2015 (PDF) | public-domain |
 //! | `ready-gov` | Ready.gov preparedness pages | public-domain |
 //! | `epa` | EPA water, air, mold, and disaster pages | public-domain |
 //! | `cdc` | CDC pages through the content syndication API | public-domain |
+//! | `first-aid` | bystander first aid and emergency water pages from CDC and NHLBI (`sources::FIRST_AID`) | public-domain |
 //! | `medlineplus` | health topics (bulk XML) and medical tests | public-domain, credit line |
 //! | `dailymed` | FDA labels for `data/common-drugs.txt` (openFDA) | public-domain |
 //! | `wikimed`, `wikipedia` | Kiwix ZIM file given with `--zim` | CC-BY-SA-4.0 |
@@ -30,6 +31,7 @@ pub const SOURCES: &[&str] = &[
     "ready-gov",
     "epa",
     "cdc",
+    "first-aid",
     "medlineplus",
     "dailymed",
     "wikimed",
@@ -69,6 +71,7 @@ pub fn fetch(a: &FetchArgs) -> Result<()> {
         "ready-gov" => gov::ready_gov(&mut http, &mut w)?,
         "epa" => gov::epa(&mut http, &mut w)?,
         "cdc" => gov::cdc(&mut http, &mut w)?,
+        "first-aid" => gov::first_aid(&mut http, &mut w)?,
         "medlineplus" => {
             medlineplus::topics(&mut http, &mut w)?;
             medlineplus::lab_tests(&mut http, &mut w)?;

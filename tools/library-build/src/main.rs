@@ -57,7 +57,7 @@ enum Command {
     },
     /// Fetch an upstream source into a pack folder.
     Fetch {
-        /// army, fema, usda, ready-gov, epa, cdc, medlineplus, dailymed, wikimed, wikipedia.
+        /// army, fema, usda, ready-gov, epa, cdc, first-aid, medlineplus, dailymed, wikimed, wikipedia.
         source: String,
         /// Pack folder to write into (several sources can share one pack).
         #[arg(long)]

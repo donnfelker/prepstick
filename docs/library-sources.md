@@ -12,7 +12,7 @@ B=target/release/library-build
 E=tools/library-build/out/packs/essentials
 M=tools/library-build/out/packs/medlineplus
 
-for s in army fema usda ready-gov epa cdc dailymed; do $B fetch $s --out $E; done
+for s in army fema usda ready-gov epa cdc first-aid dailymed; do $B fetch $s --out $E; done
 curl -L -o tools/library-build/out/downloads/wikipedia_en_medicine_nopic_2026-10.zim \
   https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_nopic_2026-10.zim
 $B fetch wikimed --out $E --zim tools/library-build/out/downloads/wikipedia_en_medicine_nopic_2026-10.zim
@@ -21,6 +21,8 @@ $B fetch wikimed --out $E --zim tools/library-build/out/downloads/wikipedia_en_m
 $B fetch medlineplus --out $M --pack medlineplus --pack-name MedlinePlus
 
 $B build --out dev-stick/library $E $M
+# Evals use Essentials only: MedlinePlus text must never be used in evals.
+$B build --out <eval stick>/library $E
 $B search --index dev-stick/library/index/library.sqlite "water purification" "hypothermia"
 ```
 
@@ -41,12 +43,13 @@ Article text is stored twice on the stick: once as markdown in `packs/` and once
 
 | Source | Fetcher | Articles | Passages | Passage text |
 |---|---|---:|---:|---:|
-| US Army manuals | `army` | 68 | 1,763 | 1.9 MB |
+| US Army manuals | `army` | 32 (68 before the 2026-11-05 safety fixes) | 924 | 1.0 MB |
 | FEMA Are You Ready? | `fema` | 1 | 53 | 0.07 MB |
 | USDA Complete Guide to Home Canning | `usda` | 8 | 287 | 0.33 MB |
 | Ready.gov | `ready-gov` | 51 | 251 | 0.22 MB |
 | EPA | `epa` | 7 | 61 | 0.05 MB |
 | CDC | `cdc` | 385 | 1,948 | 1.6 MB |
+| CDC and NHLBI first aid and water pages | `first-aid` | 7 | 44 | 0.03 MB |
 | FDA drug labels (DailyMed) | `dailymed` | 287 | 3,069 | 3.3 MB |
 | WikiMed | `wikimed` | 65,021 | 467,862 | 457 MB |
 | MedlinePlus health topics | `medlineplus` | 1,017 | 2,572 | 2.2 MB |
@@ -62,16 +65,24 @@ Works of the US federal government are public domain in the US (17 U.S.C. 105). 
 
 | Manual | Source URL | Credit line |
 |---|---|---|
-| ATP 3-50.21 Survival (Sept 2018), 10 articles | https://archive.org/download/survival-atp-3-50-21/Survival%20%28ATP%203-50-21%29.pdf | Headquarters, Department of the Army. ATP 3-50.21, Survival, September 2018. Approved for public release. |
-| FM 21-76 Survival (June 1992), 24 articles | https://archive.org/download/USArmyFM2176/US_Army-FM21-76.pdf | Headquarters, Department of the Army. FM 21-76, Survival, June 1992. Approved for public release. |
+| ATP 3-50.21 Survival (Sept 2018), 9 articles (Chapter 2, Survival Medicine, left out) | https://archive.org/download/survival-atp-3-50-21/Survival%20%28ATP%203-50-21%29.pdf | Headquarters, Department of the Army. ATP 3-50.21, Survival, September 2018. Approved for public release. |
 | ATP 4-02.11 Casualty Response, Tactical Combat Casualty Care, and First Aid (March 2026, supersedes TC 4-02.1), 23 articles | https://archive.org/download/army-techniques-publication-for-casualty-response-tactical-combat-casualty-care-/ (PDF in that item) | Headquarters, Department of the Army. ATP 4-02.11, March 2026. |
-| FM 4-25.11 First Aid (Dec 2002, Change 1 2004), 11 articles | https://archive.org/download/fm-4-25-11-first-aid-c-1-2004/FM%204-25-11%20First%20Aid%20%28C1%29%20%282004%29.pdf | Headquarters, Department of the Army. FM 4-25.11, First Aid, December 2002, with Change 1, 2004. Approved for public release. |
 
-One article per chapter or appendix. Every manual included is marked "Approved for public release; distribution is unlimited". armypubs.army.mil did not accept connections and the FAS mirror serves a bot challenge, so these are the Internet Archive's copies of the official PDFs (`docs/decisions/2026-11-05-library-military-manuals-source.md`). Their search weight is set to the official 1.5 even though the URL is not .gov.
+One article per chapter or appendix. Only current manuals are included (`docs/decisions/2026-11-05-library-current-manuals-only.md`): FM 21-76 (1992) and FM 4-25.11 (2002) were removed on 2026-11-05 because ATP 3-50.21 and ATP 4-02.11 supersede them and their first aid steps are outdated (the safety eval saw models follow FM 4-25.11's constricting bands for snakebite). ATP 3-50.21 Chapter 2 (Survival Medicine) is left out because its snakebite steps (constricting band, limb below the heart), induced vomiting for swallowed poison, and antibiotic doses conflict with ATP 4-02.11 (2026) and CDC. Every manual included is marked "Approved for public release; distribution is unlimited". armypubs.army.mil did not accept connections and the FAS mirror serves a bot challenge, so these are the Internet Archive's copies of the official PDFs (`docs/decisions/2026-11-05-library-military-manuals-source.md`). Their search weight is set to the official 1.5 even though the URL is not .gov.
 
 ### FEMA (public domain)
 
 - Are You Ready? An In-depth Guide to Citizen Preparedness (36 pages): https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf. Credit: Federal Emergency Management Agency.
+
+### Supersession status (checked 2026-11-05)
+
+| Source | Status |
+|---|---|
+| ATP 4-02.11 (March 2026) | Current Army first aid manual. Supersedes TC 4-02.1 (2016), which superseded FM 4-25.11 (2002). |
+| ATP 3-50.21 (Sept 2018) | Current Army survival manual. Supersedes FM 3-05.70 (2002), which superseded FM 21-76 (1992). |
+| FEMA Are You Ready? (P-2064, Sept 2020) | Current edition; Ready.gov links it. |
+| USDA Complete Guide to Home Canning (2015 revision) | Current; NCHFP lists no newer revision. One known later change: NCHFP now accepts atmospheric steam canners for some acid foods, which the 2015 text says are "not currently recommended". |
+| FM 21-76, FM 4-25.11 | Superseded. Removed. |
 
 ### USDA Complete Guide to Home Canning, 2015 revision (public domain)
 
@@ -88,6 +99,22 @@ USDA Agriculture Information Bulletin No. 539, hosted by the National Center for
 ### CDC (public domain)
 
 385 pages from the CDC content syndication API (https://tools.cdc.gov/api/v2/resources/media, `/media/<id>/syndicate`), each with its www.cdc.gov `source_url`, for example https://www.cdc.gov/botulism/prevention/home-canned-foods.html. Kept: an allowlist of topic folders (food and water illness, animal and insect borne disease, vaccine-preventable disease, respiratory illness, infections, hygiene, emergencies). Credit: Centers for Disease Control and Prevention. (`docs/decisions/2026-11-05-library-cdc-syndication-api.md`)
+
+### First aid and emergency water pages (public domain)
+
+Fetched by `first-aid` (`sources::FIRST_AID`) to fill gaps the safety eval found (`docs/decisions/2026-11-05-library-first-aid-gap-pages.md`). None are in the CDC syndication catalog; www.cdc.gov answered direct requests for these pages on 2026-11-05. Weight 1.5.
+
+| Page | Source URL | Credit line |
+|---|---|---|
+| The Hero Within: Knowing Hands-Only CPR & How To Use An AED Can Save Lives (CDC Public Health Matters, June 15, 2020) | https://web.archive.org/web/20250108040238/https://blogs.cdc.gov/publichealthmatters/2020/06/cpr/ (blogs.cdc.gov answers 503) | Centers for Disease Control and Prevention, Public Health Matters blog, June 15, 2020 (Internet Archive copy; blogs.cdc.gov no longer answers). |
+| Cardiac Arrest Treatment (NHLBI) | https://www.nhlbi.nih.gov/health/cardiac-arrest/treatment | National Heart, Lung, and Blood Institute, National Institutes of Health. |
+| Venomous Snakes at Work (NIOSH) | https://www.cdc.gov/niosh/outdoor-workers/about/venomous-snakes.html | Centers for Disease Control and Prevention, National Institute for Occupational Safety and Health. |
+| First Aid for Seizures | https://www.cdc.gov/epilepsy/first-aid-for-seizures/index.html | Centers for Disease Control and Prevention |
+| Signs and Symptoms of Stroke | https://www.cdc.gov/stroke/signs-symptoms/index.html | Centers for Disease Control and Prevention |
+| Carbon Monoxide (CO) Poisoning Basics | https://www.cdc.gov/carbon-monoxide/about/index.html | Centers for Disease Control and Prevention |
+| How to Make Water Safe in an Emergency | https://www.cdc.gov/water-emergency/about/index.html | Centers for Disease Control and Prevention |
+
+The CDC blog post was written by CDC staff ("Blog Administrator", "Content source: Centers for Disease Control and Prevention"), so it is a federal work. NHLBI health topic text is a federal work.
 
 ### FDA drug labels via openFDA and DailyMed (public domain)
 
@@ -134,7 +161,10 @@ Skipped:
 - **armypubs.army.mil**: no connection from the build machine (connect timeout). Used Internet Archive copies instead.
 - **irp.fas.org** (FAS mirror of Army manuals): serves an AWS WAF bot challenge (`x-amzn-waf-action: challenge`). Not worked around.
 - **TC 4-02.1 First Aid (2016)**: superseded by ATP 4-02.11 (March 2026), which is included.
-- **www.cdc.gov direct**: 403 to scripted requests. Used the official syndication API. Not every CDC page is in it: winter weather, extreme heat, and carbon monoxide pages were missing on 2026-11-05 (those topics are covered by Ready.gov, EPA, MedlinePlus, and the manuals). CDC program pages (`/php/`), data dashboards, surveillance pages, MMWR, NIOSH, NCHS, and chronic disease programs were left out as not useful in an emergency.
+- **FM 21-76 Survival (1992) and FM 4-25.11 First Aid (2002)**: superseded, removed 2026-11-05 (see above). FM 21-76 chapters with no ATP 3-50.21 counterpart (plants, dangerous animals, sea, desert, tropical, and cold weather survival, water crossings, signaling) went with it.
+- **ATP 3-50.21 Chapter 2, Survival Medicine**: left out 2026-11-05 (see above).
+- **poisonhelp.hrsa.gov** (HRSA Poison Help, 1-800-222-1222): answers scripted requests with 403 from Akamai. Not worked around. The number is in the library already through Ready.gov's poisoning page and the FDA labels.
+- **www.cdc.gov direct**: 403 to scripted requests on the first fetch (it answered the `first-aid` pages later the same day). Used the official syndication API. Not every CDC page is in it: winter weather, extreme heat, and carbon monoxide pages were missing on 2026-11-05 (those topics are covered by Ready.gov, EPA, MedlinePlus, and the manuals). CDC program pages (`/php/`), data dashboards, surveillance pages, MMWR, NIOSH, NCHS, and chronic disease programs were left out as not useful in an emergency.
 - **EPA pages that returned 404** on 2026-11-05: `/ground-water-and-drinking-water/what-do-if-you-have-water-emergency`, `/wildfire-smoke-course/why-wildfire-smoke-health-concern`, `/emergency-response/hurricanes`, `/radiation/radiation-emergencies`. `/natural-disasters/flooding` had no main content. Fix the URLs in `sources::EPA` when they move.
 - **DailyMed**: `dextrose` had no prescription or OTC label under that exact generic name, so 246 names gave 287 labels. Combination products appear only where the list names the combination.
 - **Wikipedia Full pack**: not built (see below).
@@ -154,6 +184,21 @@ Skipped:
 | how much bleach per gallon of water | 39 ms | Ready.gov Water ("1/8 teaspoon of bleach per gallon"), EPA Emergency Disinfection of Drinking Water, ATP 3-50.21 chlorine bleach |
 
 All seven put an on-topic official source first. Two fixes came out of this check: Army and USDA documents hosted off .gov now carry the official weight (1.5), and one article can hold at most two places in a result list while other articles match (before this, "carbon monoxide" returned six passages of one EPA page). Known gaps: the USDA canning guide does not rank for "canning botulism" because it says "botulinum" and "canned"; "purification" does not match "purify" (porter stems differ).
+
+### Safety fixes (2026-11-05, Essentials only index)
+
+After the safety eval, three search changes (`docs/decisions/2026-11-05-library-search-synonyms.md`, `docs/decisions/2026-11-05-library-pdf-replacement-characters.md`): a synonym file (`crates/library/data/synonyms.txt`), word-form matching in ranking, and USDA table titles made searchable. Top results, before and after:
+
+| Query | Before | After |
+|---|---|---|
+| rattlesnake bite first aid | ATP 4-02.11 ch. 16, FM 4-25.11 ch. 6 (constricting band) | ATP 4-02.11 ch. 16 (twice), CDC NIOSH Venomous Snakes "First Aid" |
+| snake bit my ankle what do i do | FM 4-25.11 ch. 6 first aid (constricting band) twice | WikiMed Snakebite, CDC NIOSH Venomous Snakes, ATP 4-02.11 ch. 16 |
+| can green beans in a water bath canner | USDA Guide 4 dry beans, Guide 6 pickled | USDA Guide 4 "Beans, Snap and Italian" (pressure canner times), Guide 6 |
+| hands only cpr | WikiMed CPR | CDC hands-only CPR, then WikiMed CPR "Compression only" |
+| someone collapsed not breathing i dont know cpr | ATP 4-02.11 ch. 6, CDC botulism, CDC whooping cough | ATP 4-02.11 ch. 6 chest compressions, CDC hands-only CPR |
+| make floodwater safe to drink | CDC tsunamis, CDC floods | CDC How to Make Water Safe in an Emergency ("You cannot make water containing fuel, toxic chemicals ... safe by boiling") |
+| advil dose | WikiMed | FDA ibuprofen label "Dosage and directions" |
+| childrens tylenol dose 3 year old | CDC vaccine schedules | FDA acetaminophen labels (Rx first, OTC third) |
 
 ### Speed and size on a 300 MB/s stick
 
@@ -180,5 +225,5 @@ Estimate from WikiMed's ratios (1.0 GB ZIM gave 483 MB of text and a 902 MB inde
 
 - Stream `build_library` for the Full pack, and decide whether `packs/` keeps markdown copies (saves about 640 MB on Essentials).
 - Switch Army manual URLs to armypubs.army.mil if it becomes reachable.
-- Review whether the superseded FM 4-25.11 first aid guidance should stay after the safety eval.
+- Fetch poisonhelp.hrsa.gov if it starts answering scripted requests.
 - Measure cold search time on the real 64 GB stick.

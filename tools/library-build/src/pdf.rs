@@ -415,7 +415,10 @@ pub fn split_chapters(md: &str) -> Vec<Section> {
 
 /// Full pipeline for one PDF file.
 pub fn pdf_to_markdown(path: &Path) -> Result<String> {
-    let raw = pdftotext(path)?;
+    // pdftotext prints U+FFFD for glyphs it cannot map. In the USDA canning guide
+    // these are the spaces in table titles ("Recommended\u{FFFD}process\u{FFFD}time"),
+    // which glued whole titles into one unsearchable word.
+    let raw = pdftotext(path)?.replace('\u{FFFD}', " ");
     Ok(pages_to_markdown(&clean_pages(&raw)))
 }
 

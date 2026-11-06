@@ -1,0 +1,40 @@
+# Search synonyms. Each line is one set of words or phrases that mean the same
+# thing; `|` separates them. When a query contains one of them, search also looks
+# for the others, and a passage that has any of them counts as matching it.
+#
+# Scope (keep it small): brand names to the generic name on the label, everyday
+# words to the words official sources use, abbreviations, and spelling variants.
+# Only true equivalents. Never add a related idea that is not the same thing (for
+# example generator and carbon monoxide): that pulls in passages that do not
+# answer the question. Plurals need no entry; search matches them already.
+# Decision: docs/decisions/2026-11-05-library-search-synonyms.md
+
+# Medicines: brand or common name | generic name
+tylenol | acetaminophen | paracetamol
+advil | motrin | ibuprofen
+aleve | naproxen
+benadryl | diphenhydramine
+epipen | epinephrine auto injector | epinephrine autoinjector
+narcan | naloxone
+pepto bismol | bismuth subsalicylate
+
+# First aid
+cpr | cardiopulmonary resuscitation
+hands only cpr | compression only cpr
+aed | automated external defibrillator
+heimlich | abdominal thrusts
+heart attack | myocardial infarction
+heat stroke | heatstroke | sunstroke
+snake bite | snakebite | snake bit | bitten by a snake
+nosebleed | nose bleed
+poison control | poison help | poison center
+throw up | vomit | vomiting
+
+# Food and water
+green beans | snap beans | string beans | wax beans
+water bath canner | boiling water canner | boiling water bath
+floodwater | flood water
+
+# Plain words for people
+kid | child
+baby | infant

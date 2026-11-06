@@ -259,7 +259,7 @@ impl Library {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let terms = query::query_terms(query);
+        let terms = query::analyze(query);
         let library = match &self.bundled {
             Some(b) => search_db(&lock(b), &expr, &terms, limit, text)?,
             None => Vec::new(),
@@ -793,7 +793,7 @@ struct RawHit {
     hit: SearchHit,
     relevance: f64,
     weight: f64,
-    /// Share of the query's words in the passage and title (see [`query::coverage`]).
+    /// Share of the query's concepts in the passage and title (see [`query::Query::coverage`]).
     coverage: f64,
 }
 
@@ -802,7 +802,7 @@ struct RawHit {
 fn search_db(
     conn: &Connection,
     expr: &str,
-    terms: &[String],
+    terms: &query::Query,
     limit: usize,
     text: HitText,
 ) -> Result<Vec<RawHit>> {
@@ -832,7 +832,7 @@ fn search_db(
                 let weight: f64 = r.get(5)?;
                 let title: String = r.get(2)?;
                 let full: String = r.get(8)?;
-                let coverage = query::coverage(terms, &title, &full);
+                let coverage = terms.coverage(&title, &full);
                 Ok(RawHit {
                     hit: SearchHit {
                         article_id: r.get(0)?,

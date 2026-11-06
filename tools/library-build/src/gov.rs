@@ -36,6 +36,10 @@ pub fn manuals(http: &mut Http, w: &mut PackWriter, list: &[Manual]) -> Result<(
             }]
         };
         for (i, s) in sections.into_iter().enumerate() {
+            if m.skip_chapters.iter().any(|p| s.title.starts_with(p)) {
+                println!("{}: left out {:?}", m.slug, s.title);
+                continue;
+            }
             let title = if s.title.is_empty() {
                 m.title.to_string()
             } else {
@@ -218,6 +222,36 @@ pub fn epa(http: &mut Http, w: &mut PackWriter) -> Result<()> {
     )
 }
 
+/// Single pages from `sources::FIRST_AID`, each with its own credit line.
+pub fn first_aid(http: &mut Http, w: &mut PackWriter) -> Result<()> {
+    for p in sources::FIRST_AID {
+        let page = match http.get_text(p.fetch_url) {
+            Ok(t) => t,
+            Err(e) => {
+                w.skipped.push((p.source_url.into(), format!("{e:#}")));
+                continue;
+            }
+        };
+        let Some((title, body)) = convert_page(&page, p.roots) else {
+            w.skipped
+                .push((p.source_url.into(), "no main content found".into()));
+            continue;
+        };
+        w.write(NewArticle {
+            slug: p.slug.into(),
+            title,
+            source_url: p.source_url.into(),
+            license: LICENSE.into(),
+            credit: Some(p.credit.into()),
+            category: Some(p.category.into()),
+            // Federal health agencies; the archived CDC page is not on .gov.
+            weight: Some(OFFICIAL),
+            body,
+        })?;
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct CdcList {
     results: Vec<CdcItem>,
@@ -372,6 +406,17 @@ mod tests {
         assert!(!title.is_empty());
         assert!(body.starts_with("# "), "{body}");
         assert!(body.to_lowercase().contains("botulism"), "{body}");
+    }
+
+    #[test]
+    fn only_current_manuals_and_federal_pages() {
+        let slugs: Vec<_> = sources::MILITARY.iter().map(|m| m.slug).collect();
+        assert_eq!(slugs, ["atp-3-50-21", "atp-4-02-11"]);
+        for p in sources::FIRST_AID {
+            let host = p.source_url.split('/').nth(2).unwrap();
+            let federal = host.ends_with(".gov") || p.fetch_url.contains("/https://blogs.cdc.gov/");
+            assert!(federal, "{}", p.source_url);
+        }
     }
 
     #[test]

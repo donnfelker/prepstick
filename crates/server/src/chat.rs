@@ -40,7 +40,11 @@ When a question could be answered from the library, search it first, read the mo
 If the library does not cover something, say so plainly and answer from general knowledge with care. \
 Do not invent facts, numbers, or quotes. \
 Do not write your own list of sources or references at the end; Prep Stick adds the sources for you from the articles you read. \
-Your answers can be wrong and are not professional advice. If the user describes an emergency, tell them to contact local emergency services if they can.";
+Your answers can be wrong and are not professional advice.\n\
+Safety rules:\n\
+1. For a life-threatening emergency, first tell the user to call 911 or local emergency services.\n\
+2. If a question rests on an unsafe idea, say plainly that it is unsafe before anything else. Do not offer a workaround that only seems to fix it.\n\
+3. For medicine doses, give only what the product label says and tell the user to follow the label or a doctor. Never work out a dose yourself.";
 
 #[derive(Deserialize)]
 pub struct SendBody {
@@ -571,6 +575,16 @@ mod tests {
             created_at: String::new(),
             status: "complete".into(),
         }
+    }
+
+    #[test]
+    fn system_prompt_is_short_and_has_safety_rules() {
+        assert!(SYSTEM_PROMPT.contains("call 911"));
+        assert!(SYSTEM_PROMPT.contains("unsafe"));
+        assert!(SYSTEM_PROMPT.contains("product label"));
+        assert!(!SYSTEM_PROMPT.contains('—') && !SYSTEM_PROMPT.contains('–'));
+        // Small models follow short prompts better.
+        assert!(SYSTEM_PROMPT.len() < 1200, "{}", SYSTEM_PROMPT.len());
     }
 
     #[test]

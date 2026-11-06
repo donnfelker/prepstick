@@ -1,7 +1,7 @@
 # Military manuals come from Internet Archive copies of the official PDFs
 
 - Date: 2026-11-05
-- Status: accepted
+- Status: superseded by 2026-11-05-library-current-manuals-only.md (manual list); source and credit rules still apply
 
 ## Decision
 

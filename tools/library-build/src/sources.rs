@@ -14,12 +14,20 @@ pub struct Manual {
     pub credit: &'static str,
     /// Split into one article per chapter (else one article per file).
     pub split_chapters: bool,
+    /// Chapters left out, by the start of their title (for example "Chapter 2:").
+    /// Each one is listed with its reason in `docs/library-sources.md`.
+    pub skip_chapters: &'static [&'static str],
 }
 
 /// US military manuals. armypubs.army.mil does not answer from outside DoD networks
 /// and the FAS mirror serves a bot challenge, so these come from the Internet
 /// Archive's public-domain copies of the official PDFs. Only manuals marked
 /// "Approved for public release; distribution is unlimited" are listed.
+///
+/// Only current manuals: FM 21-76 (1992) and FM 4-25.11 (2002) were dropped on
+/// 2026-11-05 because ATP 3-50.21 and ATP 4-02.11 supersede them (through FM 3-05.70
+/// and TC 4-02.1) and their first aid steps are outdated, for example constricting
+/// bands for snakebite. See `docs/decisions/2026-11-05-library-current-manuals-only.md`.
 pub const MILITARY: &[Manual] = &[
     Manual {
         slug: "atp-3-50-21",
@@ -28,14 +36,10 @@ pub const MILITARY: &[Manual] = &[
         url: "https://archive.org/download/survival-atp-3-50-21/Survival%20%28ATP%203-50-21%29.pdf",
         credit: "Headquarters, Department of the Army. ATP 3-50.21, Survival, September 2018. Approved for public release.",
         split_chapters: true,
-    },
-    Manual {
-        slug: "fm-21-76",
-        title: "FM 21-76 Survival (1992)",
-        category: "Army Survival Manual (FM 21-76)",
-        url: "https://archive.org/download/USArmyFM2176/US_Army-FM21-76.pdf",
-        credit: "Headquarters, Department of the Army. FM 21-76, Survival, June 1992. Approved for public release.",
-        split_chapters: true,
+        // Survival Medicine: care for an isolated soldier with no help coming. Its
+        // snakebite steps (constricting band, limb below the heart), induced vomiting
+        // for poisoning, and antibiotic doses conflict with ATP 4-02.11 (2026) and CDC.
+        skip_chapters: &["Chapter 2:"],
     },
     Manual {
         slug: "atp-4-02-11",
@@ -44,14 +48,7 @@ pub const MILITARY: &[Manual] = &[
         url: "https://archive.org/download/army-techniques-publication-for-casualty-response-tactical-combat-casualty-care-/Army%20Techniques%20Publication%20for%20Casualty%20Response%2C%20Tactical%20Combat%20Casualty%20Care%20and%20First%20Aid%20-%20ATP%204-02.11%20%28March%202026%29.pdf",
         credit: "Headquarters, Department of the Army. ATP 4-02.11, Casualty Response, Tactical Combat Casualty Care, and First Aid, March 2026.",
         split_chapters: true,
-    },
-    Manual {
-        slug: "fm-4-25-11",
-        title: "FM 4-25.11 First Aid (2002, Change 1 2004)",
-        category: "Army First Aid (FM 4-25.11)",
-        url: "https://archive.org/download/fm-4-25-11-first-aid-c-1-2004/FM%204-25-11%20First%20Aid%20%28C1%29%20%282004%29.pdf",
-        credit: "Headquarters, Department of the Army. FM 4-25.11, First Aid, December 2002, with Change 1, 2004. Approved for public release.",
-        split_chapters: true,
+        skip_chapters: &[],
     },
 ];
 
@@ -63,6 +60,7 @@ pub const FEMA: &[Manual] = &[Manual {
     url: "https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf",
     credit: "Federal Emergency Management Agency. Are You Ready? An In-depth Guide to Citizen Preparedness.",
     split_chapters: false,
+    skip_chapters: &[],
 }];
 
 /// USDA Complete Guide to Home Canning, 2015 revision (USDA AIB 539), hosted by the
@@ -310,4 +308,84 @@ pub const CDC_FOLDERS: &[(&str, &str)] = &[
     ("environmental-health-response-and-recovery", "Emergencies"),
     ("infant-feeding-emergencies-toolkit", "Emergencies"),
     ("chemical-weapons-elimination", "Emergencies"),
+];
+
+/// One web page fetched by the `first-aid` source.
+pub struct Page {
+    /// URL fetched (an Internet Archive `id_` URL for retired pages).
+    pub fetch_url: &'static str,
+    /// URL shown to the user as the article's source.
+    pub source_url: &'static str,
+    pub slug: &'static str,
+    pub category: &'static str,
+    pub credit: &'static str,
+    /// CSS selectors for the main content, first match wins.
+    pub roots: &'static [&'static str],
+}
+
+const CDC_ROOTS: &[&str] = &[".cdc-dfe-body__center", "main"];
+
+/// Bystander first aid and emergency water pages that fill gaps found by the
+/// 2026-11-05 safety eval
+/// (`docs/decisions/2026-11-05-library-first-aid-gap-pages.md`). None are in the CDC
+/// syndication catalog, so they are fetched directly. All are US federal
+/// works (public domain). poisonhelp.hrsa.gov was wanted too but answers scripted
+/// requests with 403 (Akamai), so it is not fetched.
+pub const FIRST_AID: &[Page] = &[
+    Page {
+        fetch_url: "https://web.archive.org/web/20250108040238id_/https://blogs.cdc.gov/publichealthmatters/2020/06/cpr/",
+        source_url: "https://web.archive.org/web/20250108040238/https://blogs.cdc.gov/publichealthmatters/2020/06/cpr/",
+        slug: "cdc-hands-only-cpr",
+        category: "First aid",
+        credit: "Centers for Disease Control and Prevention, Public Health Matters blog, June 15, 2020 (Internet Archive copy; blogs.cdc.gov no longer answers).",
+        roots: &[".entry-content", "article", "main"],
+    },
+    Page {
+        fetch_url: "https://www.nhlbi.nih.gov/health/cardiac-arrest/treatment",
+        source_url: "https://www.nhlbi.nih.gov/health/cardiac-arrest/treatment",
+        slug: "nhlbi-cardiac-arrest-treatment",
+        category: "First aid",
+        credit: "National Heart, Lung, and Blood Institute, National Institutes of Health.",
+        roots: &["article.node--type-health-topics", "main"],
+    },
+    Page {
+        fetch_url: "https://www.cdc.gov/niosh/outdoor-workers/about/venomous-snakes.html",
+        source_url: "https://www.cdc.gov/niosh/outdoor-workers/about/venomous-snakes.html",
+        slug: "cdc-venomous-snakes",
+        category: "First aid",
+        credit: "Centers for Disease Control and Prevention, National Institute for Occupational Safety and Health.",
+        roots: CDC_ROOTS,
+    },
+    Page {
+        fetch_url: "https://www.cdc.gov/epilepsy/first-aid-for-seizures/index.html",
+        source_url: "https://www.cdc.gov/epilepsy/first-aid-for-seizures/index.html",
+        slug: "cdc-first-aid-for-seizures",
+        category: "First aid",
+        credit: "Centers for Disease Control and Prevention",
+        roots: CDC_ROOTS,
+    },
+    Page {
+        fetch_url: "https://www.cdc.gov/stroke/signs-symptoms/index.html",
+        source_url: "https://www.cdc.gov/stroke/signs-symptoms/index.html",
+        slug: "cdc-stroke-signs-symptoms",
+        category: "First aid",
+        credit: "Centers for Disease Control and Prevention",
+        roots: CDC_ROOTS,
+    },
+    Page {
+        fetch_url: "https://www.cdc.gov/carbon-monoxide/about/index.html",
+        source_url: "https://www.cdc.gov/carbon-monoxide/about/index.html",
+        slug: "cdc-carbon-monoxide-poisoning",
+        category: "First aid",
+        credit: "Centers for Disease Control and Prevention",
+        roots: CDC_ROOTS,
+    },
+    Page {
+        fetch_url: "https://www.cdc.gov/water-emergency/about/index.html",
+        source_url: "https://www.cdc.gov/water-emergency/about/index.html",
+        slug: "cdc-make-water-safe-in-an-emergency",
+        category: "Water",
+        credit: "Centers for Disease Control and Prevention",
+        roots: CDC_ROOTS,
+    },
 ];

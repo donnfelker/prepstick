@@ -83,6 +83,15 @@ When the engine is not ready: `409 { "error": { "code": "engine_not_ready" } }`.
 - `GET /api/library/packs` → `[PackInfo]`.
 - When the library failed to open, library and document endpoints return `503 library_unavailable` (`/api/status` shows `library.available: false` and `library.error`). Chat still works, without tools.
 
+### Library browse (index without searching)
+In an emergency with no internet, people must be able to find stored material fast, without guessing search words. The browse index lists everything on the stick: packs, then topic categories, then articles A to Z, plus the user's own documents.
+
+- `GET /api/library/browse` → `{ "packs": [ { "id", "name", "date", "article_count", "categories": [ { "name", "article_count" } ] } ], "documents": { "count" } }`. Categories sorted by name; an article with no category is listed under "Other".
+- `GET /api/library/browse/articles?pack=<id>&category=<name>&letter=<A-Z or #>&title=<prefix>&offset=<n>&limit=<n>` → `{ "total", "offset", "articles": [ ArticleInfo + "category" ] }`. All filters optional, sorted by title (case-insensitive, leading "The"/"A" ignored is not required). `pack=documents` lists the user's documents. Default limit 100, max 500. `letter` counts per pack/category come from `GET /api/library/browse/letters?pack=&category=` → `{ "A": 12, "B": 3, ... , "#": 1 }`.
+- `GET /api/library/articles/{id}` (above) also serves user documents (`doc-` ids).
+
+Library crate (owner: library agent): `articles.category` column filled from the `category:` front matter key (and the pack builder's own grouping, e.g. MedlinePlus health topic groups, FEMA manual title, "Medicines" for DailyMed); `Library::categories(pack: Option<&str>) -> Result<Vec<CategoryInfo { pack, name, article_count }>>`, `Library::list_articles(&ArticleQuery { pack, category, letter, title_prefix, offset, limit }) -> Result<ArticlePage { total, articles: Vec<ArticleInfo> }>`, `Library::letter_counts(pack, category) -> Result<BTreeMap<String, u64>>`. `ArticleInfo` gains `category: Option<String>`.
+
 ### Documents (user files)
 - `GET /api/documents` → `[DocumentInfo]`.
 - `POST /api/documents` multipart, field `file` (PDF, .txt, .md; max 50 MB) → `DocumentInfo`. The server copies it into `data/documents/` and indexes it. Over 50 MB: `413 too_large`. Other file types: `415 unsupported_type`. A name already in use is saved as `name (2).ext`.

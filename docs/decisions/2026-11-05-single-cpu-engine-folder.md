@@ -1,7 +1,7 @@
 # One CPU engine folder per OS instead of CPU-AVX2 and CPU-baseline
 
 - Date: 2026-11-05
-- Status: proposed
+- Status: accepted (lead, 2026-11-05, so Phase 2 packaging can proceed)
 
 ## Decision
 

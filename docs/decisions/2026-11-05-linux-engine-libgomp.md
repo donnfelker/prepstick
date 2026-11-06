@@ -1,7 +1,7 @@
 # Bundle libgomp with the Linux engine; consider our own Linux build
 
 - Date: 2026-11-05
-- Status: proposed
+- Status: accepted (lead, 2026-11-05, so Phase 2 packaging can proceed)
 
 ## Decision
 

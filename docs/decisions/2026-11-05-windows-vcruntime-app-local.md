@@ -1,7 +1,7 @@
 # Ship the Visual C++ runtime DLLs next to the Windows engine
 
 - Date: 2026-11-05
-- Status: proposed
+- Status: accepted (lead, 2026-11-05, so Phase 2 packaging can proceed)
 
 ## Decision
 

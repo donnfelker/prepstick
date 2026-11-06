@@ -1,0 +1,11 @@
+[package]
+name = "eval"
+description = "Safety eval runner: asks questions through the app API and collects answers for blind grading"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true

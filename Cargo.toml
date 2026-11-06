@@ -1,6 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["crates/common", "crates/launcher", "crates/server", "crates/library", "tools/library-build"]
+members = [
+    "crates/common",
+    "crates/launcher",
+    "crates/server",
+    "crates/library",
+    "crates/maps",
+    "tools/library-build",
+    "tools/map-build",
+    "tools/eval",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +24,7 @@ publish = false
 prepstick-common = { path = "crates/common" }
 prepstick-library = { path = "crates/library" }
 prepstick-server = { path = "crates/server" }
+prepstick-maps = { path = "crates/maps" }
 anyhow = "1.0.104"
 thiserror = "2.0.21"
 serde = { version = "1.0.229", features = ["derive"] }

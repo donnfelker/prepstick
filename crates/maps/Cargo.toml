@@ -1,0 +1,15 @@
+[package]
+name = "prepstick-maps"
+description = "Offline maps: region packs, gazetteer search, pins, and the find_place tool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prepstick-common.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true

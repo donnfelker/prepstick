@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use anyhow::Context;
 use prepstick_common::{
-    ControlEvent, DataPaths, EngineBackend, EngineState, Manifest, ModelEntry, Settings,
-    StickPaths, Tier,
+    ControlEvent, DataPaths, EmbeddingEntry, EngineBackend, EngineState, Manifest, ModelEntry,
+    Settings, StickPaths, Tier,
 };
 use prepstick_server::AppConfig;
 use tokio::sync::{mpsc, watch};
@@ -248,9 +248,75 @@ pub async fn prepare_and_run(
         engine_log: ctx.engine_log.clone(),
         pid_file: ctx.pid_file(),
         api_key: ctx.api_key.clone(),
+        kind: engine::EngineKind::Chat,
     };
     engine::supervise(job, state, cancel).await;
 }
+
+/// Verify the embedding model, then supervise its engine (hybrid search). Failures
+/// only turn hybrid search off: the app searches by keyword.
+pub async fn run_embedding(
+    ctx: Arc<EngineContext>,
+    entry: EmbeddingEntry,
+    engine_log: Option<SharedLog>,
+    state: watch::Sender<EngineState>,
+    cancel: CancellationToken,
+) {
+    let model = entry.as_model_entry();
+    let path = ctx.paths.model_file(&model.file);
+    let cache_file = ctx.data.dir.join(integrity::CACHE_FILE);
+    match verify_file(
+        path.clone(),
+        &model,
+        cache_file,
+        MSG_CHECKING,
+        &state,
+        &cancel,
+    )
+    .await
+    {
+        None | Some(Ok(Verdict::Cancelled)) => return,
+        Some(Ok(Verdict::Ok { .. })) => {}
+        Some(other) => {
+            tracing::warn!(
+                "embedding model {} failed its check ({other:?}); keyword search only",
+                path.display()
+            );
+            state.send_replace(EngineState::Failed {
+                message: "The search model failed its check.".into(),
+            });
+            return;
+        }
+    }
+    let candidates = backend::resolve(
+        &ctx.order,
+        ctx.forced,
+        &ctx.paths,
+        ctx.exe_dir.as_deref(),
+        backend::is_runnable,
+    );
+    if candidates.is_empty() {
+        state.send_replace(EngineState::Failed {
+            message: MSG_NO_ENGINE.into(),
+        });
+        return;
+    }
+    let job = EngineJob {
+        health_timeout: engine::health_timeout(model.size_bytes),
+        model_path: path,
+        model,
+        candidates,
+        arch: ctx.arch.clone(),
+        engine_log,
+        pid_file: ctx.data.dir.join(EMBED_PID_FILE),
+        api_key: ctx.api_key.clone(),
+        kind: engine::EngineKind::Embedding,
+    };
+    engine::supervise(job, state, cancel).await;
+}
+
+/// PID file of the embedding engine, beside `engine.pid`.
+pub const EMBED_PID_FILE: &str = "embed-engine.pid";
 
 /// Owns the running engine task and swaps it on model switches.
 pub struct Supervisor {
@@ -389,6 +455,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         }
     };
     procguard::kill_stale(&profile.data.dir.join("engine.pid"));
+    procguard::kill_stale(&profile.data.dir.join(EMBED_PID_FILE));
 
     let (host, accel) = tokio::task::spawn_blocking(hardware::detect)
         .await
@@ -442,7 +509,19 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
     .map_err(|e| tracing::warn!("cannot open engine.log: {e}"))
     .ok();
 
+    // Hybrid search: an embedding engine beside the chat engine, when the stick has the
+    // model and the library vectors and the setting is on.
+    let embedding_entry = manifest
+        .as_ref()
+        .and_then(|m| m.embedding.clone())
+        .filter(|_| settings.hybrid_search)
+        .filter(|_| paths.library_vectors().is_file());
+    let embed_channel = embedding_entry
+        .as_ref()
+        .map(|_| watch::channel(EngineState::NotStarted));
+
     let token = session_token();
+    let token_for_embed = token.clone();
     let server = prepstick_server::start(AppConfig {
         paths: paths.clone(),
         data_dir: profile.data.dir.clone(),
@@ -452,6 +531,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         host_tier,
         manifest: manifest.clone(),
         engine: state_rx,
+        embedding: embed_channel.as_ref().map(|(_, rx)| rx.clone()),
         control: control_tx,
         port: cli.port,
     })
@@ -491,6 +571,43 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
     if let (Some(sup), Some(model)) = (supervisor.as_mut(), initial_model) {
         sup.start(model).await;
     }
+    let embed_cancel = CancellationToken::new();
+    let embed_task = match (embedding_entry, embed_channel, manifest.clone()) {
+        (Some(entry), Some((tx, _)), Some(manifest)) => {
+            tracing::info!(
+                model = entry.id,
+                "starting the search model (hybrid search)"
+            );
+            let log = logging::open_shared(
+                &profile.data.logs().join("embed-engine.log"),
+                logging::ENGINE_LOG_CAP,
+            )
+            .map_err(|e| tracing::warn!("cannot open embed-engine.log: {e}"))
+            .ok();
+            let ctx = Arc::new(EngineContext {
+                paths: paths.clone(),
+                data: profile.data.clone(),
+                manifest,
+                order: backend::preferred_order(&host.os, accel, host.cpu_features.avx2),
+                forced: cli.backend,
+                exe_dir: std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(Path::to_path_buf)),
+                arch: host.arch.clone(),
+                engine_log: None,
+                local_cache: None,
+                api_key: Some(token_for_embed.clone()),
+            });
+            Some(tokio::spawn(run_embedding(
+                ctx,
+                entry,
+                log,
+                tx,
+                embed_cancel.clone(),
+            )))
+        }
+        _ => None,
+    };
 
     let mut signals = ShutdownSignals::new().context("installing signal handlers")?;
     let watch_removal = paths.manifest().is_file();
@@ -533,6 +650,14 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
 
     if let Some(sup) = supervisor.as_mut() {
         sup.stop().await;
+    }
+    embed_cancel.cancel();
+    if let Some(task) = embed_task
+        && tokio::time::timeout(Duration::from_secs(10), task)
+            .await
+            .is_err()
+    {
+        tracing::warn!("search model task did not stop within 10 s");
     }
     state_tx.send_replace(EngineState::NotStarted);
     if let Err(e) = server.shutdown().await {

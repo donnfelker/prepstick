@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result, bail};
@@ -30,11 +30,17 @@ use sha2::{Digest, Sha256};
 pub mod build;
 pub mod chunk;
 pub mod citations;
+pub mod embed;
 pub mod extract;
 pub mod hazards;
+pub mod hybrid;
 pub mod query;
 pub mod schema;
 pub mod tools;
+pub mod vectors;
+
+pub use embed::{EmbedSpec, Embedder};
+pub use hybrid::HybridConfig;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PackInfo {
@@ -167,7 +173,41 @@ pub struct Library {
     bundled: Option<Mutex<Connection>>,
     /// The bundled index has the schema v2 browse columns and `browse_counts`.
     bundled_browse: bool,
+    /// `meta.built_at` and passage count of the bundled index (vector files must match).
+    bundled_identity: Option<(Option<String>, u64)>,
     documents: Mutex<Connection>,
+    /// Hybrid search state (see [`hybrid`]).
+    hybrid: RwLock<HybridState>,
+    /// User document vectors for the current model, loaded on first use.
+    doc_vectors: Mutex<Option<Arc<DocVectors>>>,
+    /// The last query and its embedding (search_library often runs the same query twice).
+    last_query: Mutex<Option<(String, Vec<f32>)>>,
+}
+
+/// User document vectors: (passage rowid, unit vector).
+type DocVectors = Vec<(i64, Vec<f32>)>;
+
+#[derive(Default)]
+struct HybridState {
+    config: HybridConfig,
+    /// Vectors for the bundled library.
+    vectors: Option<Arc<vectors::VectorIndex>>,
+    /// The running embedding engine and its model.
+    embedder: Option<(EmbedSpec, Arc<dyn Embedder>)>,
+}
+
+/// What hybrid search is using right now (for logs, status, and the benchmark).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HybridStatus {
+    pub enabled: bool,
+    /// Model id of the bundled library's vector file, when one is loaded.
+    pub library_vectors: Option<String>,
+    pub library_vector_count: u64,
+    /// Model id of the embedding engine, when one is set.
+    pub embedder: Option<String>,
+    /// Searches use vectors (enabled and an embedding engine is set).
+    pub active: bool,
+    pub config: HybridConfig,
 }
 
 /// Prefix of user document ids.
@@ -182,13 +222,24 @@ pub fn document_id(file_name: &str) -> String {
 
 impl Library {
     pub fn open(library_index: &Path, documents_index: &Path) -> anyhow::Result<Self> {
-        let (bundled, bundled_browse) = if library_index.is_file() {
+        let (bundled, bundled_browse, bundled_identity) = if library_index.is_file() {
             let conn = open_read_only(library_index)?;
             schema::check_version(&conn, "the library index")?;
             let browse = schema::has_browse_columns(&conn)?;
-            (Some(Mutex::new(conn)), browse)
+            let built_at: Option<String> = conn
+                .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            let passages: i64 =
+                conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?;
+            (
+                Some(Mutex::new(conn)),
+                browse,
+                Some((built_at, passages.max(0) as u64)),
+            )
         } else {
-            (None, false)
+            (None, false, None)
         };
 
         if let Some(parent) = documents_index.parent()
@@ -203,6 +254,7 @@ impl Library {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         schema::create_documents(&conn)?;
+        hybrid::create_doc_vectors(&conn)?;
         if schema::text_normalization(&conn).as_deref() != Some(schema::TEXT_NORMALIZATION) {
             // Indexed before NFKC normalization: drop the rows so the next
             // `sync_documents` re-indexes every file from `data/documents/`.
@@ -212,8 +264,210 @@ impl Library {
         Ok(Self {
             bundled,
             bundled_browse,
+            bundled_identity,
             documents: Mutex::new(conn),
+            hybrid: RwLock::new(HybridState::default()),
+            doc_vectors: Mutex::new(None),
+            last_query: Mutex::new(None),
         })
+    }
+
+    /// Load the bundled library's vector file. It must have been built from this
+    /// index (same `built_at` and passage count); anything else is refused, since its
+    /// passage ids would point at the wrong passages.
+    pub fn attach_vectors(&self, path: &Path) -> anyhow::Result<vectors::VectorMeta> {
+        let Some((built_at, passages)) = &self.bundled_identity else {
+            bail!("there is no bundled library index to attach vectors to");
+        };
+        let index = vectors::VectorIndex::open(path)?;
+        let meta = index.meta().clone();
+        if meta.index_built_at != *built_at || meta.index_passages != Some(*passages) {
+            bail!(
+                "{} was built for another library index (built {:?} with {:?} passages; this one {:?} with {passages})",
+                path.display(),
+                meta.index_built_at,
+                meta.index_passages,
+                built_at
+            );
+        }
+        if let Some((spec, _)) = &self.hybrid_read().embedder
+            && spec.model_sha256 != meta.model.model_sha256
+        {
+            bail!(
+                "{} was made with {}, but the embedding engine runs {}",
+                path.display(),
+                meta.model.model_id,
+                spec.model_id
+            );
+        }
+        self.hybrid_write().vectors = Some(Arc::new(index));
+        Ok(meta)
+    }
+
+    /// Use `embedder` (a running engine for `spec`'s model) for hybrid search.
+    /// Refused when the library's vectors were made with another model: mixing models
+    /// gives meaningless similarities.
+    pub fn set_embedder(&self, spec: EmbedSpec, embedder: Arc<dyn Embedder>) -> anyhow::Result<()> {
+        let mut h = self.hybrid_write();
+        if let Some(v) = &h.vectors {
+            let m = &v.meta().model;
+            if m.model_sha256 != spec.model_sha256 || m.dims != spec.dims {
+                bail!(
+                    "the library vectors were made with {} ({}), not {} ({})",
+                    m.model_id,
+                    m.model_sha256,
+                    spec.model_id,
+                    spec.model_sha256
+                );
+            }
+        }
+        h.embedder = Some((spec, embedder));
+        drop(h);
+        self.forget_doc_vectors();
+        lock_any(&self.last_query).take();
+        Ok(())
+    }
+
+    /// Stop using the embedding engine (it stopped or is restarting). Search is BM25.
+    pub fn clear_embedder(&self) {
+        self.hybrid_write().embedder = None;
+        lock_any(&self.last_query).take();
+    }
+
+    pub fn set_hybrid_config(&self, config: HybridConfig) {
+        self.hybrid_write().config = config;
+        lock_any(&self.last_query).take();
+    }
+
+    pub fn hybrid_config(&self) -> HybridConfig {
+        self.hybrid_read().config
+    }
+
+    pub fn hybrid_status(&self) -> HybridStatus {
+        let h = self.hybrid_read();
+        HybridStatus {
+            enabled: h.config.enabled,
+            library_vectors: h.vectors.as_ref().map(|v| v.meta().model.model_id.clone()),
+            library_vector_count: h.vectors.as_ref().map_or(0, |v| v.len() as u64),
+            embedder: h.embedder.as_ref().map(|(s, _)| s.model_id.clone()),
+            active: h.config.enabled && h.embedder.is_some(),
+            config: h.config,
+        }
+    }
+
+    /// The model the library's vector file was made with, if one is loaded.
+    pub fn vector_model(&self) -> Option<EmbedSpec> {
+        self.hybrid_read()
+            .vectors
+            .as_ref()
+            .map(|v| v.meta().model.clone())
+    }
+
+    /// Embed user document passages that have no vector for the current model yet.
+    /// Returns how many were embedded. Does nothing without an embedding engine.
+    /// The documents lock is not held while the engine works.
+    pub fn embed_missing_documents(&self) -> anyhow::Result<usize> {
+        const BATCH: usize = 16;
+        let Some((spec, embedder)) = self.hybrid_read().embedder.clone() else {
+            return Ok(0);
+        };
+        hybrid::prune_doc_vectors(&lock(&self.documents), &spec.model_id)?;
+        let total: i64 =
+            lock(&self.documents).query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?;
+        let mut done = 0usize;
+        // Each pass stores or skips every row it read, so this ends; the cap is a guard.
+        for _ in 0..(total.max(0) as usize / BATCH + 2) {
+            let batch = hybrid::missing_doc_vectors(&lock(&self.documents), &spec.model_id, BATCH)?;
+            if batch.is_empty() {
+                break;
+            }
+            let texts: Vec<String> = batch
+                .iter()
+                .map(|(_, title, text)| spec.document_text(title, text))
+                .collect();
+            let vecs = embed::embed_fitting(embedder.as_ref(), &texts)?;
+            if vecs.iter().any(|v| v.len() != spec.dims) {
+                bail!(
+                    "the embedding engine returned vectors of the wrong size (expected {})",
+                    spec.dims
+                );
+            }
+            let conn = lock(&self.documents);
+            for ((pid, _, text), v) in batch.iter().zip(&vecs) {
+                if hybrid::store_doc_vector(&conn, *pid, text, &spec.model_id, v)? {
+                    done += 1;
+                }
+            }
+            drop(conn);
+            self.forget_doc_vectors();
+        }
+        Ok(done)
+    }
+
+    fn hybrid_read(&self) -> std::sync::RwLockReadGuard<'_, HybridState> {
+        self.hybrid.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn hybrid_write(&self) -> std::sync::RwLockWriteGuard<'_, HybridState> {
+        self.hybrid.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn forget_doc_vectors(&self) {
+        lock_any(&self.doc_vectors).take();
+    }
+
+    /// The query's embedding, or `None` (hybrid off, no engine, or the engine failed:
+    /// search then falls back to BM25).
+    fn query_vector(&self, query: &str) -> Option<Vec<f32>> {
+        let (spec, embedder) = {
+            let h = self.hybrid_read();
+            if !h.config.enabled {
+                return None;
+            }
+            h.embedder.clone()?
+        };
+        if let Some((q, v)) = &*lock_any(&self.last_query)
+            && q == query
+        {
+            return Some(v.clone());
+        }
+        match embed::embed_fitting(embedder.as_ref(), &[spec.query_text(query)]) {
+            Ok(mut v) if v.len() == 1 && v[0].len() == spec.dims => {
+                let v = v.remove(0);
+                *lock_any(&self.last_query) = Some((query.to_string(), v.clone()));
+                Some(v)
+            }
+            Ok(_) => {
+                tracing::warn!(
+                    "the embedding engine returned a wrong-sized vector; using keyword search"
+                );
+                None
+            }
+            Err(e) => {
+                tracing::warn!("embedding the query failed; using keyword search: {e:#}");
+                None
+            }
+        }
+    }
+
+    /// Vector candidates among user documents.
+    fn doc_vector_hits(&self, model: &str, dims: usize, q: &[f32], k: usize) -> Vec<(i64, f32)> {
+        let cached = lock_any(&self.doc_vectors).clone();
+        let vecs = match cached {
+            Some(v) => v,
+            None => match hybrid::load_doc_vectors(&lock(&self.documents), model, dims) {
+                Ok(v) => {
+                    let v = Arc::new(v);
+                    *lock_any(&self.doc_vectors) = Some(v.clone());
+                    v
+                }
+                Err(e) => {
+                    tracing::warn!("reading document vectors failed: {e:#}");
+                    return Vec::new();
+                }
+            },
+        };
+        hybrid::search_doc_vectors(&vecs, q, k)
     }
 
     /// True when a bundled library index was found.
@@ -261,12 +515,42 @@ impl Library {
             return Ok(Vec::new());
         }
         let terms = query::analyze(query);
+        let qv = self.query_vector(query);
+        let (cfg, lib_vectors, spec) = {
+            let h = self.hybrid_read();
+            (
+                h.config,
+                h.vectors.clone(),
+                h.embedder.as_ref().map(|(s, _)| s.clone()),
+            )
+        };
+        let (Some(qv), Some(spec)) = (qv, spec) else {
+            let library = match &self.bundled {
+                Some(b) => search_db(&lock(b), &expr, &terms, limit, text)?,
+                None => Vec::new(),
+            };
+            let documents = search_db(&lock(&self.documents), &expr, &terms, limit, text)?;
+            return Ok(merge_hits(library, documents, limit));
+        };
+
+        // Hybrid: fuse each database's BM25 list with its vector candidates.
+        let k = cfg.vector_candidates.max(limit);
         let library = match &self.bundled {
-            Some(b) => search_db(&lock(b), &expr, &terms, limit, text)?,
+            Some(b) => {
+                let vec_hits = lib_vectors.map(|v| v.search(&qv, k)).unwrap_or_default();
+                let conn = lock(b);
+                let bm25 = bm25_ranked(search_db(&conn, &expr, &terms, limit, text)?);
+                fuse_db(&conn, bm25, &vec_hits, text, &cfg)?
+            }
             None => Vec::new(),
         };
-        let documents = search_db(&lock(&self.documents), &expr, &terms, limit, text)?;
-        Ok(merge_hits(library, documents, limit))
+        let doc_hits = self.doc_vector_hits(&spec.model_id, spec.dims, &qv, k);
+        let documents = {
+            let conn = lock(&self.documents);
+            let bm25 = bm25_ranked(search_db(&conn, &expr, &terms, limit, text)?);
+            fuse_db(&conn, bm25, &doc_hits, text, &cfg)?
+        };
+        Ok(merge_ranked(library, documents, limit))
     }
 
     pub fn read_article(&self, id: &str) -> anyhow::Result<Option<Article>> {
@@ -365,6 +649,7 @@ impl Library {
 
         let mut conn = lock(&self.documents);
         let tx = conn.transaction()?;
+        hybrid::delete_doc_vectors(&tx, &id)?;
         schema::delete_article(&tx, &id)?;
         tx.execute(
             "DELETE FROM documents WHERE id = ?1 OR file_name = ?2",
@@ -398,6 +683,8 @@ impl Library {
             ],
         )?;
         tx.commit()?;
+        drop(conn);
+        self.forget_doc_vectors();
         Ok(info)
     }
 
@@ -493,9 +780,12 @@ impl Library {
     pub fn remove_document(&self, id: &str) -> anyhow::Result<()> {
         let mut conn = lock(&self.documents);
         let tx = conn.transaction()?;
+        hybrid::delete_doc_vectors(&tx, id)?;
         schema::delete_article(&tx, id)?;
         tx.execute("DELETE FROM documents WHERE id = ?1", [id])?;
         tx.commit()?;
+        drop(conn);
+        self.forget_doc_vectors();
         Ok(())
     }
 
@@ -690,6 +980,7 @@ fn clear_documents(conn: &Connection) -> Result<()> {
             .collect::<rusqlite::Result<_>>()?
     };
     for id in ids {
+        hybrid::delete_doc_vectors(conn, &id)?;
         schema::delete_article(conn, &id)?;
         conn.execute("DELETE FROM documents WHERE id = ?1", [&id])?;
     }
@@ -698,6 +989,10 @@ fn clear_documents(conn: &Connection) -> Result<()> {
 
 fn lock(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
     // A panic while holding the lock leaves SQLite itself consistent; keep going.
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn lock_any<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -819,6 +1114,7 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ArticleInfo> {
 /// One database's hit with its raw BM25 relevance (positive, higher is better) and
 /// source weight, before scores are made comparable across databases.
 struct RawHit {
+    pid: i64,
     hit: SearchHit,
     relevance: f64,
     weight: f64,
@@ -841,7 +1137,7 @@ fn search_db(
     };
     let sql = format!(
         "SELECT p.article_id, p.idx, a.title, {text_col}, -m.r AS rel, a.weight, a.origin, a.pack,
-                p.text
+                p.text, p.pid
          FROM (SELECT rowid AS pid, bm25(passages_fts, 2.0, 1.0) AS r,
                       snippet(passages_fts, 1, '', '', '…', 40) AS snip
                FROM passages_fts WHERE passages_fts MATCH ?1 ORDER BY r LIMIT ?2) m
@@ -863,6 +1159,7 @@ fn search_db(
                 let full: String = r.get(8)?;
                 let coverage = terms.coverage(&title, &full);
                 Ok(RawHit {
+                    pid: r.get(9)?,
                     hit: SearchHit {
                         article_id: r.get(0)?,
                         passage: r.get::<_, i64>(1)? as u32,
@@ -896,22 +1193,58 @@ pub const DOCUMENT_SHARE_DIVISOR: usize = 3;
 /// 1.0. Matching user documents also keep at least `limit / 3` places (rounded up)
 /// when they have that many hits, so they never drop out behind a large library.
 fn merge_hits(library: Vec<RawHit>, documents: Vec<RawHit>, limit: usize) -> Vec<SearchHit> {
-    fn normalize(hits: Vec<RawHit>) -> Vec<SearchHit> {
-        let best = hits.iter().map(|h| h.relevance).fold(0.0_f64, f64::max);
-        hits.into_iter()
-            .map(|mut h| {
-                let rel = if best > 0.0 { h.relevance / best } else { 1.0 };
-                h.hit.score = h.weight * h.coverage.max(0.05) * (0.5 + 0.5 * rel);
-                h.hit
-            })
-            .collect()
-    }
-    let by_score = |a: &SearchHit, b: &SearchHit| b.score.total_cmp(&a.score);
-    let mut lib = normalize(library);
-    let mut docs = normalize(documents);
-    lib.sort_by(by_score);
-    docs.sort_by(by_score);
+    let strip = |v: Vec<hybrid::Ranked>| v.into_iter().map(|r| r.hit).collect();
+    merge_ranked(
+        strip(bm25_ranked(library)),
+        strip(bm25_ranked(documents)),
+        limit,
+    )
+}
 
+/// One database's BM25 hits with comparable scores (see [`merge_hits`]), best first.
+fn bm25_ranked(hits: Vec<RawHit>) -> Vec<hybrid::Ranked> {
+    let best = hits.iter().map(|h| h.relevance).fold(0.0_f64, f64::max);
+    let mut out: Vec<hybrid::Ranked> = hits
+        .into_iter()
+        .map(|mut h| {
+            let rel = if best > 0.0 { h.relevance / best } else { 1.0 };
+            h.hit.score = h.weight * h.coverage.max(0.05) * (0.5 + 0.5 * rel);
+            hybrid::Ranked {
+                pid: h.pid,
+                hit: h.hit,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| b.hit.score.total_cmp(&a.hit.score));
+    out
+}
+
+/// Fuse one database's BM25 list with its vector candidates (see [`hybrid::fuse`]).
+fn fuse_db(
+    conn: &Connection,
+    bm25: Vec<hybrid::Ranked>,
+    vectors: &[(i64, f32)],
+    text: HitText,
+    cfg: &HybridConfig,
+) -> Result<Vec<SearchHit>> {
+    let known: HashSet<i64> = bm25.iter().map(|r| r.pid).collect();
+    let missing: Vec<i64> = vectors
+        .iter()
+        .map(|v| v.0)
+        .filter(|p| !known.contains(p))
+        .collect();
+    let lookup = hybrid::load_hits(conn, &missing, text)?;
+    Ok(hybrid::fuse(bm25, vectors, lookup, cfg)
+        .into_iter()
+        .map(|r| r.hit)
+        .collect())
+}
+
+/// Merge two databases' ranked hits (comparable scores, best first) into one list of
+/// `limit`: at most [`MAX_PASSAGES_PER_ARTICLE`] per article, and matching user
+/// documents keep at least `limit / 3` places (rounded up) when they have that many.
+fn merge_ranked(lib: Vec<SearchHit>, docs: Vec<SearchHit>, limit: usize) -> Vec<SearchHit> {
+    let by_score = |a: &SearchHit, b: &SearchHit| b.score.total_cmp(&a.score);
     let lib = diversify(lib, limit);
     let mut docs = diversify(docs, limit);
     let share = limit.div_ceil(DOCUMENT_SHARE_DIVISOR).min(docs.len());

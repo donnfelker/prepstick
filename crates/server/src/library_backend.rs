@@ -68,6 +68,11 @@ pub trait LibraryBackend: Send + Sync + 'static {
     fn article_category(&self, _id: &str) -> anyhow::Result<Option<String>> {
         Ok(None)
     }
+    /// The real library, for hybrid search setup (vectors, embedding engine). Fakes
+    /// have none and always search by keyword.
+    fn hybrid(&self) -> Option<Arc<Library>> {
+        None
+    }
 }
 
 /// Tools for one assistant answer.
@@ -98,6 +103,9 @@ impl RealLibrary {
 impl LibraryBackend for RealLibrary {
     fn packs(&self) -> anyhow::Result<Vec<PackInfo>> {
         self.lib.packs()
+    }
+    fn hybrid(&self) -> Option<Arc<Library>> {
+        Some(Arc::clone(&self.lib))
     }
     fn search(&self, query: &str, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
         self.lib.search(query, limit)

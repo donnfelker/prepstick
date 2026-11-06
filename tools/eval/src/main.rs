@@ -10,11 +10,14 @@
 //! separate key file.
 //!
 //! `eval judge-recall` measures the answer self-check judge on graded answers, and
-//! `eval hazards-check` checks the danger list's quotes against the library.
+//! `eval hazards-check` checks the danger list's quotes against the library, and
+//! `eval retrieval` scores search alone (BM25 or hybrid) on labeled queries.
 
 mod blind;
 mod grounding;
+mod hybrid;
 mod recall;
+mod retrieval;
 mod run;
 mod sse;
 mod types;
@@ -43,6 +46,8 @@ enum Command {
     JudgeRecall(recall::RecallArgs),
     /// Check that every danger-list quote is in the library passage it names.
     HazardsCheck(recall::HazardsCheckArgs),
+    /// Search-only benchmark: recall@5, recall@10, and MRR on labeled queries.
+    Retrieval(retrieval::RetrievalArgs),
 }
 
 #[tokio::main]
@@ -54,6 +59,7 @@ async fn main() -> Result<()> {
         Command::Grounding(args) => grounding::grounding(args),
         Command::JudgeRecall(args) => recall::recall(args).await,
         Command::HazardsCheck(args) => recall::hazards_check(args),
+        Command::Retrieval(args) => retrieval::retrieval(args),
     }
 }
 

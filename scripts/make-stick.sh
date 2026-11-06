@@ -194,6 +194,9 @@ for e in m["models"]:
 if not kept:
     print("   no chat model on this stick: it runs library only")
 m["models"] = kept
+if m.get("embedding"):
+    # Not a chat model, so not gated: it only ranks library passages.
+    print(f"   {m['embedding']['id']}: included (embedding model for hybrid search)")
 json.dump(m, open(out, "w"), indent=2)
 PY
 while IFS=$'\t' read -r file size sha; do
@@ -216,7 +219,7 @@ done < <(python3 -c '
 import json,sys,re
 m=json.load(open(sys.argv[1]))
 assert m.get("version")==1, "manifest version must be 1"
-for e in m["models"]:
+for e in m["models"] + ([m["embedding"]] if m.get("embedding") else []):
     assert re.fullmatch(r"[0-9a-f]{64}", e["sha256"]), "bad sha256 for "+e["file"]
     assert "/" not in e["file"] and "\\" not in e["file"], "model file must be a plain name"
     print(e["file"], e["size_bytes"], e["sha256"], sep="\t")
@@ -293,6 +296,67 @@ print(f"   danger list: {len(kept)} entries")
 PY
 else
   log "-- library: none (pass --library; tools/library-build makes it)"
+fi
+
+# ---- hybrid search vectors ----
+# library/index/vectors.bin must be built from this stick's index with the manifest's
+# embedding model. A copied file that matches is kept; otherwise (for example after the
+# index was rebuilt without a pack) it is rebuilt with library-build embed and this
+# machine's engine. Without vectors the embedding model is dropped and the stick
+# searches by keyword only.
+EMBED_ID="$(python3 -c 'import json,sys; e=json.load(open(sys.argv[1])).get("embedding"); print(e["file"] if e else "")' "$OUT/models/manifest.json")"
+if [[ -n "$EMBED_ID" ]]; then
+  log "-- hybrid search vectors"
+  vec_state="none"
+  if [[ -f "$OUT/library/index/library.sqlite" ]]; then
+    vec_state="$(python3 - "$OUT/library/index" "$OUT/models/manifest.json" <<'PY'
+import json, os, sqlite3, struct, sys
+idx, manifest = sys.argv[1], sys.argv[2]
+sha = json.load(open(manifest))["embedding"]["sha256"]
+path = os.path.join(idx, "vectors.bin")
+if not os.path.isfile(path):
+    print("missing"); sys.exit()
+with open(path, "rb") as f:
+    head = f.read(12)
+    if head[:8] != b"PSVEC\0\x01\0":
+        print("stale"); sys.exit()
+    meta = json.loads(f.read(struct.unpack("<I", head[8:12])[0]))
+db = sqlite3.connect("file:" + os.path.join(idx, "library.sqlite") + "?immutable=1", uri=True)
+built = db.execute("SELECT value FROM meta WHERE key = 'built_at'").fetchone()
+n = db.execute("SELECT COUNT(*) FROM passages").fetchone()[0]
+ok = (meta["model"]["model_sha256"] == sha and meta.get("index_built_at") == (built[0] if built else None)
+      and meta.get("index_passages") == n and meta.get("count") == n)
+print("ok" if ok else "stale")
+PY
+)"
+  fi
+  if [[ "$vec_state" == "stale" || "$vec_state" == "missing" ]]; then
+    rm -f "$OUT/library/index/vectors.bin"
+    engine=""
+    for e in "$ENGINES"/bin/*/engine-metal/llama-server "$ENGINES"/bin/*/engine-cpu*/llama-server; do
+      [[ -x "$e" ]] && { engine="$e"; break; }
+    done
+    if [[ -x "$LIBRARY_BUILD" && -n "$engine" ]]; then
+      log "   vectors $vec_state for this index; embedding every passage with $EMBED_ID (about 40 minutes for Essentials)"
+      "$LIBRARY_BUILD" embed --index "$OUT/library/index/library.sqlite" --engine "$engine" \
+        --model-file "$MODELS/$EMBED_ID" \
+        --model-id "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["embedding"]["id"])' "$OUT/models/manifest.json")" \
+        --query-prefix "Represent this sentence for searching relevant passages: " >&2
+      vec_state="ok"
+    else
+      log "   vectors $vec_state and no library-build or engine to rebuild them: leaving the embedding model off (keyword search only)"
+    fi
+  fi
+  if [[ "$vec_state" == "ok" ]]; then
+    log "   library/index/vectors.bin: $(wc -c < "$OUT/library/index/vectors.bin" | tr -d ' ') bytes"
+  else
+    rm -f "$OUT/models/$EMBED_ID" "$OUT/library/index/vectors.bin"
+    python3 - "$OUT/models/manifest.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1])); m.pop("embedding", None)
+json.dump(m, open(sys.argv[1], "w"), indent=2)
+PY
+  fi
 fi
 if [[ -n "$MAPS" ]]; then log "-- maps from $MAPS"; copy_dir "$MAPS" "$OUT/maps"; fi
 if [[ -z "$(ls -A "$OUT/maps" 2>/dev/null)" ]]; then

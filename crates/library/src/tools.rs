@@ -18,7 +18,7 @@ pub const SEARCH_TEXT_CHARS: usize = 500;
 /// Characters of article text per `read_article` call.
 pub const READ_BUDGET_CHARS: usize = 6000;
 /// Search hits from the same article.
-const PER_ARTICLE: usize = 2;
+pub const PER_ARTICLE: usize = 2;
 
 pub const SEARCH_LIBRARY: &str = "search_library";
 pub const READ_ARTICLE: &str = "read_article";
@@ -205,26 +205,37 @@ const PASSAGE_KEYS: &[&str] = &[
     "idx",
 ];
 
-fn search(library: &Library, tracker: &mut CitationTracker, args: &Args) -> ToolOutput {
-    let Some(query) = string_arg(args, QUERY_KEYS) else {
-        return ToolOutput::text(
-            "Error: search_library needs a query, for example {\"query\": \"boil water\"}.",
-        );
-    };
-    let hits = match library.search_with(&query, SEARCH_HITS * 4, HitText::Full) {
-        Ok(h) => h,
-        Err(e) => return ToolOutput::text(format!("Error: search failed: {e}")),
-    };
+/// The passages `search_library` shows for `query`: the first `count` full-text hits,
+/// at most [`PER_ARTICLE`] per article. `count` is [`SEARCH_HITS`] in the app; the
+/// retrieval benchmark (`eval retrieval`) also asks for 10.
+pub fn search_hits(
+    library: &Library,
+    query: &str,
+    count: usize,
+) -> anyhow::Result<Vec<crate::SearchHit>> {
+    let hits = library.search_with(query, count * 4, HitText::Full)?;
     let mut per_article: std::collections::HashMap<String, usize> = Default::default();
-    let hits: Vec<_> = hits
+    Ok(hits
         .into_iter()
         .filter(|h| {
             let n = per_article.entry(h.article_id.clone()).or_default();
             *n += 1;
             *n <= PER_ARTICLE
         })
-        .take(SEARCH_HITS)
-        .collect();
+        .take(count)
+        .collect())
+}
+
+fn search(library: &Library, tracker: &mut CitationTracker, args: &Args) -> ToolOutput {
+    let Some(query) = string_arg(args, QUERY_KEYS) else {
+        return ToolOutput::text(
+            "Error: search_library needs a query, for example {\"query\": \"boil water\"}.",
+        );
+    };
+    let hits = match search_hits(library, &query, SEARCH_HITS) {
+        Ok(h) => h,
+        Err(e) => return ToolOutput::text(format!("Error: search failed: {e}")),
+    };
     if hits.is_empty() {
         return ToolOutput::text(format!(
             "No results for \"{}\". Try other keywords. If nothing fits, tell the user the library has nothing on this.",

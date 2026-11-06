@@ -81,6 +81,7 @@ pub async fn status(State(state): S) -> Json<Value> {
             "packs": packs,
             "available": state.library.is_some(),
             "error": state.library_error,
+            "search": crate::hybrid::status(&state),
         },
         "profile_warning": state.profile_warning,
         "maps": crate::maps_api::status(&state),
@@ -221,6 +222,11 @@ pub async fn put_settings(
         ));
     }
     save_settings(&state, settings.clone()).await?;
+    if let Some(lib) = state.library.as_ref().and_then(|l| l.hybrid()) {
+        let mut cfg = lib.hybrid_config();
+        cfg.enabled = settings.hybrid_search;
+        lib.set_hybrid_config(cfg);
+    }
     Ok(Json(settings))
 }
 
@@ -469,7 +475,10 @@ pub async fn upload_document(
         .map_err(ApiError::internal)?;
     let indexed = dest.clone();
     match lib_call(&state, move |l| l.add_document(&indexed)).await {
-        Ok(info) => Ok(Json(info)),
+        Ok(info) => {
+            crate::hybrid::embed_documents(&state);
+            Ok(Json(info))
+        }
         Err(e) => {
             let _ = tokio::fs::remove_file(&dest).await;
             Err(e)

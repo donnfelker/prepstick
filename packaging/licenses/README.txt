@@ -7,6 +7,9 @@ llama.cpp-MIT.txt                 llama.cpp and ggml (the AI engine), MIT Licens
 Apache-2.0.txt                    Apache License 2.0, full text (from apache.org).
 Qwen3.5-LICENSE.txt               Qwen3.5 model weights, Apache License 2.0, as published
                                   with the model: https://huggingface.co/Qwen/Qwen3.5-4B
+bge-small-en-v1.5-MIT.txt         bge-small-en-v1.5 embedding model (search ranking), MIT
+                                  License. Model: https://huggingface.co/BAAI/bge-small-en-v1.5
+                                  GGUF: https://huggingface.co/ggml-org/bge-small-en-v1.5-Q8_0-GGUF
 LLVM-OpenMP-LICENSE.txt           libomp.dll in the Windows engine folders (Apache 2.0 with
                                   LLVM Exceptions). Ships in the llama.cpp Windows release.
 libgomp-GCC-RUNTIME-LICENSE.txt   libgomp.so.1 in the Linux engine folders (GPL 3 with the

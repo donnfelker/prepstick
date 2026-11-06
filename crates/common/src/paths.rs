@@ -95,6 +95,10 @@ impl StickPaths {
     pub fn library_index(&self) -> PathBuf {
         self.library().join("index").join("library.sqlite")
     }
+    /// Passage vectors for hybrid search, built with the index (`library-build embed`).
+    pub fn library_vectors(&self) -> PathBuf {
+        self.library().join("index").join("vectors.bin")
+    }
     pub fn library_packs(&self) -> PathBuf {
         self.library().join("packs")
     }

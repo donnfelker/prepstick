@@ -47,6 +47,10 @@ pub struct AppState {
     pub quit_sent: AtomicBool,
     /// One document upload or delete at a time.
     pub documents_lock: tokio::sync::Mutex<()>,
+    /// A background run embedding user documents is going (see `hybrid`).
+    pub embed_docs_running: AtomicBool,
+    /// Run it once more when it finishes.
+    pub embed_docs_again: AtomicBool,
 }
 
 impl AppState {

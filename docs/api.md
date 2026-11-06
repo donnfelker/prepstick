@@ -32,11 +32,13 @@ The server agent implements this; the UI agent builds against it. Change it only
   "host_tier": "standard",
   "active_model": { "id": "...", "display_name": "...", "tier": "standard", "small_model_notice": true, "license": "Apache-2.0", "size_bytes": 0, "file": "...", "sha256": "...", "context_length": 8192 },
   "models": [ /* ModelEntry for every model the host can run */ ],
-  "library": { "packs": [ { "id": "essentials", "name": "Essentials", "date": "2026-11-01", "article_count": 0 } ], "available": true, "error": null },
+  "library": { "packs": [ { "id": "essentials", "name": "Essentials", "date": "2026-11-01", "article_count": 0 } ], "available": true, "error": null, "search": { "mode": "hybrid", "embedding_model": "bge-small-en-v1.5-q8_0", "library_vectors": 479238 } },
   "profile_warning": null,
   "maps": { "available": true, "regions": [ { "id": "buncombe-nc", "name": "Buncombe County, NC", "layers": ["basemap", "hillshade", "contours", "overlays"], "places": true, "size_bytes": 0 } ], "error": null }
 }
 ```
+`library.search.mode` is `hybrid` while the embedding engine is ready and its model matches `library/index/vectors.bin`, else `keyword` (BM25 only). `embedding_model` is the running embedding model or `null`; `library_vectors` is how many library passages have vectors (0 without a vector file). The UI does not show it. See "Hybrid search" below.
+
 `engine` is the serialized `EngineState` from `prepstick-common` (`state` is one of `not_started`, `no_model`, `loading`, `ready`, `failed`; `loading` has `progress` and `message`, `failed` has `message`). Leave `base_url` in; the UI ignores it. The UI polls this every second while `state` is `loading` or `not_started`, then every 10 s.
 
 ### Lifecycle
@@ -87,15 +89,20 @@ UI copy under a finished answer: `verified` shows a small line "Checked against 
 When the engine is not ready: `409 { "error": { "code": "engine_not_ready" } }`. When the host is library-only: `409 { "error": { "code": "no_model" } }`.
 
 ### Settings and models
-- `GET /api/settings` → `Settings` from `prepstick-common` (`model_id`, `cache_model_locally`, `theme`, `self_check`). `self_check` (default `true`) turns the answer self-check on or off; there is no UI control, the safety eval sets it (`eval run --self-check on|off`). A settings file without it reads as `true`.
+- `GET /api/settings` → `Settings` from `prepstick-common` (`model_id`, `cache_model_locally`, `theme`, `self_check`, `hybrid_search`). `hybrid_search` turns hybrid search on or off; no UI control. The launcher reads it at start and runs the embedding engine only when it is on, so turning it on takes effect at the next launch; turning it off takes effect at once. A settings file without it reads as the default in `prepstick_common::settings::HYBRID_SEARCH_DEFAULT`. `self_check` (default `true`) turns the answer self-check on or off; there is no UI control, the safety eval sets it (`eval run --self-check on|off`). A settings file without it reads as `true`.
 - `PUT /api/settings` body `Settings` → saved settings. A `model_id` this host cannot run: `400`.
 - `POST /api/models/switch` body `{ "model_id" }` → `202`. Saves `model_id` in settings and sends `ControlEvent::SwitchModel`. The engine goes to `loading`; the UI shows progress from `/api/status`. Unknown or too-large model: `400`.
 
 ### Library
 - `GET /api/library/search?q=<query>&limit=<n>` → `[SearchHit + "category"]` (default limit 20, max 50). Hits from user documents have `origin: "documents"` and `pack: null`; the UI labels them "My documents". `category` is the article's browse category (`"Other"` when none).
+- Search is BM25 (FTS5) or hybrid; see "Hybrid search". Either way every hit is a passage (`article_id`, `passage`), so links, citations, and the reader work the same. In hybrid mode `score` is a reciprocal rank fusion score (higher is better, not comparable with BM25 scores) and a hit found only by meaning has the first 240 characters of the passage as `text` instead of a keyword snippet.
 - `GET /api/library/articles/{id}` → `Article + "category" + "origin"` (all passages, for the reader; the UI highlights `#<passage>`). `origin` is `"library"` or `"documents"`.
 - `GET /api/library/packs` → `[PackInfo]`.
 - When the library failed to open, library and document endpoints return `503 library_unavailable` (`/api/status` shows `library.available: false` and `library.error`). Chat still works, without tools.
+
+### Hybrid search
+
+When the stick has `models/manifest.json` → `embedding` (a small embedding GGUF), `library/index/vectors.bin` (built by `library-build embed` with that same file; its header holds the model id, SHA-256, dimensions, and query and document prefixes), and `hybrid_search` is on, the launcher starts a second llama-server with `--embedding` on 127.0.0.1 (same API key and lockdown flags as the chat engine, 2 slots of 512 tokens, 2 CPU threads, `--device none`). The server publishes its state on a second watch channel (`AppConfig::embedding`). While it is `ready` and its model's SHA-256 matches the vector file, `search_library` and `/api/library/search` embed the query, take the 100 nearest passages per database by cosine similarity (brute force over the memory-mapped int8 vectors), and fuse them with the BM25 list by reciprocal rank (`1/(k + rank_bm25) + w/(k + rank_vector)`; `k` and `w` in `prepstick_library::HybridConfig`). A missing vector file, a different model, an engine that is not ready, or a failed call means BM25 only, logged, with no error to the user. User documents get vectors in `passage_vectors` in `data/documents.sqlite` in the background after an upload (and at start for files indexed before the engine was ready); deleting a document deletes its vectors. Decision: `docs/decisions/2026-11-06-hybrid-search.md`.
 
 ### Library browse (index without searching)
 In an emergency with no internet, people must be able to find stored material fast, without guessing search words. The browse index lists everything on the stick: packs, then topic categories, then articles A to Z, plus the user's own documents.

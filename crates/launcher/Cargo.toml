@@ -1,0 +1,18 @@
+[package]
+name = "prepstick-launcher"
+description = "Prep Stick launcher: hardware detection, model choice, engine supervision"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "prepstick"
+path = "src/main.rs"
+
+[dependencies]
+prepstick-common.workspace = true
+prepstick-server.workspace = true
+anyhow.workspace = true
+tokio.workspace = true

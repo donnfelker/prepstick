@@ -1,0 +1,197 @@
+//! Where everything sits on the stick. See the USB layout in
+//! `docs/plans/2026-11-05-prep-stick-v1.md`.
+
+use std::path::{Path, PathBuf};
+
+use crate::engine::EngineBackend;
+
+/// Folder under `bin/` for this build's platform.
+pub const PLATFORM_DIR: &str = if cfg!(windows) {
+    "windows-x64"
+} else if cfg!(target_os = "macos") {
+    "macos"
+} else {
+    "linux-x64"
+};
+
+pub const ENGINE_EXE: &str = if cfg!(windows) {
+    "llama-server.exe"
+} else {
+    "llama-server"
+};
+
+/// Env var that overrides stick-root discovery (dev runs, tests).
+pub const ROOT_ENV: &str = "PREPSTICK_ROOT";
+
+#[derive(Debug, thiserror::Error)]
+pub enum PathError {
+    #[error("could not find the Prep Stick root (no models/manifest.json above {searched_from})")]
+    NotFound { searched_from: String },
+    #[error("cannot locate the running executable: {0}")]
+    CurrentExe(std::io::Error),
+}
+
+/// Paths on the stick, all relative to its root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StickPaths {
+    pub root: PathBuf,
+}
+
+impl StickPaths {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// Find the stick root: `explicit` (from `--stick-root`), then `$PREPSTICK_ROOT`,
+    /// then walk up from the executable. The walk covers the root launcher
+    /// (`Start Prep Stick.exe`), `bin/<platform>/`, and the macOS bundle
+    /// (`Prep Stick.app/Contents/MacOS/`).
+    pub fn discover(explicit: Option<PathBuf>) -> Result<Self, PathError> {
+        if let Some(root) = explicit {
+            return Ok(Self::new(root));
+        }
+        if let Some(root) = std::env::var_os(ROOT_ENV) {
+            return Ok(Self::new(root));
+        }
+        let exe = std::env::current_exe().map_err(PathError::CurrentExe)?;
+        let start = exe.parent().unwrap_or(&exe).to_path_buf();
+        Self::find_upward(&start).ok_or(PathError::NotFound {
+            searched_from: start.display().to_string(),
+        })
+    }
+
+    /// Look in `start` and up to four parents for a folder holding `models/manifest.json`.
+    pub fn find_upward(start: &Path) -> Option<Self> {
+        start
+            .ancestors()
+            .take(5)
+            .find(|dir| Self::is_stick_root(dir))
+            .map(Self::new)
+    }
+
+    pub fn is_stick_root(dir: &Path) -> bool {
+        dir.join("models").join("manifest.json").is_file()
+    }
+
+    pub fn models(&self) -> PathBuf {
+        self.root.join("models")
+    }
+    pub fn manifest(&self) -> PathBuf {
+        self.models().join("manifest.json")
+    }
+    pub fn model_file(&self, file: &str) -> PathBuf {
+        self.models().join(file)
+    }
+    pub fn library(&self) -> PathBuf {
+        self.root.join("library")
+    }
+    /// Prebuilt, read-only FTS5 index of the bundled packs.
+    pub fn library_index(&self) -> PathBuf {
+        self.library().join("index").join("library.sqlite")
+    }
+    pub fn library_packs(&self) -> PathBuf {
+        self.library().join("packs")
+    }
+    pub fn library_licenses(&self) -> PathBuf {
+        self.library().join("LICENSES.md")
+    }
+    pub fn maps(&self) -> PathBuf {
+        self.root.join("maps")
+    }
+    pub fn licenses(&self) -> PathBuf {
+        self.root.join("licenses")
+    }
+    /// `bin/<platform>/`.
+    pub fn bin(&self) -> PathBuf {
+        self.root.join("bin").join(PLATFORM_DIR)
+    }
+    /// The stick's own data folder. The launcher may swap in a temporary one
+    /// when the stick is read-only or full.
+    pub fn data(&self) -> DataPaths {
+        DataPaths::new(self.root.join("data"))
+    }
+
+    /// Where a backend's llama-server may live, in search order: `bin/<platform>/engine-<slug>/`
+    /// on the stick, then `engine-<slug>/` next to the executable (macOS app bundle,
+    /// or the Linux copy in `~/.cache/prepstick/`).
+    pub fn engine_candidates(
+        &self,
+        backend: EngineBackend,
+        exe_dir: Option<&Path>,
+    ) -> Vec<PathBuf> {
+        let folder = format!("engine-{}", backend.slug());
+        let mut out = vec![self.bin().join(&folder).join(ENGINE_EXE)];
+        if let Some(dir) = exe_dir {
+            out.push(dir.join(&folder).join(ENGINE_EXE));
+        }
+        out
+    }
+}
+
+/// Paths inside a data folder (normally `<stick>/data`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataPaths {
+    pub dir: PathBuf,
+}
+
+impl DataPaths {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+    /// Chats and messages (SQLite, WAL mode).
+    pub fn app_db(&self) -> PathBuf {
+        self.dir.join("prepstick.sqlite")
+    }
+    pub fn settings(&self) -> PathBuf {
+        self.dir.join("settings.json")
+    }
+    /// Files the user dropped in.
+    pub fn documents(&self) -> PathBuf {
+        self.dir.join("documents")
+    }
+    /// FTS5 index of the user's documents.
+    pub fn documents_index(&self) -> PathBuf {
+        self.dir.join("documents.sqlite")
+    }
+    pub fn logs(&self) -> PathBuf {
+        self.dir.join("logs")
+    }
+    /// Map pins and other small user records.
+    pub fn pins(&self) -> PathBuf {
+        self.dir.join("pins.json")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_root_from_bin_and_app_bundle() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("models")).unwrap();
+        std::fs::write(root.join("models/manifest.json"), "{}").unwrap();
+        let bin = root.join("bin").join(PLATFORM_DIR);
+        let bundle = root.join("Prep Stick.app/Contents/MacOS");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&bundle).unwrap();
+        assert_eq!(StickPaths::find_upward(root).unwrap().root, root);
+        assert_eq!(StickPaths::find_upward(&bin).unwrap().root, root);
+        assert_eq!(StickPaths::find_upward(&bundle).unwrap().root, root);
+    }
+
+    #[test]
+    fn engine_candidates_order() {
+        let p = StickPaths::new("/stick");
+        let c = p.engine_candidates(EngineBackend::CpuAvx2, Some(Path::new("/exe")));
+        assert_eq!(
+            c[0],
+            Path::new("/stick/bin")
+                .join(PLATFORM_DIR)
+                .join("engine-cpu-avx2")
+                .join(ENGINE_EXE)
+        );
+        assert_eq!(c[1], Path::new("/exe/engine-cpu-avx2").join(ENGINE_EXE));
+    }
+}

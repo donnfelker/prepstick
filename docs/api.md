@@ -1,0 +1,92 @@
+# App server API (UI ↔ server contract)
+
+The server agent implements this; the UI agent builds against it. Change it only by editing this file in the same change as the code, and say so in your report.
+
+## Session and security
+
+- The server binds `127.0.0.1` on a random port.
+- The launcher opens `http://127.0.0.1:<port>/?token=<token>`. The server checks the token, sets cookie `prepstick_session=<token>` (`HttpOnly; SameSite=Strict; Path=/`), and redirects to `/`.
+- Every other request needs that cookie or header `X-Prepstick-Token: <token>`. Missing or wrong: `401` (API) or a plain "Open Prep Stick from its launcher" page (HTML).
+- Reject requests whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding guard).
+- No CORS headers. No outbound network.
+
+## Conventions
+
+- JSON bodies, `snake_case` fields. Times are RFC 3339 UTC strings.
+- Errors: `{ "error": { "code": "not_found", "message": "..." } }` with a matching HTTP status.
+- Streaming endpoints are `POST` and return `text/event-stream`. The UI reads them with `fetch` + a stream reader (not `EventSource`). Each event is `event: <name>\ndata: <json>\n\n`.
+
+## Endpoints
+
+### Status
+`GET /api/status`
+```json
+{
+  "product": "Prep Stick",
+  "version": "0.1.0",
+  "offline": true,
+  "engine": { "state": "ready", "model_id": "qwen3.5-4b-q4_k_m", "backend": "metal", "base_url": "..." },
+  "host": { "os": "macos", "arch": "aarch64", "cpu_brand": "...", "total_ram_bytes": 0, "unified_memory": true, "gpus": [], "cpu_features": {"avx2": false, "neon": true}, "os_version": null },
+  "host_tier": "standard",
+  "active_model": { "id": "...", "display_name": "...", "tier": "standard", "small_model_notice": true, "license": "Apache-2.0", "size_bytes": 0, "file": "...", "sha256": "...", "context_length": 8192 },
+  "models": [ /* ModelEntry for every model the host can run */ ],
+  "library": { "packs": [ { "id": "essentials", "name": "Essentials", "date": "2026-11-01", "article_count": 0 } ] },
+  "profile_warning": null
+}
+```
+`engine` is the serialized `EngineState` from `prepstick-common` (`state` is one of `not_started`, `no_model`, `loading`, `ready`, `failed`; `loading` has `progress` and `message`, `failed` has `message`). Leave `base_url` in; the UI ignores it. The UI polls this every second while `state` is `loading` or `not_started`, then every 10 s.
+
+### Lifecycle
+- `POST /api/heartbeat` → `204`. The UI sends one every 5 s while any tab is open. If heartbeats stop for 30 s after the first one, the server sends `ControlEvent::Quit`.
+- `POST /api/quit` → `202`, then sends `ControlEvent::Quit`. The UI shows "Prep Stick has stopped. You can close this tab and remove the stick."
+
+### Chats
+- `GET /api/chats` → `[{ "id", "title", "created_at", "updated_at" }]`, newest first.
+- `POST /api/chats` body `{ "title"?: string }` → chat. Default title "New chat"; the server renames it from the first user message (first ~60 chars).
+- `PATCH /api/chats/{id}` body `{ "title" }` → chat.
+- `DELETE /api/chats/{id}` → `204`.
+- `GET /api/chats/{id}/messages` → `[{ "id", "role": "user"|"assistant", "content", "sources": [Source], "created_at", "status": "complete"|"stopped"|"error" }]`.
+
+### Send and stream
+`POST /api/chats/{id}/messages` body `{ "content": string }` → SSE stream. The server saves the user message, then streams the assistant reply:
+
+| event | data | meaning |
+|---|---|---|
+| `message` | `{ "user_message_id", "assistant_message_id" }` | first event |
+| `tool` | `{ "name", "label" }` | model called a tool; `label` is UI text like "Searching the library for “water purification”" |
+| `show_article` | `{ "article_id", "passage" }` | model asked to show this article; UI may open it beside the chat |
+| `delta` | `{ "text" }` | answer text, append in order |
+| `sources` | `{ "sources": [Source] }` | built by the server from articles the model opened; replaces any "Sources:" text the model wrote |
+| `done` | `{ "status": "complete" }` | end |
+| `error` | `{ "message" }` | end with error; partial text is kept |
+
+Stop = the UI aborts the fetch. The server notices the disconnect, cancels the engine request, and saves the partial reply with `status: "stopped"`.
+
+`Source` = `{ "article_id", "passage", "title", "local_link": "prep://library/<id>#<passage>", "source_url", "license", "credit" }`.
+
+The `delta` text stream never includes the model's own "Sources:" section (the server strips it before sending).
+
+`POST /api/chats/{id}/regenerate` → same SSE stream. Deletes the last assistant message and answers the last user message again.
+
+When the engine is not ready: `409 { "error": { "code": "engine_not_ready" } }`. When the host is library-only: `409 { "error": { "code": "no_model" } }`.
+
+### Settings and models
+- `GET /api/settings` → `Settings` from `prepstick-common` (`model_id`, `cache_model_locally`, `theme`).
+- `PUT /api/settings` body `Settings` → saved settings.
+- `POST /api/models/switch` body `{ "model_id" }` → `202`. Saves `model_id` in settings and sends `ControlEvent::SwitchModel`. The engine goes to `loading`; the UI shows progress from `/api/status`. Unknown or too-large model: `400`.
+
+### Library
+- `GET /api/library/search?q=<query>&limit=<n>` → `[SearchHit]` (default limit 20, max 50).
+- `GET /api/library/articles/{id}` → `Article` (all passages, for the reader; the UI highlights `#<passage>`).
+- `GET /api/library/packs` → `[PackInfo]`.
+
+### Documents (user files)
+- `GET /api/documents` → `[DocumentInfo]`.
+- `POST /api/documents` multipart, field `file` (PDF, .txt, .md; max 50 MB) → `DocumentInfo`. The server copies it into `data/documents/` and indexes it.
+- `DELETE /api/documents/{id}` → `204` (removes file and index rows).
+
+### About
+- `GET /api/about` → `{ "licenses": [ { "name", "license", "text" } ], "library_licenses_md": string }`. Read from `licenses/` and `library/LICENSES.md`; missing files give empty lists.
+
+### UI routes
+The SPA uses hash routes so the server only serves `/`: `#/chat/<id>`, `#/library`, `#/library/<id>?p=<passage>`, `#/documents`, `#/settings`, `#/about`. Rendered `prep://library/<id>#<passage>` links are rewritten to `#/library/<id>?p=<passage>`.

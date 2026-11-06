@@ -1,0 +1,12 @@
+[package]
+name = "library-build"
+description = "Builds library packs and the FTS5 index from source text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prepstick-common.workspace = true
+anyhow.workspace = true

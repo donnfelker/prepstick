@@ -21,3 +21,6 @@ AppImage-runtime-MIT.txt          The AppImage runtime at the start of
 
 The reference library's sources and licenses are listed in library/LICENSES.md.
 Map data licenses (OpenStreetMap, ODbL) will be added with the map packs.
+
+Noto-Sans-OFL.txt
+    Noto Sans font glyphs used for map labels (ui/public/glyphs/), SIL Open Font License 1.1.

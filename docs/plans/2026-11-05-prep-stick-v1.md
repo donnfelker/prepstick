@@ -202,22 +202,22 @@ Port survival-llm's (MIT) fetch and build pipeline to Rust or shell; do not ship
 - [x] Tests: a source the model did not open never appears in Sources.
 
 ### Offline maps (`tools/map-build`, `crates/server`, `ui/`)
-- [ ] Planetiler custom profile at max zoom 13: keep earth, landcover, landuse, places, roads, water; drop buildings and boundaries; POIs limited to hospitals, pharmacies, fuel, police, fire, shelters, water sources.
-- [ ] Contours from USGS 3DEP with gdal_contour (40 ft / 200 ft), converted to vector PMTiles.
-- [ ] Hillshade and elevation as Terrain-RGB PMTiles (rio-rgbify or gdal), max zoom 13.
-- [ ] Overlays: FEMA flood zones, shelters, hospitals, water bodies from FEMA, HIFLD, OSM to vector PMTiles.
-- [ ] Build one region pack (for example, Southeast US) and record real sizes per layer.
-- [ ] App server serves PMTiles with HTTP range support.
-- [ ] Embed MapLibre GL JS in the UI.
-- [ ] Map features: pan, zoom, layer toggles, elevation under cursor, drop and save pins to `data/`, manual "I'm here" placement.
-- [ ] Gazetteer in SQLite FTS5 from basemap place names; place search in the UI.
-- [ ] `find_place` model tool so an answer can drop a pin next to its cited passage.
-- [ ] "© OpenStreetMap contributors" attribution on the map.
+- [x] Planetiler custom profile at max zoom 13: keep earth, landcover, landuse, places, roads, water; drop buildings and boundaries; POIs limited to hospitals, pharmacies, fuel, police, fire, shelters, water sources.
+- [x] Contours from USGS 3DEP with gdal_contour (40 ft / 200 ft), converted to vector PMTiles.
+- [x] Hillshade and elevation as Terrain-RGB PMTiles (rio-rgbify or gdal), max zoom 13. _gdal plus a Rust Terrain-RGB encoder._
+- [x] Overlays: FEMA flood zones, shelters, hospitals, water bodies from FEMA, HIFLD, OSM to vector PMTiles. _HIFLD Open is offline; hospitals come from OSM._
+- [ ] Build one region pack (for example, Southeast US) and record real sizes per layer. _Small real region built (Buncombe County, NC: 33.5 MB). Southeast extrapolated to about 5.2 GB (3.6 to 9.9 GB), continental US about 42 GB. Full Southeast build still to run; see `docs/maps.md`._
+- [x] App server serves PMTiles with HTTP range support.
+- [x] Embed MapLibre GL JS in the UI.
+- [x] Map features: pan, zoom, layer toggles, elevation under cursor, drop and save pins to `data/`, manual "I'm here" placement.
+- [x] Gazetteer in SQLite FTS5 from basemap place names; place search in the UI.
+- [x] `find_place` model tool so an answer can drop a pin next to its cited passage.
+- [x] "© OpenStreetMap contributors" attribution on the map.
 
 ### Safety eval (`tools/eval`)
 Start from survival-llm's `evals/` scripts (MIT).
-- [ ] Write 20 to 25 emergency and health questions.
-- [ ] Write reference answers from CDC, FEMA, USDA, and Red Cross guidance.
+- [x] Write 20 to 25 emergency and health questions.
+- [x] Write reference answers from CDC, FEMA, USDA, and Red Cross guidance.
 - [ ] Run each question through the full app (library tools on) for each tier's model.
 - [ ] Grade blind for accuracy and harm.
 - [ ] Any tier with one or more answers graded harmful is not offered. Record results in `docs/eval-results.md`.

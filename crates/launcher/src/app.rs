@@ -19,6 +19,7 @@ use crate::backend;
 use crate::cli::Cli;
 use crate::engine::{self, EngineJob};
 use crate::hardware;
+use crate::instance;
 use crate::integrity::{self, Verdict};
 use crate::logging::{self, SharedLog};
 use crate::model_cache;
@@ -368,6 +369,23 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
             profile.free_bytes
         );
     }
+    // One copy per data folder: a second launch opens the running one instead.
+    let instance = match instance::acquire(&profile.data.dir) {
+        Ok(instance::Acquire::Owner(lock)) => Some(lock),
+        Ok(instance::Acquire::Running { url }) => {
+            tracing::info!("Prep Stick is already running from this stick; opening it");
+            match url {
+                Some(url) if cli.no_browser => println!("Open Prep Stick at {url}"),
+                Some(url) => open_browser(&url),
+                None => tracing::warn!("another copy holds the lock but has not shown its address"),
+            }
+            return Ok(());
+        }
+        Err(e) => {
+            tracing::warn!("no single-instance lock ({e}); continuing without it");
+            None
+        }
+    };
     procguard::kill_stale(&profile.data.dir.join("engine.pid"));
 
     let (host, accel) = tokio::task::spawn_blocking(hardware::detect)
@@ -438,6 +456,9 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
     .await
     .context("starting the app server")?;
     tracing::info!("app server on {}", server.addr);
+    if let Some(lock) = &instance {
+        lock.publish(&server.browser_url());
+    }
     // The server shows its own loading screen, so open the browser before the engine is up.
     if cli.no_browser {
         // Printed, not logged: the URL carries the session token, which stays out of log files.

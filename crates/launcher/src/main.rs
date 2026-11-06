@@ -12,6 +12,7 @@ mod backend;
 mod cli;
 mod engine;
 mod hardware;
+mod instance;
 mod integrity;
 mod logging;
 mod model_cache;

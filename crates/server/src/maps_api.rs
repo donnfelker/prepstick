@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use prepstick_common::StickPaths;
@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use crate::error::{ApiError, ApiResult};
+use crate::error::{ApiError, ApiQuery, ApiResult};
 use crate::state::AppState;
 
 type S = State<Arc<AppState>>;
@@ -107,7 +107,7 @@ pub struct PlaceQuery {
     pub lon: Option<f64>,
 }
 
-pub async fn places(State(state): S, Query(q): Query<PlaceQuery>) -> ApiResult<Json<Value>> {
+pub async fn places(State(state): S, ApiQuery(q): ApiQuery<PlaceQuery>) -> ApiResult<Json<Value>> {
     let m = maps(&state)?;
     let query = q.q.unwrap_or_default().trim().to_string();
     if query.is_empty() {
@@ -183,7 +183,40 @@ impl From<PinBody> for PinInput {
     }
 }
 
+/// How far (degrees) outside a region's bounds a pin may sit: a little past the edge
+/// is fine, another state is not.
+const PIN_MARGIN_DEG: f64 = 0.25;
+
+/// `400` for a point far outside every installed map region. With no region bounds
+/// to check against, any valid coordinate is accepted (the pins file checks ranges).
+fn check_on_map(state: &AppState, lat: Option<f64>, lon: Option<f64>) -> ApiResult<()> {
+    let (Some(lat), Some(lon)) = (lat, lon) else {
+        return Ok(());
+    };
+    let Some(m) = state.maps.as_ref() else {
+        return Ok(());
+    };
+    let bounds: Vec<[f64; 4]> = m.regions().iter().filter_map(|r| r.bounds).collect();
+    if bounds.is_empty() {
+        return Ok(());
+    }
+    let inside = bounds.iter().any(|b| {
+        lon >= b[0] - PIN_MARGIN_DEG
+            && lat >= b[1] - PIN_MARGIN_DEG
+            && lon <= b[2] + PIN_MARGIN_DEG
+            && lat <= b[3] + PIN_MARGIN_DEG
+    });
+    if inside {
+        Ok(())
+    } else {
+        Err(ApiError::bad_request(
+            "That point is outside the maps on this stick.",
+        ))
+    }
+}
+
 pub async fn add_pin(State(state): S, Json(body): Json<PinBody>) -> ApiResult<Json<Value>> {
+    check_on_map(&state, body.lat, body.lon)?;
     let pin = with_pins(&state, move |f| {
         let pin = f.add(body.into()).map_err(ApiError::bad_request)?;
         Ok((pin, true))
@@ -197,6 +230,7 @@ pub async fn update_pin(
     Path(id): Path<String>,
     Json(body): Json<PinBody>,
 ) -> ApiResult<Json<Value>> {
+    check_on_map(&state, body.lat, body.lon)?;
     let pin = with_pins(&state, move |f| match f.update(&id, body.into()) {
         Ok(Some(p)) => Ok((p, true)),
         Ok(None) => Err(ApiError::not_found("No pin with that id.")),
@@ -225,6 +259,7 @@ pub struct HereBody {
 }
 
 pub async fn set_here(State(state): S, Json(body): Json<HereBody>) -> ApiResult<Json<Value>> {
+    check_on_map(&state, Some(body.lat), Some(body.lon))?;
     let here = with_pins(&state, move |f| {
         let h = f
             .set_here(body.lat, body.lon)

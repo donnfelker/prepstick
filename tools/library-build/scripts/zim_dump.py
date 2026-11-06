@@ -7,7 +7,12 @@ here ships on the stick.
 Each output line: {"path", "title", "categories": [...], "html"} where "html" is
 only the article content (the `mw-content-text` div), not the page chrome.
 
+With --metadata it prints one JSON object of the ZIM's metadata (Title, Creator,
+Publisher, Source, Name, Language, License, ...) instead, so library-build can refuse
+excluded sources before converting anything.
+
 usage: zim_dump.py <file.zim> [limit]
+       zim_dump.py --metadata <file.zim>
 """
 
 import json
@@ -36,7 +41,21 @@ def content_div(html):
     return html[start:end] if end > 0 else html[start:]
 
 
+def metadata(path):
+    zim = Archive(path)
+    out = {}
+    for key in zim.metadata_keys:
+        if key.startswith("Illustration") or key == "Counter":
+            continue
+        out[key] = bytes(zim.get_metadata(key)).decode("utf-8", "replace")
+    json.dump(out, sys.stdout)
+    sys.stdout.write("\n")
+
+
 def main():
+    if sys.argv[1] == "--metadata":
+        metadata(sys.argv[2])
+        return
     zim = Archive(sys.argv[1])
     limit = int(sys.argv[2]) if len(sys.argv) > 2 else 0
     main_path = zim.main_entry.get_item().path if zim.has_main_entry else None

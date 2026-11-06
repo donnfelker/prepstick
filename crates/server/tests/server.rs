@@ -1225,6 +1225,16 @@ async fn library_browse_endpoints() {
         .await;
     assert_eq!(s, 400);
     assert_eq!(e["error"]["code"], "bad_request");
+    // Bad numbers get the API's JSON error, not axum's plain text.
+    for bad in [
+        "/api/library/browse/articles?limit=-5",
+        "/api/library/browse/articles?offset=abc",
+        "/api/library/search?q=water&limit=lots",
+    ] {
+        let (s, e) = h.json(reqwest::Method::GET, bad, None).await;
+        assert_eq!(s, 400, "{bad}");
+        assert_eq!(e["error"]["code"], "bad_request", "{bad}: {e}");
+    }
     let (s, l) = h
         .json(
             reqwest::Method::GET,

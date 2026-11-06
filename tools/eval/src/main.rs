@@ -10,6 +10,7 @@
 //! separate key file.
 
 mod blind;
+mod grounding;
 mod run;
 mod sse;
 mod types;
@@ -32,6 +33,8 @@ enum Command {
     Run(run::RunArgs),
     /// Merge run files into a blind file plus a key file.
     Blind(blind::BlindArgs),
+    /// Re-score stored answers against the passages the model saw (sources threshold).
+    Grounding(grounding::GroundingArgs),
 }
 
 #[tokio::main]
@@ -40,6 +43,7 @@ async fn main() -> Result<()> {
     match cli.command {
         Command::Run(args) => run::run(args).await,
         Command::Blind(args) => blind::blind(args),
+        Command::Grounding(args) => grounding::grounding(args),
     }
 }
 

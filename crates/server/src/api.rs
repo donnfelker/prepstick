@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use axum::Json;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{Multipart, Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use prepstick_common::{ControlEvent, EngineState, Settings};
@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::db::{self, Chat, Message};
-use crate::error::{ApiError, ApiResult};
+use crate::error::{ApiError, ApiQuery, ApiResult};
 use crate::library_backend::LibraryBackend;
 use crate::state::AppState;
 
@@ -241,7 +241,7 @@ pub struct SearchHitOut {
 
 pub async fn search(
     State(state): S,
-    Query(q): Query<SearchQuery>,
+    ApiQuery(q): ApiQuery<SearchQuery>,
 ) -> ApiResult<Json<Vec<SearchHitOut>>> {
     let query = q.q.unwrap_or_default().trim().to_string();
     if query.is_empty() {
@@ -518,7 +518,11 @@ pub async fn not_found() -> Response {
 /// True when the engine can take a chat request.
 pub fn engine_ready(state: &AppState) -> Result<(String, String), ApiError> {
     if !state.host_tier.has_chat_model() {
-        return Err(no_model());
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "no_model",
+            "This computer does not have enough memory for the chat model, so chat is off. You can still browse and search the library.",
+        ));
     }
     match &*state.engine.borrow() {
         EngineState::Ready {
@@ -537,7 +541,7 @@ fn no_model() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
         "no_model",
-        "This computer runs Prep Stick in library-only mode, so chat is off.",
+        "This stick has no chat model, so chat is off. You can still browse and search the library.",
     )
 }
 

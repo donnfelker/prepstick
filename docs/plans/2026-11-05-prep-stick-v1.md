@@ -194,12 +194,12 @@ Port survival-llm's (MIT) fetch and build pipeline to Rust or shell; do not ship
 - [x] User document drop: accept PDFs and text files into `data/documents/`, chunk and index them.
 - [x] List installed packs in the system prompt.
 - [x] Tools exposed to the model via tool calling: `search_library(query)`, `read_article(id)`, `show_article(id, passage)`.
-- [x] Discard the model's own "Sources:" line; build Sources from the articles the model actually opened.
+- [x] Discard the model's own "Sources:" line; build Sources from the articles the model actually opened. _Sources come only from text the model was shown (search hits and `read_article` results, never the rest of the article), kept when the answer covers at least 0.55 of the best tool result by rarity-weighted words with 3+ rare shared words; see `docs/decisions/2026-11-05-grounded-sources-by-shown-passages.md`. `show_article` alone does not make a source._
 - [x] Each source entry links to `prep://library/<id>#<passage>` (opens in UI with the passage highlighted) plus the original source URL and license.
 - [x] Article reader view in the UI.
-- [x] Browse index (added 2026-11-05 at Donn's request): every pack, category, and article A to Z plus the user's documents, reachable in one click and usable with no chat model; quick-topic buttons; reader with table of contents, find in article, and print view. Browse and search under 100 ms server time. _See `docs/library-browse.md` (timings on a 50,000 article synthetic index; re-measure on the Essentials pack)._
-- [ ] User documents verified end to end: upload PDF and text, find by browse and by search, open in the reader. _Verified 2026-11-05 against dev-stick (browse, search, reader all work). Two library crate fixes owed before ticking: documents rank below every library hit, and PDF ligatures ("ﬁ") break search; see `docs/library-browse.md`._
-- [x] Tests: a source the model did not open never appears in Sources.
+- [x] Browse index (added 2026-11-05 at Donn's request): every pack, category, and article A to Z plus the user's documents, reachable in one click and usable with no chat model; quick-topic buttons; reader with table of contents, find in article, and print view. Browse and search under 100 ms server time. _Measured 2026-11-06 on the Essentials stick image (65,799 articles): every browse request 0.2 to 7.7 ms median, searches 0.2 to 76 ms median, all p95 under 80 ms; one of 25 runs of a 500-row page took 105 ms. See `docs/library-browse.md`._
+- [x] User documents verified end to end: upload PDF and text, find by browse and by search, open in the reader. _Verified 2026-11-05 against dev-stick, and confirmed live by the Phase 3 verifier after the two library fixes (document ranking, NFKC for PDF ligatures; `docs/decisions/2026-11-05-library-search-merge-and-nfkc.md`)._
+- [x] Tests: a source the model did not open never appears in Sources. _`crates/library/tests/library.rs`: an article the model never saw is not cited even when the answer matches it word for word; an opened long article is scored only on the passages shown (not cited when the matching passage was not shown, cited at that passage when it was); an unrelated opened article is not cited; a quoted search passage is cited._
 
 ### Offline maps (`tools/map-build`, `crates/server`, `ui/`)
 - [x] Planetiler custom profile at max zoom 13: keep earth, landcover, landuse, places, roads, water; drop buildings and boundaries; POIs limited to hospitals, pharmacies, fuel, police, fire, shelters, water sources.
@@ -211,7 +211,7 @@ Port survival-llm's (MIT) fetch and build pipeline to Rust or shell; do not ship
 - [x] Embed MapLibre GL JS in the UI.
 - [x] Map features: pan, zoom, layer toggles, elevation under cursor, drop and save pins to `data/`, manual "I'm here" placement.
 - [x] Gazetteer in SQLite FTS5 from basemap place names; place search in the UI.
-- [x] `find_place` model tool so an answer can drop a pin next to its cited passage.
+- [x] `find_place` model tool so an answer can drop a pin next to its cited passage. _The answer shows "From the offline map" with a link that opens the map at the place with a marker and a "Save as pin" button (the user saves the pin; the model does not write pins). Places are saved with the message and shown after reload._
 - [x] "© OpenStreetMap contributors" attribution on the map.
 
 ### Safety eval (`tools/eval`)

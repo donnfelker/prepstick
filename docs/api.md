@@ -46,7 +46,7 @@ The server agent implements this; the UI agent builds against it. Change it only
 - `POST /api/chats` body `{ "title"?: string }` → chat. Default title "New chat"; the server renames it from the first user message (first ~60 chars).
 - `PATCH /api/chats/{id}` body `{ "title" }` → chat.
 - `DELETE /api/chats/{id}` → `204`.
-- `GET /api/chats/{id}/messages` → `[{ "id", "role": "user"|"assistant", "content", "sources": [Source], "created_at", "status": "complete"|"stopped"|"error" }]`.
+- `GET /api/chats/{id}/messages` → `[{ "id", "role": "user"|"assistant", "content", "sources": [Source], "places": [Place], "created_at", "status": "complete"|"stopped"|"error" }]`. `Place` is the `show_place` payload below; `places` lists every place `find_place` showed during that answer, saved when the answer ends (empty for user messages and older answers).
 
 ### Send and stream
 `POST /api/chats/{id}/messages` body `{ "content": string }` → SSE stream. The server saves the user message, then streams the assistant reply:
@@ -56,9 +56,9 @@ The server agent implements this; the UI agent builds against it. Change it only
 | `message` | `{ "user_message_id", "assistant_message_id" }` | first event |
 | `tool` | `{ "name", "label" }` | model called a tool; `label` is UI text like "Searching the library for “water purification”" |
 | `show_article` | `{ "article_id", "passage" }` | model asked to show this article; UI may open it beside the chat |
-| `show_place` | `{ "name", "kind", "lat", "lon", "zoom" }` | model called `find_place`; the best match. The UI shows a "Show <name> on the map" link that opens `#/map` there |
+| `show_place` | `{ "name", "kind", "lat", "lon", "zoom" }` | model called `find_place`; the best match. Saved with the answer (`places`). The UI shows a "From the offline map" line with a "Show <name> on the map" link that opens `#/map` there, where the place can be saved as a pin |
 | `delta` | `{ "text" }` | answer text, append in order |
-| `sources` | `{ "sources": [Source] }` | built by the server from articles the model opened; replaces any "Sources:" text the model wrote |
+| `sources` | `{ "sources": [Source] }` | built by the server from the text the model saw (see below); replaces any "Sources:" text the model wrote |
 | `done` | `{ "status": "complete" }` | end |
 | `error` | `{ "message" }` | end with error; partial text is kept |
 
@@ -66,7 +66,7 @@ Stop = the UI aborts the fetch. The server notices the disconnect, cancels the e
 
 `Source` = `{ "article_id", "passage", "title", "local_link": "prep://library/<id>#<passage>", "source_url", "license", "credit" }`.
 
-An answer with an empty `sources` list is a general answer from the model's training data. The UI shows a warning under it. The server lists only articles the model saw (opened or shown by search) whose wording the answer matches, and an empty list when none match or the model called `no_library_match` (see `docs/decisions/2026-11-05-grounded-sources-by-overlap.md`).
+An answer with an empty `sources` list and an empty `places` list is a general answer from the model's training data. The UI shows a warning under it. An answer with places but no sources shows the "From the offline map" line instead. The server lists only articles whose text the model was shown (a `search_library` hit or a `read_article` result, never the rest of the article) and whose shown text the answer matches, with answer words weighted by how rare they are in the index; the list is empty when none match or the model called `no_library_match` (see `docs/decisions/2026-11-05-grounded-sources-by-shown-passages.md`). Each source links to the best matching passage.
 
 The `delta` text stream never includes the model's own "Sources:" section (the server strips it before sending).
 
@@ -107,7 +107,7 @@ Region packs live in `maps/` on the stick (see `docs/maps.md`). A missing folder
 
 - `GET /maps/<file>.pmtiles` → the file, with HTTP range support: `Accept-Ranges: bytes`; one `Range: bytes=a-b`, `a-`, or `-n` gives `206` with `Content-Range: bytes a-b/<len>`; a start at or past the end gives `416` with `Content-Range: bytes */<len>`; no Range (or several ranges, or another unit) gives `200` with the whole file. Also `ETag` and `Cache-Control: no-cache`. Only `.pmtiles` files listed in `/api/maps` are served (anything else is `404`). Same session check as every other path.
 - `GET /api/maps` → `{ "regions": [MapRegion], "attribution": "© OpenStreetMap contributors", "attribution_md": string }`. `MapRegion` = `{ "id", "name", "built", "bounds": [w, s, e, n], "center": [lon, lat], "layers": [ { "kind": "basemap"|"hillshade"|"contours"|"overlays", "file", "url": "/maps/<file>", "size_bytes", "min_zoom", "max_zoom", "tile_type": "mvt"|"png", "bounds" } ], "gazetteer": { "file", "size_bytes", "place_count" } | null, "size_bytes", "attribution": [string] }`. `attribution_md` is `maps/ATTRIBUTION.md`.
-- `GET /api/maps/places?q=<query>&limit=<n>&lat=<lat>&lon=<lon>` → `[ { "name", "kind", "lat", "lon", "region", "distance_km"? } ]` (default limit 10, max 50). With `lat` and `lon`, results are sorted by straight-line distance and carry `distance_km`. `kind` is one of `city`, `town`, `village`, `hamlet`, `suburb`, `neighbourhood`, `locality`, `peak`, `water`, `hospital`, `clinic`, `pharmacy`, `fuel`, `police`, `fire_station`, `shelter`, `drinking_water`, `spring`. Kind words also match ("hospital", "gas station", "drugstore").
+- `GET /api/maps/places?q=<query>&limit=<n>&lat=<lat>&lon=<lon>` → `[ { "name", "kind", "lat", "lon", "region", "distance_km"? } ]` (default limit 10, max 50). With `lat` and `lon`, results are sorted by straight-line distance and carry `distance_km`. `kind` is one of `city`, `town`, `village`, `hamlet`, `suburb`, `neighbourhood`, `locality`, `peak`, `water`, `hospital`, `clinic`, `pharmacy`, `fuel`, `police`, `fire_station`, `shelter`, `assembly_point`, `drinking_water` (tagged for drinking in OpenStreetMap: `amenity=drinking_water`, or `drinking_water=yes` on a water feature), `water_source` (a well, tank, or water point not tagged as drinkable), `spring`. Kind words also match ("hospital", "gas station", "drugstore").
 - `GET /api/maps/pins` → `{ "version": 1, "pins": [Pin], "here": { "lat", "lon", "set_at" } | null }`. `Pin` = `{ "id", "name", "note", "lat", "lon", "created_at", "updated_at" }`. Stored in `data/pins.json`.
 - `POST /api/maps/pins` body `{ "name"?, "note"?, "lat", "lon" }` → `Pin` (`400` for a point off the map; up to 5,000 pins; name up to 200 characters, note up to 2,000).
 - `PATCH /api/maps/pins/{id}` body with any of `name`, `note`, `lat`, `lon` → `Pin`; `404` for an unknown id.

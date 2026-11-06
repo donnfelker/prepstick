@@ -109,6 +109,7 @@ Ask the lawyer (plan, Phase 0) to review:
 - **GPL runtime libraries.** `libgomp.so.1` (GPL 3 with the GCC Runtime Library Exception). We ship the unmodified binary; confirm the exception covers it and whether a source offer is needed.
 - **OpenSSL 3** (Apache 2.0) in the Linux engine, and whether shipping crypto code needs any export filing (it is publicly available open source, but ask).
 - **Library content** (CC BY-SA, public domain, MedlinePlus terms): credit lines in `library/LICENSES.md`.
+- **MedlinePlus pack.** `scripts/make-stick.sh` leaves the `medlineplus` pack off every stick by default and rebuilds the index without it (`docs/decisions/2026-11-05-make-stick-packs-medlineplus-off.md`). It is also not in the safety eval. To ship it: get the lawyer's OK on the MedlinePlus usage terms quoted in `docs/library-sources.md` (the "testing, evaluating, or improving AI systems" line sits in the A.D.A.M. notice, which the pack does not use), run the safety eval with it installed, then build with `--include-pack medlineplus`.
 - **Map data** (ODbL) once map packs exist.
 - **Model weights** (Apache 2.0, Qwen; Gemma terms if Gemma is chosen).
 - **Terms of use, disclaimer, product liability, returns** (plan, Phase 5).
@@ -141,3 +142,7 @@ Options:
 2. Allow chat with guard rails: keep the general-answer warning, add refusals that point to the library for high-hazard topics (home canning, medicine doses, insulin, CPR), and require a pass on everything else.
 3. Ship chat only on pilot sticks (`--allow-unvetted-models`) to gather feedback, and decide after the pilot.
 
+
+## Verify the Army manual copies
+
+ATP 4-02.11 (2026) and ATP 3-50.21 (2018) in the Essentials pack came from Internet Archive uploads of the PDFs, because armypubs.army.mil did not accept connections from here. Nothing checks those copies against the official PDFs. The Phase 3 verifier found a hypothermia passage in ATP 4-02.11 chapter 8 (para 8-10) that does not read like Army doctrine. Download both manuals from armypubs.army.mil on a normal connection, compare them (hash or text diff) with the copies in `tools/library-build/out/downloads/`, and replace them if they differ. `docs/library-sources.md` lists the exact files.

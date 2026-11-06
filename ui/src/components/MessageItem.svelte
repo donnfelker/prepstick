@@ -4,7 +4,7 @@
   import SourcesList from './SourcesList.svelte';
   import Icon from './Icon.svelte';
   import { copyText } from '../lib/clipboard';
-  import { GENERAL_ANSWER_WARNING, isGeneralAnswer } from '../lib/answer';
+  import { GENERAL_ANSWER_WARNING, MAP_SOURCE_LABEL, isGeneralAnswer } from '../lib/answer';
   import { mapHref } from '../lib/links';
 
   let {
@@ -45,18 +45,21 @@
       {/if}
 
       {#if message.places?.length}
-        <ul class="places" aria-label="Places on the map">
-          {#each message.places as place, i (i)}
-            <li>
-              <a class="btn small" href={mapHref({ lat: place.lat, lon: place.lon, zoom: place.zoom, label: place.name })}>
-                Show {place.name} on the map
-              </a>
-            </li>
-          {/each}
-        </ul>
+        <div class="mapsource" role="note" aria-label={MAP_SOURCE_LABEL}>
+          <p class="label"><Icon name="map" size={16} />{MAP_SOURCE_LABEL}</p>
+          <ul class="places">
+            {#each message.places as place, i (i)}
+              <li>
+                <a class="btn small" href={mapHref({ lat: place.lat, lon: place.lon, zoom: place.zoom, label: place.name })}>
+                  Show {place.name} on the map
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </div>
       {/if}
 
-      {#if isGeneralAnswer(message) && !message.places?.length}
+      {#if isGeneralAnswer(message)}
         <p class="general" role="note"><Icon name="alert" size={16} />{GENERAL_ANSWER_WARNING}</p>
       {/if}
 
@@ -162,10 +165,21 @@
     gap: 0.4rem;
     margin-top: 0.6rem;
   }
+  .mapsource {
+    margin: 0.7rem 0 0;
+  }
+  .mapsource .label {
+    display: flex;
+    gap: 0.45em;
+    align-items: center;
+    margin: 0;
+    font-size: 0.92rem;
+    color: var(--text-muted);
+  }
   .places {
     list-style: none;
     padding: 0;
-    margin: 0.5rem 0 0;
+    margin: 0.4rem 0 0;
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem;

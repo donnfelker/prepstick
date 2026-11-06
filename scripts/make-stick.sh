@@ -32,6 +32,12 @@
 #                            (default: packaging/windows/vcruntime; scripts/fetch-vcruntime.sh)
 #   --models DIR             folder holding manifest.json and the GGUFs (default: dev-stick/models)
 #   --library DIR            default: dev-stick/library if it exists
+#   --include-pack ID        keep a library pack that is left out by default (repeatable).
+#                            Left out by default: medlineplus (pending legal review, not in
+#                            the safety eval). When packs are left out, the stick's index is
+#                            rebuilt from the kept packs with library-build.
+#   --library-build PATH     library-build binary for that rebuild
+#                            (default: target/release/library-build)
 #   --maps DIR               default: dev-stick/maps if it exists, else an empty maps/ folder
 #   --version X.Y.Z          default: [workspace.package] version in Cargo.toml
 # Signing:
@@ -43,7 +49,8 @@
 #   --skip-verify            do not check model SHA-256 against the manifest
 # Safety gate:
 #   --gate FILE              safety eval results (default: evals/gate.json). A chat model goes
-#                            on the stick only if FILE marks it "passed": a tier with any answer
+#                            on the stick only if FILE marks it "passed" and its "sha256"
+#                            matches the manifest's (the exact GGUF evaluated): a tier with any answer
 #                            graded harmful is not offered (plan, Phase 3 Gate). Without passing
 #                            models the stick runs library only.
 #   --allow-unvetted-models  include every manifest model anyway (pilot and test images only,
@@ -67,6 +74,9 @@ ENGINES="$ROOT/dev-stick"; MODELS="$ROOT/dev-stick/models"; VCRT="$PKG/windows/v
 LIBRARY=""; MAPS=""; VERSION=""; EXFAT_IMAGE=""
 LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0; REQUIRE_ALL=0
 GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0
+INCLUDE_PACKS=(); LIBRARY_BUILD="$ROOT/target/release/library-build"
+# Packs left off a stick unless --include-pack names them.
+DEFAULT_EXCLUDED_PACKS=(medlineplus)
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -81,6 +91,8 @@ while [[ $# -gt 0 ]]; do
     --vcruntime) VCRT="$2"; shift 2 ;;
     --models) MODELS="$2"; shift 2 ;;
     --library) LIBRARY="$2"; shift 2 ;;
+    --include-pack) INCLUDE_PACKS+=("$2"); shift 2 ;;
+    --library-build) LIBRARY_BUILD="$2"; shift 2 ;;
     --maps) MAPS="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     --link-models) LINK_MODELS=1; shift ;;
@@ -91,7 +103,7 @@ while [[ $# -gt 0 ]]; do
     --sign) SIGN="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --exfat-image) EXFAT_IMAGE="$2"; shift 2 ;;
-    -h|--help) sed -n '2,57p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,64p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -168,10 +180,15 @@ gate = json.load(open(gate_path))["models"] if os.path.exists(gate_path) else {}
 kept = []
 for e in m["models"]:
     g = gate.get(e["id"], {})
-    if allow or g.get("passed") is True:
+    # A gate result counts only for the exact file that was evaluated.
+    same_file = g.get("sha256") == e["sha256"]
+    passed = g.get("passed") is True and same_file
+    if allow or passed:
         kept.append(e)
-        note = "" if g.get("passed") else "  (UNVETTED: --allow-unvetted-models)"
+        note = "" if passed else "  (UNVETTED: --allow-unvetted-models)"
         print(f"   {e['id']}: included{note}")
+    elif g.get("passed") is True:
+        print(f"   {e['id']}: left off, the gate passed a different file (gate sha256 {g.get('sha256')}, manifest {e['sha256']})")
     else:
         print(f"   {e['id']}: left off, safety gate not passed ({g.get('summary', 'no gate result')})")
 if not kept:
@@ -207,7 +224,46 @@ for e in m["models"]:
 
 # ---- library and maps ----
 if [[ -n "$LIBRARY" ]]; then
-  log "-- library from $LIBRARY"; copy_dir "$LIBRARY" "$OUT/library"
+  log "-- library from $LIBRARY"
+  [[ -f "$LIBRARY/index/library.sqlite" && -d "$LIBRARY/packs" ]] || die "$LIBRARY is not a built library (library-build build makes index/ and packs/)"
+  # Which built packs to keep: every pack folder except the ones left out by default,
+  # unless --include-pack names them. Prints "keep|drop<TAB>id<TAB>folder" per pack, then
+  # "index<TAB>id,id" for the packs the prebuilt index holds.
+  plan="$(python3 - "$LIBRARY" "${DEFAULT_EXCLUDED_PACKS[*]}" "${INCLUDE_PACKS[*]:-}" <<'PY'
+import os, re, sqlite3, sys
+lib, excluded, included = sys.argv[1], set(sys.argv[2].split()), set(sys.argv[3].split())
+for name in sorted(os.listdir(os.path.join(lib, "packs"))):
+    d = os.path.join(lib, "packs", name)
+    toml = os.path.join(d, "pack.toml")
+    if not os.path.isfile(toml):
+        continue
+    m = re.search(r'^id\s*=\s*"([^"]+)"', open(toml).read(), re.M)
+    pid = m.group(1) if m else name
+    print("drop" if pid in excluded and pid not in included else "keep", pid, d, sep="\t")
+db = sqlite3.connect("file:" + os.path.join(lib, "index", "library.sqlite") + "?immutable=1", uri=True)
+print("index", ",".join(sorted(r[0] for r in db.execute("SELECT id FROM packs"))), sep="\t")
+PY
+)"
+  keep_dirs=(); keep_ids=(); index_ids=""
+  while IFS=$'\t' read -r what pid dir; do
+    case "$what" in
+      keep) keep_dirs+=("$dir"); keep_ids+=("$pid"); log "   pack $pid: included" ;;
+      drop) log "   pack $pid: left out (not cleared for the stick yet; pass --include-pack $pid to keep it)" ;;
+      index) index_ids="$pid" ;;
+    esac
+  done <<< "$plan"
+  for want in ${INCLUDE_PACKS[@]+"${INCLUDE_PACKS[@]}"}; do
+    [[ " ${keep_ids[*]:-} " == *" $want "* ]] || die "--include-pack $want: no such pack in $LIBRARY/packs"
+  done
+  [[ ${#keep_dirs[@]} -gt 0 ]] || die "no library packs left to put on the stick"
+  kept_sorted="$(printf '%s\n' "${keep_ids[@]}" | sort | paste -sd, -)"
+  if [[ "$kept_sorted" == "$index_ids" ]]; then
+    copy_dir "$LIBRARY" "$OUT/library"
+  else
+    [[ -x "$LIBRARY_BUILD" ]] || die "the index holds packs $index_ids but the stick keeps $kept_sorted, so it must be rebuilt; build library-build first: cargo build --release -p library-build (or pass --library-build PATH)"
+    log "   rebuilding the index with $kept_sorted (the prebuilt one holds $index_ids)"
+    "$LIBRARY_BUILD" build --out "$OUT/library" "${keep_dirs[@]}" >&2
+  fi
   [[ -f "$OUT/library/LICENSES.md" ]] || die "library has no LICENSES.md (per-source license and credit lines are required)"
 else
   log "-- library: none (pass --library; tools/library-build makes it)"
@@ -301,9 +357,10 @@ fi
 # ---- no packed binaries ----
 # Packed or self-extracting executables look like malware to antivirus scanners. Nothing
 # in the pipeline packs (no UPX); this check makes sure nothing slips in.
-if grep -rl --include='*.exe' --include='*.dll' --include='prepstick' --include='llama-server' -e 'UPX!' "$OUT" 2>/dev/null | grep -q .; then
-  die "a UPX-packed binary is in the image: $(grep -rl -e 'UPX!' "$OUT" | head -3)"
-fi
+UPX_FILES=(--include='*.exe' --include='*.dll' --include='*.so' --include='*.so.*' --include='*.dylib'
+  --include='*.AppImage' --include='prepstick' --include='llama-server' --include='llama-bench')
+packed="$(grep -rl "${UPX_FILES[@]}" -e 'UPX!' "$OUT" 2>/dev/null | head -3 || true)"
+[[ -z "$packed" ]] || die "a UPX-packed binary is in the image: $packed"
 
 # ---- clean up and checksums ----
 find "$OUT" \( -name '._*' -o -name '.DS_Store' \) -delete

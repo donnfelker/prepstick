@@ -15,6 +15,7 @@
   import Breadcrumbs from '../components/Breadcrumbs.svelte';
   import CategoryTiles from '../components/CategoryTiles.svelte';
   import LetterBar from '../components/LetterBar.svelte';
+  import BrowsePanels from '../components/BrowsePanels.svelte';
 
   const PAGE = 200;
 
@@ -23,6 +24,8 @@
   void library.load();
 
   const isDocs = $derived(loc.pack === DOCUMENTS_PACK);
+  // `#/library/browse` with nothing chosen: show every pack, as the Library page does.
+  const choosePack = $derived(!loc.pack && !loc.category && !loc.all && !loc.letter && !loc.title);
   const pack = $derived(library.index?.packs.find((p) => p.id === loc.pack) ?? null);
   const packLabel = $derived(isDocs ? DOCUMENTS_LABEL : (pack?.name ?? loc.pack));
   const hasCategories = $derived(
@@ -56,6 +59,7 @@
 
   const crumbs = $derived.by(() => {
     const items: { label: string; href?: string }[] = [{ label: 'Library', href: '#/library' }];
+    if (choosePack) return items;
     items.push({ label: packLabel, href: browseHref({ pack: loc.pack }) });
     if (loc.category) items.push({ label: loc.category, href: browseHref({ pack: loc.pack, category: loc.category }) });
     else if (loc.all) items.push({ label: 'All A to Z', href: browseHref({ pack: loc.pack, all: true }) });
@@ -64,7 +68,15 @@
   });
 
   const heading = $derived(
-    loc.category ? loc.category : isDocs ? DOCUMENTS_LABEL : loc.all ? `All ${packLabel} A to Z` : packLabel,
+    choosePack
+      ? 'Browse the library'
+      : loc.category
+        ? loc.category
+        : isDocs
+          ? DOCUMENTS_LABEL
+          : loc.all
+            ? `All ${packLabel || 'library'} A to Z`
+            : packLabel,
   );
 
   async function loadFirst(k: string, f: typeof filter) {
@@ -111,7 +123,7 @@
 
   // Load the list (from the cache when coming Back) whenever the filter changes.
   $effect(() => {
-    if (showTiles || !indexReady) return;
+    if (showTiles || choosePack || !indexReady) return;
     const k = key;
     const f = filter;
     const cached = listCache.get(k);
@@ -156,9 +168,11 @@
   <Breadcrumbs items={crumbs} />
   <h1>{heading}</h1>
 
-  {#if !indexReady}
+  {#if choosePack}
+    <BrowsePanels />
+  {:else if !indexReady}
     <p class="muted" role="status">Loading the library index...</p>
-  {:else if !isDocs && library.index && !pack}
+  {:else if !isDocs && library.index && !pack && loc.pack}
     <p class="error-box" role="alert">This pack is not on the stick. <a href="#/library">Go to the library</a></p>
   {:else if showTiles && pack}
     <p class="muted">{countLabel(pack.article_count)} · built {pack.date}. Pick a topic, or see every title A to Z.</p>

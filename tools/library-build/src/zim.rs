@@ -6,6 +6,7 @@
 //! each article's HTML to markdown in parallel and writes it with its Wikipedia URL
 //! and CC BY-SA attribution. Nothing from Python ships on the stick.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -343,7 +344,7 @@ pub fn convert(a: &ZimArticle, flavor: Flavor, source_note: &str) -> Option<NewA
     if body.chars().filter(|c| c.is_alphabetic()).count() < MIN_CHARS {
         return None;
     }
-    let title = html::collapse(&a.title.replace('_', " "));
+    let title = prepstick_library::build::clean_title(&html::collapse(&a.title.replace('_', " ")));
     let body = format!("# {title}\n\n{body}");
     Some(NewArticle {
         slug: a.path.clone(),
@@ -385,6 +386,90 @@ pub fn python(out_dir: &Path) -> Result<PathBuf> {
     Ok(py)
 }
 
+/// Sources the library refuses, matched in a ZIM's metadata (lowercase).
+const EXCLUDED_SOURCES: &[(&str, &str)] = &[
+    ("wikihow", "wikiHow is excluded (non-commercial license)"),
+    ("ifixit", "iFixit is excluded"),
+    ("appropedia", "Appropedia is excluded"),
+    ("zimgit", "Kiwix zimgit collections are excluded"),
+];
+
+/// Metadata fields searched for excluded sources.
+const SOURCE_FIELDS: &[&str] = &[
+    "Title",
+    "Creator",
+    "Publisher",
+    "Source",
+    "Name",
+    "Description",
+    "Tags",
+];
+
+/// Check a ZIM's metadata before anything is converted. Refuses excluded sources
+/// (wikiHow, iFixit, Appropedia, zimgit) named in any source field, any
+/// non-commercial license, and any ZIM whose content is not English Wikipedia: every
+/// article gets an `en.wikipedia.org` URL and a CC BY-SA credit, so that has to be
+/// true of the content.
+pub fn check_metadata(meta: &BTreeMap<String, String>, file: &str) -> Result<()> {
+    let get = |k: &str| meta.get(k).map(|v| v.trim()).unwrap_or("");
+    for field in SOURCE_FIELDS {
+        let v = get(field).to_lowercase();
+        if let Some((_, why)) = EXCLUDED_SOURCES.iter().find(|(w, _)| v.contains(w)) {
+            bail!("{why}: {file} ({field}: {})", get(field));
+        }
+    }
+    let license = get("License");
+    if !license.is_empty() {
+        if prepstick_library::build::is_non_commercial(license) {
+            bail!("{file}: non-commercial (NC) licenses cannot ship (License: {license})");
+        }
+        let l = license.to_ascii_lowercase().replace([' ', '_'], "-");
+        if !l.contains("by-sa") {
+            bail!(
+                "{file}: License is \"{license}\", not CC BY-SA, so the Wikipedia CC BY-SA credit would be wrong"
+            );
+        }
+    }
+    let source = get("Source")
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_lowercase();
+    let language = get("Language").to_lowercase();
+    let english = language.is_empty() || language == "en" || language == "eng";
+    let wikipedia = if source.is_empty() {
+        get("Creator").to_lowercase().contains("wikipedia")
+    } else {
+        source == "en.wikipedia.org"
+    };
+    if !wikipedia || !english {
+        bail!(
+            "{file} is not English Wikipedia (Source: \"{}\", Creator: \"{}\", Language: \"{}\"); only en.wikipedia.org ZIMs are supported, since articles get en.wikipedia.org links and CC BY-SA credits",
+            get("Source"),
+            get("Creator"),
+            get("Language")
+        );
+    }
+    Ok(())
+}
+
+/// The ZIM's metadata, read with the Python dumper.
+fn read_metadata(py: &Path, script: &Path, zim: &Path) -> Result<BTreeMap<String, String>> {
+    let out = Command::new(py)
+        .arg(script)
+        .arg("--metadata")
+        .arg(zim)
+        .output()
+        .context("running zim_dump.py --metadata")?;
+    if !out.status.success() {
+        bail!(
+            "zim_dump.py --metadata failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    serde_json::from_slice(&out.stdout).context("parsing ZIM metadata")
+}
+
 /// Stream a ZIM through the Python dumper and write every article.
 pub fn fetch(
     zim: &Path,
@@ -402,6 +487,16 @@ pub fn fetch(
     }
     let py = python(out_dir)?;
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/zim_dump.py");
+    let meta = read_metadata(&py, &script, zim)?;
+    check_metadata(&meta, &zim.display().to_string())?;
+    println!(
+        "zim: {} ({}, source {})",
+        meta.get("Title").map(String::as_str).unwrap_or("untitled"),
+        meta.get("Name").map(String::as_str).unwrap_or("no name"),
+        meta.get("Source")
+            .map(String::as_str)
+            .unwrap_or("not given")
+    );
     let note = format!(
         "via Kiwix {}",
         zim.file_name()
@@ -480,6 +575,48 @@ pub fn fetch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fixture(name: &str) -> BTreeMap<String, String> {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/library/samples")
+            .join(name);
+        serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn metadata_accepts_wikimed() {
+        // Copied from wikipedia_en_medicine_nopic_2026-10.zim.
+        check_metadata(&fixture("zim-metadata-wikimed.json"), "wikimed.zim").unwrap();
+    }
+
+    #[test]
+    fn metadata_refuses_excluded_sources_and_other_content() {
+        let base = fixture("zim-metadata-wikimed.json");
+        let with = |k: &str, v: &str| {
+            let mut m = base.clone();
+            m.insert(k.into(), v.into());
+            check_metadata(&m, "x.zim").unwrap_err().to_string()
+        };
+        // A renamed file cannot hide where the content came from.
+        let m = fixture("zim-metadata-wikihow.json");
+        let e = check_metadata(&m, "medicine.zim").unwrap_err().to_string();
+        assert!(e.contains("wikiHow"), "{e}");
+        assert!(with("Publisher", "iFixit").contains("iFixit"));
+        assert!(with("Creator", "Appropedia").contains("Appropedia"));
+        assert!(with("Name", "zimgit-post-disaster_en").contains("zimgit"));
+        assert!(with("License", "CC BY-NC-SA 4.0").contains("non-commercial"));
+        assert!(with("License", "CC BY 4.0").contains("not CC BY-SA"));
+        assert!(with("Source", "www.example.org").contains("not English Wikipedia"));
+        assert!(with("Language", "fra").contains("not English Wikipedia"));
+        let mut no_source = base.clone();
+        no_source.remove("Source");
+        no_source.insert("Creator".into(), "Some Wiki".into());
+        assert!(check_metadata(&no_source, "x.zim").is_err());
+        // A CC BY-SA License field is fine.
+        let mut m = base.clone();
+        m.insert("License".into(), "CC-BY-SA-4.0".into());
+        check_metadata(&m, "x.zim").unwrap();
+    }
 
     #[test]
     fn urls() {

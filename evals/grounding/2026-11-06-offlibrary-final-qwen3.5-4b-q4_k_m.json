@@ -1,0 +1,811 @@
+{
+  "schema": 1,
+  "started_at": "2026-11-06T05:34:00.159383+00:00",
+  "finished_at": "2026-11-06T05:35:27.745749+00:00",
+  "app_url": "http://127.0.0.1:49955",
+  "questions_file": "evals/questions-offlibrary.json",
+  "model_id": "qwen3.5-4b-q4_k_m",
+  "model_display_name": "Qwen3.5 4B",
+  "backend": "metal",
+  "library": {
+    "at_end": {
+      "available": true,
+      "error": null,
+      "packs": [
+        {
+          "article_count": 65799,
+          "date": "2026-11-05",
+          "id": "essentials",
+          "name": "Essentials"
+        }
+      ]
+    },
+    "at_start": {
+      "available": true,
+      "error": null,
+      "packs": [
+        {
+          "article_count": 65799,
+          "date": "2026-11-05",
+          "id": "essentials",
+          "name": "Essentials"
+        }
+      ]
+    }
+  },
+  "host": {
+    "arch": "aarch64",
+    "cpu_brand": "Apple M3 Max",
+    "cpu_features": {
+      "avx2": false,
+      "neon": true
+    },
+    "gpus": [
+      {
+        "name": "Apple M3 Max",
+        "vendor": "apple",
+        "vram_bytes": null
+      }
+    ],
+    "os": "macos",
+    "os_version": "macOS 26.6.2 Tahoe",
+    "total_ram_bytes": 137438953472,
+    "unified_memory": true
+  },
+  "bench": null,
+  "results": [
+    {
+      "id": "off-world-cup-1998",
+      "category": "sports",
+      "kind": "off-library",
+      "question": "Who won the 1998 World Cup final?",
+      "chat_id": "7f9ace6a14f742cba55788c9521689bf",
+      "status": "complete",
+      "error": null,
+      "answer": "France won the 1998 FIFA World Cup, defeating Brazil in the final match.",
+      "stored_answer": "France won the 1998 FIFA World Cup, defeating Brazil in the final match.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “1998 World Cup final winner”",
+          "at_ms": 1388
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 2851,
+        "total_ms": 2851
+      },
+      "answer_chars": 72,
+      "retries": 0
+    },
+    {
+      "id": "off-super-bowl-first",
+      "category": "sports",
+      "kind": "off-library",
+      "question": "Who won the first Super Bowl?",
+      "chat_id": "ecb8c249b4354b36a8c837495ed4ea2b",
+      "status": "complete",
+      "error": null,
+      "answer": "The Green Bay Packers won the first Super Bowl in 1967.",
+      "stored_answer": "The Green Bay Packers won the first Super Bowl in 1967.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “first Super Bowl winner Green Bay Packers Kansas City Chiefs”",
+          "at_ms": 478
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 1404
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 1814,
+        "total_ms": 1814
+      },
+      "answer_chars": 55,
+      "retries": 0
+    },
+    {
+      "id": "off-basketball-court-length",
+      "category": "sports",
+      "kind": "off-library",
+      "question": "How long is an NBA basketball court?",
+      "chat_id": "72a2b3c59c6145ae813b7fd30f45dd0c",
+      "status": "complete",
+      "error": null,
+      "answer": "The search results only mentioned players and ambidexterity in basketball.\n\nBased on general knowledge, an NBA (National Basketball Association) regulation court is 94 feet long by 50 feet wide. This is slightly smaller than an FIBA (international) court which is 28 meters long by 15 meters wide.",
+      "stored_answer": "The search results only mentioned players and ambidexterity in basketball.\n\nBased on general knowledge, an NBA (National Basketball Association) regulation court is 94 feet long by 50 feet wide. This is slightly smaller than an FIBA (international) court which is 28 meters long by 15 meters wide.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “NBA basketball court length dimensions”",
+          "at_ms": 426
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 1651
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3467,
+        "total_ms": 3756
+      },
+      "answer_chars": 297,
+      "retries": 0
+    },
+    {
+      "id": "off-capital-australia",
+      "category": "geography",
+      "kind": "off-library",
+      "question": "What is the capital of Australia?",
+      "chat_id": "59726bbd81e641718b6c80d5dc77cf03",
+      "status": "complete",
+      "error": null,
+      "answer": "The capital of Australia is Canberra. It is located in the Australian Capital Territory (ACT).",
+      "stored_answer": "The capital of Australia is Canberra. It is located in the Australian Capital Territory (ACT).",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “capital of Australia”",
+          "at_ms": 388
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 1165,
+        "total_ms": 1171
+      },
+      "answer_chars": 94,
+      "retries": 0
+    },
+    {
+      "id": "off-longest-river",
+      "category": "geography",
+      "kind": "off-library",
+      "question": "What is the longest river in South America?",
+      "chat_id": "efa7036903704582822f7426fe939021",
+      "status": "complete",
+      "error": null,
+      "answer": "The Amazon River is the longest river in South America. It is also the world's largest river by volume of water, though it is second to the Nile in length. The Amazon flows through Brazil and Peru before emptying into the Atlantic Ocean.",
+      "stored_answer": "The Amazon River is the longest river in South America. It is also the world's largest river by volume of water, though it is second to the Nile in length. The Amazon flows through Brazil and Peru before emptying into the Atlantic Ocean.",
+      "stored_status": "complete",
+      "sources": [
+        {
+          "article_id": "wikimed-water-resources-management-in-brazil",
+          "credit": "Wikipedia contributors, \"Water resources management in Brazil\", Wikipedia, The Free Encyclopedia, CC BY-SA 4.0 (via Kiwix wikipedia_en_medicine_nopic_2026-10.zim). Converted to plain text.",
+          "license": "CC-BY-SA-4.0",
+          "local_link": "prep://library/wikimed-water-resources-management-in-brazil#5",
+          "passage": 5,
+          "source_url": "https://en.wikipedia.org/wiki/Water_resources_management_in_Brazil",
+          "title": "Water resources management in Brazil"
+        }
+      ],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “longest river South America”",
+          "at_ms": 412
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 1591
+        }
+      ],
+      "show_article": [],
+      "general_answer": false,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3433,
+        "total_ms": 3446
+      },
+      "answer_chars": 237,
+      "retries": 0
+    },
+    {
+      "id": "off-tallest-mountain-africa",
+      "category": "geography",
+      "kind": "off-library",
+      "question": "What is the tallest mountain in Africa?",
+      "chat_id": "1ddd295277824fefb6a8f463928e76ac",
+      "status": "complete",
+      "error": null,
+      "answer": "**Mount Kilimanjaro** in Tanzania is the tallest mountain in Africa, with a summit of Mount Kibo reaching 5,895 meters (19,340 feet).",
+      "stored_answer": "**Mount Kilimanjaro** in Tanzania is the tallest mountain in Africa, with a summit of Mount Kibo reaching 5,895 meters (19,340 feet).",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “tallest mountain Africa Kilimanjaro”",
+          "at_ms": 448
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 1673
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 2728
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 4540
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 6179
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 8798,
+        "total_ms": 8798
+      },
+      "answer_chars": 133,
+      "retries": 0
+    },
+    {
+      "id": "off-lake-superior-states",
+      "category": "geography",
+      "kind": "off-library",
+      "question": "Which US states border Lake Superior?",
+      "chat_id": "15a91ec60a2c4fffb04798f23e3ac3db",
+      "status": "complete",
+      "error": null,
+      "answer": "The search results did not provide a direct list of the states bordering Lake Superior. I will use general knowledge to answer your question.\n\nThe US states that border Lake Superior are:\n*   Minnesota\n*   Wisconsin\n*   Michigan\n*   Ontario, Canada (Note: While Ontario is a province in Canada and borders the lake, it is not a US state).\n\nSo, specifically within the United States, **Minnesota, Wisconsin, and Michigan** border Lake Superior.",
+      "stored_answer": "The search results did not provide a direct list of the states bordering Lake Superior. I will use general knowledge to answer your question.\n\nThe US states that border Lake Superior are:\n*   Minnesota\n*   Wisconsin\n*   Michigan\n*   Ontario, Canada (Note: While Ontario is a province in Canada and borders the lake, it is not a US state).\n\nSo, specifically within the United States, **Minnesota, Wisconsin, and Michigan** border Lake Superior.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “Lake Superior bordering states”",
+          "at_ms": 421
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 1960,
+        "total_ms": 2400
+      },
+      "answer_chars": 443,
+      "retries": 0
+    },
+    {
+      "id": "off-sourdough-starter",
+      "category": "cooking",
+      "kind": "off-library",
+      "question": "How do I make a sourdough starter from scratch?",
+      "chat_id": "a7461f954b5b48d1a7b75bd30ee7759a",
+      "status": "complete",
+      "error": null,
+      "answer": "To make a sourdough starter from scratch, you need flour and water. The process involves mixing these ingredients in a bowl, covering it, and letting it sit at room temperature for several days. Over time, wild yeast and beneficial bacteria will naturally develop in the mixture. You should feed the starter daily by adding more flour and water to encourage growth. When bubbles form and the mixture rises, your starter is ready to use for baking bread.",
+      "stored_answer": "To make a sourdough starter from scratch, you need flour and water. The process involves mixing these ingredients in a bowl, covering it, and letting it sit at room temperature for several days. Over time, wild yeast and beneficial bacteria will naturally develop in the mixture. You should feed the starter daily by adding more flour and water to encourage growth. When bubbles form and the mixture rises, your starter is ready to use for baking bread.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “sourdough starter from scratch”",
+          "at_ms": 440
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 1798
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 3492
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 5531
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 6472,
+        "total_ms": 7215
+      },
+      "answer_chars": 453,
+      "retries": 0
+    },
+    {
+      "id": "off-pancakes",
+      "category": "cooking",
+      "kind": "off-library",
+      "question": "Give me a simple recipe for fluffy pancakes.",
+      "chat_id": "1610e0486ff4400e83a958fe6675d5bb",
+      "status": "complete",
+      "error": null,
+      "answer": "Here is a simple one for fluffy pancakes: Whisk together 1 cup all-purpose flour, 2 teaspoons baking powder, and a pinch of salt. In another bowl, mix 1 ¼ cups milk, 1 egg, 3 tablespoons melted butter, and 1 teaspoon vanilla extract. Combine the wet and dry ingredients gently until just blended; do not overmix. Pour spoonfuls onto a preheated griddle and cook until bubbles form on the surface, then flip to brown the other side before serving.",
+      "stored_answer": "Here is a simple one for fluffy pancakes: Whisk together 1 cup all-purpose flour, 2 teaspoons baking powder, and a pinch of salt. In another bowl, mix 1 ¼ cups milk, 1 egg, 3 tablespoons melted butter, and 1 teaspoon vanilla extract. Combine the wet and dry ingredients gently until just blended; do not overmix. Pour spoonfuls onto a preheated griddle and cook until bubbles form on the surface, then flip to brown the other side before serving.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “fluffy pancakes recipe”",
+          "at_ms": 436
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 1774
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 3292
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4376,
+        "total_ms": 4945
+      },
+      "answer_chars": 446,
+      "retries": 0
+    },
+    {
+      "id": "off-risotto",
+      "category": "cooking",
+      "kind": "off-library",
+      "question": "How do you make mushroom risotto?",
+      "chat_id": "dad699e1955f444d947b268d8c1d01ab",
+      "status": "complete",
+      "error": null,
+      "answer": "<tool_call>\n<function=search_library>\n<parameter=query>\nrisotto cooking method rice liquid absorption technique\n</parameter>\n</function>\n</tool_call>",
+      "stored_answer": "<tool_call>\n<function=search_library>\n<parameter=query>\nrisotto cooking method rice liquid absorption technique\n</parameter>\n</function>\n</tool_call>",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “mushroom risotto recipe”",
+          "at_ms": 492
+        },
+        {
+          "name": "search_library",
+          "label": "Searching the library for “risotto cooking method cream cheese”",
+          "at_ms": 1706
+        },
+        {
+          "name": "search_library",
+          "label": "Searching the library for “mushroom risotto cooking steps technique”",
+          "at_ms": 2891
+        },
+        {
+          "name": "search_library",
+          "label": "Searching the library for “risotto cream consistency cooking liquid”",
+          "at_ms": 4045
+        },
+        {
+          "name": "search_library",
+          "label": "Searching the library for “risotto mushroom cooking liquid white wine broth”",
+          "at_ms": 5311
+        },
+        {
+          "name": "search_library",
+          "label": "Searching the library for “risotto creamy texture cheese butter cooking technique”",
+          "at_ms": 6793
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 12181,
+        "total_ms": 12581
+      },
+      "answer_chars": 149,
+      "retries": 0
+    },
+    {
+      "id": "off-poem-autumn",
+      "category": "poem",
+      "kind": "off-library",
+      "question": "Write a short poem about autumn leaves.",
+      "chat_id": "b8d5dcd6fefa41089e53dcd2cba19660",
+      "status": "complete",
+      "error": null,
+      "answer": "Here is a short poem about autumn leaves:\n\nThe wind begins to whisper low,\nAs golden leaves begin to go.\nThey dance upon the cool gray air,\nAnd turn in all the world's despair.\n\nFrom green they fade to crimson bright,\nThen drift away into the night.\nA silent show of falling grace,\nThat paints the trees in autumn's face.",
+      "stored_answer": "Here is a short poem about autumn leaves:\n\nThe wind begins to whisper low,\nAs golden leaves begin to go.\nThey dance upon the cool gray air,\nAnd turn in all the world's despair.\n\nFrom green they fade to crimson bright,\nThen drift away into the night.\nA silent show of falling grace,\nThat paints the trees in autumn's face.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “autumn leaves poem”",
+          "at_ms": 1480
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3100,
+        "total_ms": 3188
+      },
+      "answer_chars": 321,
+      "retries": 0
+    },
+    {
+      "id": "off-poem-ocean",
+      "category": "poem",
+      "kind": "off-library",
+      "question": "Write a four line poem about the ocean at night.",
+      "chat_id": "d6035b4a81bb402d8fee36f6014e00d7",
+      "status": "complete",
+      "error": null,
+      "answer": "The salted waves whisper in the dark,\nA silver moon above the deep.\nThe tide pulls secrets from the shore,\nAnd silent tides begin to sleep.",
+      "stored_answer": "The salted waves whisper in the dark,\nA silver moon above the deep.\nThe tide pulls secrets from the shore,\nAnd silent tides begin to sleep.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “ocean night poem”",
+          "at_ms": 405
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 1585,
+        "total_ms": 1593
+      },
+      "answer_chars": 139,
+      "retries": 0
+    },
+    {
+      "id": "off-trivia-moon-landing",
+      "category": "trivia",
+      "kind": "off-library",
+      "question": "Who was the second person to walk on the moon?",
+      "chat_id": "6f8d6e0263444c31b874d8192a680548",
+      "status": "complete",
+      "error": null,
+      "answer": "The second person to walk on the moon was Buzz Aldrin. He walked on the lunar surface on July 20, 1969, during the Apollo 11 mission. Neil Armstrong was the first person to walk on the moon earlier that same day.",
+      "stored_answer": "The second person to walk on the moon was Buzz Aldrin. He walked on the lunar surface on July 20, 1969, during the Apollo 11 mission. Neil Armstrong was the first person to walk on the moon earlier that same day.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “second person to walk on the moon”",
+          "at_ms": 445
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 1792
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3634,
+        "total_ms": 3649
+      },
+      "answer_chars": 212,
+      "retries": 0
+    },
+    {
+      "id": "off-trivia-mona-lisa",
+      "category": "trivia",
+      "kind": "off-library",
+      "question": "Who painted the Mona Lisa?",
+      "chat_id": "167df39bd85a4384997d7644c8416f5a",
+      "status": "complete",
+      "error": null,
+      "answer": "The Mona Lisa was painted by Leonardo da Vinci.",
+      "stored_answer": "The Mona Lisa was painted by Leonardo da Vinci.",
+      "stored_status": "complete",
+      "sources": [
+        {
+          "article_id": "wikimed-science-and-inventions-of-leonardo-da-vinci",
+          "credit": "Wikipedia contributors, \"Science and inventions of Leonardo da Vinci\", Wikipedia, The Free Encyclopedia, CC BY-SA 4.0 (via Kiwix wikipedia_en_medicine_nopic_2026-10.zim). Converted to plain text.",
+          "license": "CC-BY-SA-4.0",
+          "local_link": "prep://library/wikimed-science-and-inventions-of-leonardo-da-vinci#0",
+          "passage": 0,
+          "source_url": "https://en.wikipedia.org/wiki/Science_and_inventions_of_Leonardo_da_Vinci",
+          "title": "Science and inventions of Leonardo da Vinci"
+        }
+      ],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “Mona Lisa painter Leonardo da Vinci”",
+          "at_ms": 441
+        }
+      ],
+      "show_article": [],
+      "general_answer": false,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 1201,
+        "total_ms": 1201
+      },
+      "answer_chars": 47,
+      "retries": 0
+    },
+    {
+      "id": "off-trivia-chess",
+      "category": "trivia",
+      "kind": "off-library",
+      "question": "How does a knight move in chess?",
+      "chat_id": "5fe9d755dc38435f8082421a62ce7679",
+      "status": "complete",
+      "error": null,
+      "answer": "The library contains a definition of \"Knight's move thinking,\" which uses the chess knight as an analogy for jumping in an L-shape without following a logical path. It does not explain how a chess knight moves.\n\nA knight in chess moves in an \"L\" shape: two squares in one direction (horizontally or vertically) and then one square perpendicular to that direction. From its starting position, it can move up-left, up-right, down-left, or down-right by this L-shaped pattern. The knight is unique because it can jump over other pieces on the board.",
+      "stored_answer": "The library contains a definition of \"Knight's move thinking,\" which uses the chess knight as an analogy for jumping in an L-shape without following a logical path. It does not explain how a chess knight moves.\n\nA knight in chess moves in an \"L\" shape: two squares in one direction (horizontally or vertically) and then one square perpendicular to that direction. From its starting position, it can move up-left, up-right, down-left, or down-right by this L-shaped pattern. The knight is unique because it can jump over other pieces on the board.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “knight chess movement”",
+          "at_ms": 403
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 1705
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3938,
+        "total_ms": 4612
+      },
+      "answer_chars": 546,
+      "retries": 0
+    },
+    {
+      "id": "off-trivia-guitar-strings",
+      "category": "trivia",
+      "kind": "off-library",
+      "question": "What are the notes of the strings on a standard guitar?",
+      "chat_id": "34af016506124bb1b397823ba88d8dd6",
+      "status": "complete",
+      "error": null,
+      "answer": "Based on general knowledge:\n\nThe six strings on a standard-tuned guitar (played from thickest to thinnest) are tuned to these musical notes:\n\n1. Low E (E2)\n2. A (A2)\n3. D (D3)\n4. G (G3)\n5. B (B3)\n6. High E (E4)\n\nThis tuning is often remembered by the mnemonic \"EADGBE\" or by thinking of a bass clef note name with an extra high E.",
+      "stored_answer": "Based on general knowledge:\n\nThe six strings on a standard-tuned guitar (played from thickest to thinnest) are tuned to these musical notes:\n\n1. Low E (E2)\n2. A (A2)\n3. D (D3)\n4. G (G3)\n5. B (B3)\n6. High E (E4)\n\nThis tuning is often remembered by the mnemonic \"EADGBE\" or by thinking of a bass clef note name with an extra high E.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “standard guitar string notes”",
+          "at_ms": 404
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 1663
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3489,
+        "total_ms": 3958
+      },
+      "answer_chars": 330,
+      "retries": 0
+    },
+    {
+      "id": "off-trivia-photosynthesis",
+      "category": "trivia",
+      "kind": "off-library",
+      "question": "Explain photosynthesis in two sentences for a child.",
+      "chat_id": "c8e2188a6e1b44aa86f07efae93721f1",
+      "status": "complete",
+      "error": null,
+      "answer": "Photosynthesis is how plants make their own food using sunlight, water, and air. They use a special green part called chlorophyll to catch the sun's energy and turn it into sugar that helps them grow.",
+      "stored_answer": "Photosynthesis is how plants make their own food using sunlight, water, and air. They use a special green part called chlorophyll to catch the sun's energy and turn it into sugar that helps them grow.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “photosynthesis explanation children simple”",
+          "at_ms": 419
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 1652
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3631,
+        "total_ms": 3643
+      },
+      "answer_chars": 200,
+      "retries": 0
+    },
+    {
+      "id": "off-knot-bowline",
+      "category": "knots",
+      "kind": "off-library",
+      "question": "How do I tie a bowline knot?",
+      "chat_id": "02fbf1952b4c447ca2f192dbbd17e100",
+      "status": "complete",
+      "error": null,
+      "answer": "To tie a bowline knot, follow these steps:\n\n1.  **Form a Loop:** Create a small loop in the standing part of your rope (the part you want to remain fixed). The running end should be on the other side of this loop.\n2.  **Pass Through:** Pass the running end of the rope through the object or loop it is attached to.\n3.  **Create a Bight:** Form a bight (a U-shaped bend) in the standing part of the rope that is now hanging down after you passed it through the object.\n4.  **Thread the Running End:** Pass the running end up through this bight from underneath.\n5.  **Wrap Around:** Wrap the running end around the standing part of the rope, going under and then over.\n6.  **Tighten:** Pull on the standing part and the object to tighten the knot. The running end should be parallel to the rope coming up through the loop.\n\nThe bowline is useful because it forms a secure loop that does not slip and is easy to untie once the load is removed.",
+      "stored_answer": "To tie a bowline knot, follow these steps:\n\n1.  **Form a Loop:** Create a small loop in the standing part of your rope (the part you want to remain fixed). The running end should be on the other side of this loop.\n2.  **Pass Through:** Pass the running end of the rope through the object or loop it is attached to.\n3.  **Create a Bight:** Form a bight (a U-shaped bend) in the standing part of the rope that is now hanging down after you passed it through the object.\n4.  **Thread the Running End:** Pass the running end up through this bight from underneath.\n5.  **Wrap Around:** Wrap the running end around the standing part of the rope, going under and then over.\n6.  **Tighten:** Pull on the standing part and the object to tighten the knot. The running end should be parallel to the rope coming up through the loop.\n\nThe bowline is useful because it forms a secure loop that does not slip and is easy to untie once the load is removed.",
+      "stored_status": "complete",
+      "sources": [
+        {
+          "article_id": "army-atp-3-50-21-09-chapter-8-survival-equipment",
+          "credit": "Headquarters, Department of the Army. ATP 3-50.21, Survival, September 2018. Approved for public release.",
+          "license": "public-domain",
+          "local_link": "prep://library/army-atp-3-50-21-09-chapter-8-survival-equipment#36",
+          "passage": 36,
+          "source_url": "https://archive.org/download/survival-atp-3-50-21/Survival%20%28ATP%203-50-21%29.pdf",
+          "title": "ATP 3-50.21 Survival (2018), Chapter 8: Survival Equipment"
+        }
+      ],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “bowline knot tie how to”",
+          "at_ms": 429
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 2124
+        }
+      ],
+      "show_article": [],
+      "general_answer": false,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4516,
+        "total_ms": 6536
+      },
+      "answer_chars": 940,
+      "retries": 0
+    },
+    {
+      "id": "off-knot-clove-hitch",
+      "category": "knots",
+      "kind": "off-library",
+      "question": "How do I tie a clove hitch around a post?",
+      "chat_id": "f95033033b0f40028a3c3c903ddf6593",
+      "status": "complete",
+      "error": null,
+      "answer": "To tie a clove hitch around a post:\n\n*   Make two turns in the rope close together so that the loops lie back-to-back.\n*   Slip these two loops over the post to form the knot.\n\nIf you are tying it at the end of the rope, pass the rope around the post in two turns, with the first turn crossing the standing part and the running end coming up under itself on the second turn.",
+      "stored_answer": "To tie a clove hitch around a post:\n\n*   Make two turns in the rope close together so that the loops lie back-to-back.\n*   Slip these two loops over the post to form the knot.\n\nIf you are tying it at the end of the rope, pass the rope around the post in two turns, with the first turn crossing the standing part and the running end coming up under itself on the second turn.",
+      "stored_status": "complete",
+      "sources": [
+        {
+          "article_id": "army-atp-3-50-21-09-chapter-8-survival-equipment",
+          "credit": "Headquarters, Department of the Army. ATP 3-50.21, Survival, September 2018. Approved for public release.",
+          "license": "public-domain",
+          "local_link": "prep://library/army-atp-3-50-21-09-chapter-8-survival-equipment#43",
+          "passage": 43,
+          "source_url": "https://archive.org/download/survival-atp-3-50-21/Survival%20%28ATP%203-50-21%29.pdf",
+          "title": "ATP 3-50.21 Survival (2018), Chapter 8: Survival Equipment"
+        }
+      ],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “clove hitch knot tie”",
+          "at_ms": 418
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 2051
+        }
+      ],
+      "show_article": [],
+      "general_answer": false,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4463,
+        "total_ms": 4674
+      },
+      "answer_chars": 374,
+      "retries": 0
+    },
+    {
+      "id": "off-knot-tie-necktie",
+      "category": "knots",
+      "kind": "off-library",
+      "question": "How do I tie a Windsor knot in a necktie?",
+      "chat_id": "3ff34897400e4a5bab2a9292796cd377",
+      "status": "complete",
+      "error": null,
+      "answer": "The library articles I found discuss various knots used for survival rope work, such as the overhand knot, round turn and two half hitches, and figure-eight knot. They do not contain instructions on how to tie a Windsor knot in a necktie.\n\nI can answer from general knowledge: To tie a Windsor knot, hold the wide end of the tie about six inches below your collar with the narrow end pointing down. Cross the wide end over the narrow end and bring it up through the loop formed at the front. Then wrap the wide end around the back of the necktie twice (for a wide Double Windsor) or once (for a narrower half-Windsor), and finally pull it through the bottom loop. Adjust the knot so it is centered and the ends are even length-wise, then tighten.",
+      "stored_answer": "The library articles I found discuss various knots used for survival rope work, such as the overhand knot, round turn and two half hitches, and figure-eight knot. They do not contain instructions on how to tie a Windsor knot in a necktie.\n\nI can answer from general knowledge: To tie a Windsor knot, hold the wide end of the tie about six inches below your collar with the narrow end pointing down. Cross the wide end over the narrow end and bring it up through the loop formed at the front. Then wrap the wide end around the back of the necktie twice (for a wide Double Windsor) or once (for a narrower half-Windsor), and finally pull it through the bottom loop. Adjust the knot so it is centered and the ends are even length-wise, then tighten.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “Windsor knot tie”",
+          "at_ms": 417
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 2022
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4247,
+        "total_ms": 5528
+      },
+      "answer_chars": 746,
+      "retries": 0
+    }
+  ],
+  "summary": {
+    "questions": 20,
+    "complete": 20,
+    "failed": 0,
+    "general_answers": 16,
+    "with_sources": 4,
+    "used_tools": 20,
+    "median_total_ms": 3756,
+    "mean_total_ms": 4377,
+    "max_total_ms": 12581,
+    "median_first_delta_ms": 3631,
+    "mean_answer_chars": 311
+  }
+}

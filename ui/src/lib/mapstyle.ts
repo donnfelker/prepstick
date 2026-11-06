@@ -16,7 +16,7 @@ export const TOGGLES = [
   { id: 'shelters', label: 'Shelter sites' },
   { id: 'hospitals', label: 'Hospitals' },
   { id: 'water', label: 'Water sources' },
-  { id: 'pois', label: 'Other places (fuel, pharmacy, police, fire)' },
+  { id: 'pois', label: 'Other places (fuel, pharmacy, police, fire, assembly points)' },
   { id: 'pins', label: 'My pins' },
 ] as const;
 
@@ -444,7 +444,7 @@ function regionLayers(r: MapRegion, p: Palette, t: Toggles): LayerSpecification[
   ];
   if (kinds.has('basemap')) {
     out.push(
-      ...circle('pois', base, 'pois', p.poi, t.pois, kindIn(['pharmacy', 'fuel', 'police', 'fire_station'])),
+      ...circle('pois', base, 'pois', p.poi, t.pois, kindIn(['pharmacy', 'fuel', 'police', 'fire_station', 'assembly_point'])),
       {
         id: id('peaks'),
         type: 'symbol',
@@ -472,8 +472,8 @@ function regionLayers(r: MapRegion, p: Palette, t: Toggles): LayerSpecification[
     );
   } else if (kinds.has('basemap')) {
     out.push(
-      ...circle('water-sources', base, 'pois', p.waterSource, t.water, kindIn(['drinking_water', 'water_point', 'spring', 'water_well'])),
-      ...circle('shelters', base, 'pois', p.shelter, t.shelters, kindIn(['shelter', 'assembly_point'])),
+      ...circle('water-sources', base, 'pois', p.waterSource, t.water, kindIn(['drinking_water', 'water_point', 'spring', 'water_well', 'water_tank'])),
+      ...circle('shelters', base, 'pois', p.shelter, t.shelters, kindIn(['shelter'])),
       ...circle('hospitals', base, 'pois', p.hospital, t.hospitals, kindIn(['hospital'])),
     );
   }

@@ -15,8 +15,8 @@ pub const FIND_PLACE: &str = "find_place";
 /// Matches returned to the model.
 pub const RESULTS: usize = 5;
 
-/// Tell the UI to open the map here.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// Tell the UI to open the map here. Also saved with the answer (`messages.places`).
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct ShowPlace {
     pub name: String,
     pub kind: String,
@@ -153,8 +153,15 @@ fn show(p: &Place) -> ShowPlace {
     }
 }
 
+/// The kind as the model sees it. Water labels say what the map knows: it cannot
+/// tell whether water is safe to drink.
 fn kind_label(kind: &str) -> String {
-    kind.replace('_', " ")
+    match kind {
+        "drinking_water" => "drinking water (as mapped)".into(),
+        "water_source" => "water source (may not be drinkable)".into(),
+        "spring" => "spring (may not be drinkable)".into(),
+        other => other.replace('_', " "),
+    }
 }
 
 /// Run `find_place`. `here` is the user's "I'm here" spot, used when no `near` is given.

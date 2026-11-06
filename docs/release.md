@@ -24,6 +24,14 @@ Signing steps run only when their secrets exist. A `v*` tag push fails if Window
 7. **Clean-machine checks.** Run the Gate 2 and Gate 3 checks in `docs/needs-donn.md` on a stick flashed from this image.
 8. **Flash.** Download `prepstick-stick-image`, then per stick: format exFAT, label `PREPSTICK`, copy (`cp -RX image/. /Volumes/PREPSTICK/ && dot_clean -m /Volumes/PREPSTICK` on a Mac), and run `scripts/stick-sums.sh --check /Volumes/PREPSTICK`. A raw disk image for duplicators: `scripts/make-stick.sh ... --exfat-image out.dmg`, then `hdiutil convert out.dmg -format UDTO -o out` gives `out.cdr`, a raw MBR image a duplicator or `dd` can write; the partition is the image size, not the stick size, so file copy is the better default.
 
+## Library packs on the stick
+
+`make-stick.sh --library DIR` takes a built library (`library-build build` output: `index/`, `packs/`, `LICENSES.md`). Some packs are left off by default: today only `medlineplus`, which is pending legal review and was not in the safety eval (`docs/needs-donn.md`, Legal review). The log says which packs went on and which were left out. When a pack is left out, the index is rebuilt from the kept pack folders with `library-build` (about 40 s for Essentials on an M3 Max), so pass `--library-build PATH` or build `target/release/library-build` first. `--include-pack medlineplus` keeps it. In CI the `stick` job already builds `target/release/library-build` (it builds the library with it).
+
+## Model safety gate
+
+`make-stick.sh` puts a chat model on the stick only when `evals/gate.json` marks it `"passed": true` and the entry's `sha256` equals that model's `sha256` in the models manifest, so a pass never carries over to a different GGUF file. Update both fields together after a graded eval round.
+
 ## What signing covers
 
 | File | Signed by | How |
@@ -34,7 +42,7 @@ Signing steps run only when their secrets exist. A `v*` tag push fails if Window
 | `Prep Stick.app` and every Mach-O inside (`prepstick`, `llama-server`, `llama-bench`, all dylibs) | us | Developer ID Application, `--options runtime --timestamp`, inside out, then notarized and stapled |
 | Linux files, AppImage | not signed | Linux has no OS-level check; `SHA256SUMS` covers integrity |
 
-Nothing is packed or obfuscated: no UPX, no self-extracting archives. `make-stick.sh` and the `windows` and `linux` jobs fail on a `UPX!` signature.
+Nothing is packed or obfuscated: no UPX, no self-extracting archives. `make-stick.sh` (on `.exe`, `.dll`, `.so`, `.dylib`, the AppImage, `prepstick`, `llama-server`, `llama-bench`) and the `windows` and `linux` jobs fail on a `UPX!` signature.
 
 ## Hardened runtime and entitlements
 

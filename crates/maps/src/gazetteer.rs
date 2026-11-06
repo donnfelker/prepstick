@@ -40,7 +40,8 @@ pub struct Place {
     pub name: String,
     /// `city`, `town`, `village`, `hamlet`, `suburb`, `locality`, `peak`, `water`,
     /// `hospital`, `pharmacy`, `fuel`, `police`, `fire_station`, `shelter`,
-    /// `drinking_water`, `spring`, ...
+    /// `drinking_water` (tagged for drinking in OSM), `water_source` (a well, tank, or
+    /// water point that may not be drinkable), `spring`, `assembly_point`, ...
     pub kind: String,
     pub lat: f64,
     pub lon: f64,
@@ -61,7 +62,9 @@ pub fn kind_words(kind: &str) -> &'static str {
         "fire_station" => "fire station department",
         "shelter" => "shelter emergency",
         "drinking_water" => "drinking water source tap fountain",
+        "water_source" => "water source well tank",
         "spring" => "spring water source",
+        "assembly_point" => "assembly point meeting point evacuation",
         "water" => "lake pond reservoir water",
         "peak" => "mountain peak summit",
         "city" => "city",

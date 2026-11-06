@@ -79,6 +79,8 @@ export interface Message {
   role: 'user' | 'assistant';
   content: string;
   sources: Source[];
+  /** Places the answer found on the offline map (find_place). Older servers omit it. */
+  places?: ShowPlace[];
   created_at: string;
   status: MessageStatus;
 }

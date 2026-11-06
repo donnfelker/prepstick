@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use prepstick_library::citations::Source;
+use prepstick_maps::ShowPlace;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
@@ -31,6 +32,8 @@ pub struct Message {
     pub role: String,
     pub content: String,
     pub sources: Vec<Source>,
+    /// Places the answer found on the offline map with `find_place`.
+    pub places: Vec<ShowPlace>,
     pub created_at: String,
     pub status: String,
 }
@@ -63,6 +66,8 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX messages_chat ON messages(chat_id, seq);
     CREATE INDEX chats_updated ON chats(updated_at);",
+    // 2: places an answer found on the map (find_place), kept like sources.
+    "ALTER TABLE messages ADD COLUMN places TEXT NOT NULL DEFAULT '[]';",
 ];
 
 impl Db {
@@ -148,11 +153,13 @@ fn chat_row(r: &rusqlite::Row) -> rusqlite::Result<Chat> {
 
 fn message_row(r: &rusqlite::Row) -> rusqlite::Result<Message> {
     let sources: String = r.get(3)?;
+    let places: String = r.get(6)?;
     Ok(Message {
         id: r.get(0)?,
         role: r.get(1)?,
         content: r.get(2)?,
         sources: serde_json::from_str(&sources).unwrap_or_default(),
+        places: serde_json::from_str(&places).unwrap_or_default(),
         status: r.get(4)?,
         created_at: r.get(5)?,
     })
@@ -203,7 +210,7 @@ pub fn delete_chat(c: &Connection, id: &str) -> rusqlite::Result<bool> {
 
 pub fn list_messages(c: &Connection, chat_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut st = c.prepare(
-        "SELECT id, role, content, sources, status, created_at FROM messages
+        "SELECT id, role, content, sources, status, created_at, places FROM messages
          WHERE chat_id = ?1 ORDER BY seq",
     )?;
     st.query_map([chat_id], message_row)?.collect()
@@ -221,6 +228,7 @@ pub fn insert_message(
         role: role.to_string(),
         content: content.to_string(),
         sources: Vec::new(),
+        places: Vec::new(),
         created_at: now(),
         status: status.to_string(),
     };
@@ -236,19 +244,23 @@ pub fn insert_message(
     Ok(m)
 }
 
+/// Save an answer's text and status. With `done`, also its sources and map places
+/// (written once, when the answer ends).
 pub fn update_message(
     c: &Connection,
     id: &str,
     content: &str,
     status: &str,
-    sources: Option<&[Source]>,
+    done: Option<(&[Source], &[ShowPlace])>,
 ) -> rusqlite::Result<()> {
-    match sources {
-        Some(s) => {
-            let json = serde_json::to_string(s).unwrap_or_else(|_| "[]".into());
+    match done {
+        Some((sources, places)) => {
+            let sources = serde_json::to_string(sources).unwrap_or_else(|_| "[]".into());
+            let places = serde_json::to_string(places).unwrap_or_else(|_| "[]".into());
             c.execute(
-                "UPDATE messages SET content = ?2, status = ?3, sources = ?4 WHERE id = ?1",
-                params![id, content, status, json],
+                "UPDATE messages SET content = ?2, status = ?3, sources = ?4, places = ?5
+                 WHERE id = ?1",
+                params![id, content, status, sources, places],
             )?;
         }
         None => {
@@ -340,6 +352,51 @@ mod tests {
                     .len()
                     == 0
         );
+    }
+
+    #[test]
+    fn places_are_saved_and_old_databases_migrate() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.sqlite");
+        // A version 1 database with one answer, as earlier builds wrote it.
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(MIGRATIONS[0]).unwrap();
+            c.execute_batch(
+                "PRAGMA user_version = 1;
+                 INSERT INTO chats VALUES ('c', 't', 'x', 'x');
+                 INSERT INTO messages (id, chat_id, role, content, status, created_at)
+                 VALUES ('m', 'c', 'assistant', 'old answer', 'complete', 'x');",
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let old = db.with(|c| list_messages(c, "c")).unwrap();
+        assert!(old[0].places.is_empty());
+        let place = ShowPlace {
+            name: "Mercy Hospital".into(),
+            kind: "hospital".into(),
+            lat: 38.6,
+            lon: -90.2,
+            zoom: 14.0,
+        };
+        db.with(|c| {
+            update_message(
+                c,
+                "m",
+                "It is 2 km north.",
+                "complete",
+                Some((&[], std::slice::from_ref(&place))),
+            )
+        })
+        .unwrap();
+        // Saving progress without `done` keeps the places.
+        db.with(|c| update_message(c, "m", "It is 2 km north.", "complete", None))
+            .unwrap();
+        let got = db.with(|c| list_messages(c, "c")).unwrap();
+        assert_eq!(got[0].places, vec![place]);
+        let json = serde_json::to_value(&got[0]).unwrap();
+        assert_eq!(json["places"][0]["name"], "Mercy Hospital");
     }
 
     #[test]

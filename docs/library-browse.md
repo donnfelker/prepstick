@@ -31,37 +31,36 @@ Endpoints are in `docs/api.md` ("Library browse"). They go through the `LibraryB
 
 ## Measured times
 
-Apple M3 Max, release build, loopback HTTP with keep-alive, 25 runs per request after one warm-up. Times are client-side round trips, so server time is a little lower.
+Apple M3 Max, release build, loopback HTTP with keep-alive, 25 runs per request after one warm-up (`python3 scripts/library-browse-timing.py "<launcher URL with token>"`). Times are client-side round trips, so server time is a little lower.
 
-Synthetic index built with `library-build` from 50,000 generated articles (150,000 passages, 40 categories, 270 MB) plus the seed pack:
+**Essentials pack (2026-11-06):** the stick image `scripts/make-stick.sh` builds (Essentials only: 65,799 articles, 474,498 passages, 69 categories, 900 MB index), launcher with no chat model.
 
 | Request | median ms | p95 ms | max ms |
 |---|---|---|---|
-| browse index | 0.5 | 0.7 | 1.0 |
-| letters, pack | 0.5 | 0.6 | 0.6 |
-| letters, category | 0.3 | 0.5 | 2.1 |
-| list, pack first page (100) | 0.7 | 1.4 | 1.4 |
-| list, pack page of 500 | 3.3 | 3.9 | 4.1 |
-| list, pack offset 40,000 | 2.9 | 3.3 | 3.5 |
-| list, category + letter | 0.4 | 0.4 | 0.5 |
-| list, category offset 1,000 | 0.8 | 0.9 | 1.0 |
-| list, title prefix | 0.6 | 0.7 | 0.7 |
-| list, all packs | 6.8 | 7.5 | 10.8 |
-| list, documents | 0.2 | 0.2 | 0.3 |
-| search "water" (50 hits) | 38.4 | 54.2 | 57.2 |
-| search "first aid bleeding" | 63.0 | 82.7 | 87.4 |
-| search "carbon monoxide generator" | 42.0 | 53.4 | 54.3 |
-| search, rare word | 0.3 | 0.4 | 0.4 |
-| search "wate" (prefix while typing) | 32.2 | 40.0 | 46.7 |
-| article read | 0.2 | 0.2 | 0.3 |
+| browse index | 0.3 | 0.3 | 0.4 |
+| letters, pack | 0.3 | 0.3 | 0.3 |
+| letters, category | 0.2 | 0.2 | 0.2 |
+| list, pack first page (100) | 0.5 | 0.5 | 0.6 |
+| list, pack page of 500 | 2.0 | 3.3 | 105.1 |
+| list, pack offset 40,000 | 1.5 | 1.6 | 1.7 |
+| list, category + letter | 0.2 | 0.2 | 0.2 |
+| list, category offset 1,000 | 0.2 | 0.2 | 0.2 |
+| list, title prefix | 0.7 | 0.8 | 0.8 |
+| list, all packs | 7.7 | 7.9 | 8.0 |
+| list, documents | 0.2 | 0.2 | 0.2 |
+| search "water" (50 hits) | 64.8 | 65.5 | 66.6 |
+| search "first aid bleeding" | 65.5 | 66.5 | 67.7 |
+| search "carbon monoxide generator" | 75.9 | 77.1 | 78.2 |
+| search, rare word | 0.2 | 0.3 | 0.3 |
+| search "w" (one letter while typing) | 27.3 | 27.7 | 28.2 |
+| search "wat" (prefix while typing) | 1.0 | 1.2 | 1.3 |
+| search "wate" (prefix while typing) | 61.8 | 63.1 | 63.9 |
+| article read | 0.2 | 0.2 | 0.2 |
 
-The synthetic text puts 20 common emergency words in about 5% of all word slots, so common-word searches match a large share of the 150,000 passages. That is harsher than real text. Every request is under the 100 ms target.
+Every median and p95 is under the 100 ms target. One run of the 500-row page took 105 ms (the other 24 were 3.3 ms or less); browse lists load 200 rows at a time, so the UI does not hit that request. Searches for common words take 60 to 80 ms, the slowest part.
 
-UI, same index, headless Chrome at 1366x768: scrolling the "All A to Z" list loaded 8,200 rows in about 9 s of continuous scrolling (41 pages); jumping through the list then gave a median frame of 18 ms and a p95 of 29 ms.
+Earlier, on a synthetic 50,000-article index (150,000 passages, 270 MB) with 20 common emergency words in about 5% of word slots, every request was also under 100 ms (common-word searches 32 to 63 ms median). UI on that index, headless Chrome at 1366x768: scrolling "All A to Z" loaded 8,200 rows in about 9 s of continuous scrolling (41 pages); jumping through the list then gave a median frame of 18 ms and a p95 of 29 ms.
 
-The real `dev-stick/library` index had 6 seed articles in 5 categories at the time of measuring: every browse request took 0.2 ms or less (p95) and every search 0.6 ms or less. Measure again when the Essentials pack lands: `python3 scripts/library-browse-timing.py "<launcher URL with token>"`.
+## Fixed issues (library crate)
 
-## Known issues (library crate)
-
-- Documents rank last in search. With only a few user documents, FTS5 BM25 gives their terms an IDF near zero (FTS5 clamps it to 1e-6), so a matching document scores about 1e-6 against about 10 for library passages and the 1.25 document weight cannot help. Documents still appear, after every library hit, and drop out when 50 library passages match. Needs per-database score normalization in `Library::search_with`.
-- PDF text keeps typographic ligatures ("ﬁ", U+FB01), so a PDF that says "zebrafinch" is not found by searching "zebrafinch". Needs Unicode compatibility normalization (NFKC, or at least the ligature range) in `extract.rs` before indexing.
+Both issues listed here earlier are fixed (`docs/decisions/2026-11-05-library-search-merge-and-nfkc.md`): user documents no longer rank last (scores are normalized per database before the merge), and text is NFKC-normalized before indexing, so a PDF ligature like "ﬁ" matches a plain "fi" search.

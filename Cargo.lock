@@ -600,6 +600,7 @@ dependencies = [
  "chrono",
  "clap",
  "futures",
+ "prepstick-library",
  "reqwest",
  "serde",
  "serde_json",

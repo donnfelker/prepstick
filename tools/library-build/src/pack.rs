@@ -97,7 +97,7 @@ impl PackWriter {
             id = format!("{base}-{n}");
             n += 1;
         }
-        let title = one_line(&a.title);
+        let title = build::clean_title(&one_line(&a.title));
         let src = SourceArticle {
             id: id.clone(),
             title: title.clone(),
@@ -246,7 +246,8 @@ mod tests {
         assert_eq!(w.skipped.len(), 1);
         let pack = build::load_pack(dir.path()).unwrap();
         assert_eq!(pack.articles.len(), 2);
-        assert_eq!(pack.articles[0].1.title, "\"Water\"");
+        // Quote marks around the whole title are dropped (`build::clean_title`).
+        assert_eq!(pack.articles[0].1.title, "Water");
         assert_eq!(pack.articles[0].1.category.as_deref(), Some("Water"));
         assert_eq!(pack.articles[0].1.weight, Some(1.5));
         // Re-opening clears only this prefix.

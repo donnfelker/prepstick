@@ -573,3 +573,155 @@ fn grounded_sources_follow_the_answer_not_the_opens() {
         .collect();
     assert!(ids.contains(&"gov-water".to_string()), "{ids:?}");
 }
+
+/// A pack for the sources tests: a long manual whose passage about knots is far from
+/// its start, and a short kit article.
+fn grounding_env() -> (TempDir, Library) {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = tmp.path().join("src/g");
+    std::fs::create_dir_all(&pack).unwrap();
+    write(
+        &pack,
+        "pack.toml",
+        "id = \"g\"\nname = \"G\"\ndate = \"2026-11-01\"\n",
+    );
+    let topics = [
+        "tents",
+        "tarps",
+        "stoves",
+        "lanterns",
+        "compasses",
+        "maps",
+        "boots",
+        "socks",
+        "gloves",
+        "hats",
+        "packs",
+        "canteens",
+        "filters",
+        "radios",
+        "batteries",
+        "whistles",
+        "mirrors",
+        "flares",
+        "blankets",
+        "cots",
+        "shovels",
+        "axes",
+        "saws",
+        "ropes",
+        "ladders",
+        "buckets",
+        "jars",
+        "lids",
+        "pots",
+        "pans",
+    ];
+    let mut body = String::new();
+    for (i, t) in topics.iter().enumerate() {
+        let text = if i == 25 {
+            "To tie a bowline knot, pass the running end up through the small loop from underneath, around the standing part, and back down through the loop. Pull the standing part and the bight tight. The bowline makes a fixed loop that does not slip and unties easily after carrying a heavy load.".to_string()
+        } else {
+            format!(
+                "Care of {t}: keep the {t} dry, clean, and stored in a cool place. Check the {t} for wear each season, and replace worn {t} before a trip. "
+            )
+        };
+        body.push_str(&format!(
+            "## Part {i}\n\n{}\n\n",
+            text.repeat(if i == 25 { 4 } else { 9 })
+        ));
+    }
+    write(
+        &pack,
+        "manual.md",
+        &format!(
+            "---\nid: field-manual\ntitle: Field Manual\nsource_url: https://www.example.gov/manual\nlicense: public-domain\n---\n\n{body}"
+        ),
+    );
+    write(
+        &pack,
+        "kit.md",
+        "---\nid: kit\ntitle: Emergency Kit\nsource_url: https://www.example.gov/kit\nlicense: public-domain\n---\n\nStore one gallon of water per person per day for at least three days. Keep a flashlight, a battery radio, and a first aid kit with the water.\n",
+    );
+    let out = tmp.path().join("stick/library");
+    let report = build::build_library(&[pack], &out).unwrap();
+    let lib = Library::open(&report.index, &tmp.path().join("documents.sqlite")).unwrap();
+    (tmp, lib)
+}
+
+const BOWLINE_ANSWER: &str = "To tie a bowline knot, pass the running end up through the small loop from underneath, then around the standing part, and back down through the loop. Pull it tight. It makes a fixed loop that does not slip and unties easily.";
+
+#[test]
+fn an_article_the_model_never_saw_is_never_cited() {
+    let (_tmp, lib) = grounding_env();
+    let manual = lib.read_article("field-manual").unwrap().unwrap();
+    assert!(manual.passages.len() > 20, "{}", manual.passages.len());
+    // The model only read the kit article. The answer matches the manual word for
+    // word, but the manual was never shown, so nothing is cited.
+    let mut t = CitationTracker::new();
+    tools::execute(&lib, &mut t, "read_article", r#"{"id": "kit"}"#);
+    assert!(t.grounded_sources(&lib, BOWLINE_ANSWER).unwrap().is_empty());
+    // Showing an article to the user is not the model reading it.
+    tools::execute(&lib, &mut t, "show_article", r#"{"id": "field-manual"}"#);
+    assert!(t.grounded_sources(&lib, BOWLINE_ANSWER).unwrap().is_empty());
+}
+
+#[test]
+fn an_opened_long_article_is_scored_on_the_text_shown_not_the_whole_article() {
+    let (_tmp, lib) = grounding_env();
+    let knots = lib
+        .read_article("field-manual")
+        .unwrap()
+        .unwrap()
+        .passages
+        .iter()
+        .find(|p| p.text.contains("bowline"))
+        .map(|p| p.index)
+        .unwrap();
+    // Opened at the start: the knot passage is far past what read_article returned.
+    let mut t = CitationTracker::new();
+    let out = tools::execute(&lib, &mut t, "read_article", r#"{"id": "field-manual"}"#);
+    assert!(
+        !out.content.contains("bowline"),
+        "window reached the knot passage"
+    );
+    assert!(t.grounded_sources(&lib, BOWLINE_ANSWER).unwrap().is_empty());
+    // An unrelated answer after opening the long article: not cited either.
+    let general = "The capital of Australia is Canberra, chosen as a compromise between Sydney and Melbourne.";
+    assert!(t.grounded_sources(&lib, general).unwrap().is_empty());
+
+    // Opened at the knot passage: cited, and linked at that passage.
+    let args = serde_json::json!({ "id": "field-manual", "passage": knots }).to_string();
+    tools::execute(&lib, &mut t, "read_article", &args);
+    let cited = t.grounded_sources(&lib, BOWLINE_ANSWER).unwrap();
+    assert_eq!(cited.len(), 1, "{cited:?}");
+    assert_eq!(cited[0].article_id, "field-manual");
+    assert_eq!(cited[0].passage, Some(knots));
+    let report = t.grounding(&lib, BOWLINE_ANSWER).unwrap();
+    assert!(report[0].score >= 0.8, "{report:?}");
+}
+
+#[test]
+fn a_passage_the_answer_quotes_is_cited() {
+    let (_tmp, lib) = grounding_env();
+    let mut t = CitationTracker::new();
+    tools::execute(
+        &lib,
+        &mut t,
+        "search_library",
+        r#"{"query": "gallon water per person"}"#,
+    );
+    assert!(t.opened().is_empty());
+    let answer = "Store one gallon of water per person per day for at least three days, and keep a flashlight and a battery radio with it.";
+    let cited = t.grounded_sources(&lib, answer).unwrap();
+    assert_eq!(
+        cited
+            .iter()
+            .map(|s| s.article_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["kit"]
+    );
+    // A general answer after the same search: no sources.
+    let general = "Pancakes need flour, sugar, baking powder, milk, an egg, and melted butter.";
+    assert!(t.grounded_sources(&lib, general).unwrap().is_empty());
+}

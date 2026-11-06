@@ -38,11 +38,22 @@ pub fn classify(p: &Value, polygon: bool) -> Option<&'static str> {
     if amenity == "clinic" || healthcare == "clinic" {
         return Some("clinic");
     }
+    // Only tags that say the water is for drinking count as drinking water. Wells,
+    // tanks, and water points are "water_source": the map does not know if they are
+    // safe to drink.
+    let drinking_tag = t("drinking_water") == "yes";
+    let water_feature = amenity == "water_point"
+        || emergency == "water_tank"
+        || matches!(man_made, "water_well" | "water_tap")
+        || natural == "spring";
+    if amenity == "drinking_water" || (drinking_tag && water_feature) {
+        return Some("drinking_water");
+    }
     match amenity {
         "fuel" => return Some("fuel"),
         "police" => return Some("police"),
         "fire_station" => return Some("fire_station"),
-        "drinking_water" | "water_point" => return Some("drinking_water"),
+        "water_point" => return Some("water_source"),
         "shelter"
             if matches!(
                 t("shelter_type"),
@@ -53,11 +64,15 @@ pub fn classify(p: &Value, polygon: bool) -> Option<&'static str> {
         }
         _ => {}
     }
-    if t("social_facility") == "shelter" || emergency == "assembly_point" {
+    if t("social_facility") == "shelter" {
         return Some("shelter");
     }
+    // A meeting place for evacuations, not a shelter.
+    if emergency == "assembly_point" {
+        return Some("assembly_point");
+    }
     if emergency == "water_tank" || man_made == "water_well" {
-        return Some("drinking_water");
+        return Some("water_source");
     }
     match natural {
         "spring" => return Some("spring"),
@@ -138,8 +153,10 @@ fn ring_centroid(ring: &Value) -> Option<(f64, f64)> {
 /// Default name for unnamed features worth finding by kind.
 pub fn fallback_name(kind: &str) -> Option<&'static str> {
     match kind {
-        "drinking_water" => Some("Drinking water"),
-        "spring" => Some("Spring"),
+        "drinking_water" => Some("Drinking water (as mapped)"),
+        "water_source" => Some("Water source (may not be drinkable)"),
+        "spring" => Some("Spring (may not be drinkable)"),
+        "assembly_point" => Some("Assembly point"),
         "shelter" => Some("Shelter"),
         "fuel" => Some("Gas station"),
         "pharmacy" => Some("Pharmacy"),
@@ -251,9 +268,47 @@ mod tests {
         );
         assert_eq!(classify(&json!({"natural":"water"}), true), Some("water"));
         assert_eq!(classify(&json!({"natural":"water"}), false), None);
+        // Only drinking-water tags mean drinking water.
+        assert_eq!(
+            classify(&json!({"amenity":"drinking_water"}), false),
+            Some("drinking_water")
+        );
+        assert_eq!(
+            classify(
+                &json!({"man_made":"water_well","drinking_water":"yes"}),
+                false
+            ),
+            Some("drinking_water")
+        );
         assert_eq!(
             classify(&json!({"man_made":"water_well"}), false),
-            Some("drinking_water")
+            Some("water_source")
+        );
+        assert_eq!(
+            classify(&json!({"emergency":"water_tank"}), false),
+            Some("water_source")
+        );
+        assert_eq!(
+            classify(&json!({"amenity":"water_point"}), false),
+            Some("water_source")
+        );
+        assert_eq!(
+            classify(&json!({"natural":"spring"}), false),
+            Some("spring")
+        );
+        // drinking_water=yes on something that is not a water feature is ignored.
+        assert_eq!(
+            classify(&json!({"amenity":"toilets","drinking_water":"yes"}), false),
+            None
+        );
+        assert_eq!(
+            classify(&json!({"emergency":"assembly_point"}), false),
+            Some("assembly_point")
+        );
+        assert_eq!(fallback_name("assembly_point"), Some("Assembly point"));
+        assert_eq!(
+            fallback_name("water_source"),
+            Some("Water source (may not be drinkable)")
         );
         assert_eq!(classify(&json!({"shop":"bakery"}), false), None);
     }

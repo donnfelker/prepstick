@@ -1,7 +1,7 @@
 # Sources decided by word overlap, filler trimmed from general answers
 
 - Date: 2026-11-05
-- Status: accepted
+- Status: superseded by 2026-11-05-grounded-sources-by-shown-passages.md
 
 ## Decision
 

@@ -188,6 +188,59 @@ impl AnswerTools for RealAnswer {
         prepstick_library::tools::execute(&self.lib, &mut self.tracker, name, arguments)
     }
     fn sources(&self, answer: &str) -> anyhow::Result<Vec<Source>> {
-        self.tracker.grounded_sources(&self.lib, answer)
+        let report = self.tracker.grounding(&self.lib, answer)?;
+        dump_grounding(&self.tracker, answer);
+        // One line per answer, so the threshold can be re-measured from the log.
+        if !report.is_empty() {
+            let scores: Vec<String> = report
+                .iter()
+                .map(|g| {
+                    format!(
+                        "{}#{}={:.3}/{}{}",
+                        g.article_id,
+                        g.passage,
+                        g.score,
+                        g.distinctive,
+                        if g.is_source() { "*" } else { "" }
+                    )
+                })
+                .collect();
+            tracing::info!("grounding: {}", scores.join(" "));
+        }
+        prepstick_library::citations::sources_for(&self.lib, &report)
+    }
+}
+
+/// Measurement aid: with `PREPSTICK_GROUNDING_DUMP=<file>` set, append one JSON line per
+/// answer (the answer and every passage shown to the model) so the sources threshold
+/// can be re-measured offline. Off by default; nothing is written without the variable.
+fn dump_grounding(tracker: &CitationTracker, answer: &str) {
+    let Some(path) = std::env::var_os("PREPSTICK_GROUNDING_DUMP") else {
+        return;
+    };
+    let shown: Vec<Value> = tracker
+        .shown()
+        .iter()
+        .map(|p| {
+            serde_json::json!({
+                "article_id": p.article_id,
+                "passage": p.passage,
+                "view": p.view,
+                "text": p.text,
+            })
+        })
+        .collect();
+    let line = serde_json::json!({
+        "answer": answer,
+        "general": tracker.is_general(),
+        "shown": shown,
+    });
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{line}");
     }
 }

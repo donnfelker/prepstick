@@ -297,6 +297,34 @@ impl Library {
         }))
     }
 
+    /// How many passages (bundled library plus user documents) contain each word, and
+    /// the total passage count. Words go through the index's own tokenizer (porter
+    /// stemming), so "waters" counts passages with "water". Used to weight answer
+    /// words by rarity when deciding sources (see `citations`).
+    pub fn word_frequencies(&self, words: &[String]) -> anyhow::Result<(u64, Vec<u64>)> {
+        let mut total = 0u64;
+        let mut counts = vec![0u64; words.len()];
+        let dbs = self.bundled.iter().chain(std::iter::once(&self.documents));
+        for db in dbs {
+            let conn = lock(db);
+            total +=
+                conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get::<_, i64>(0))? as u64;
+            let mut stmt = conn
+                .prepare_cached("SELECT COUNT(*) FROM passages_fts WHERE passages_fts MATCH ?1")?;
+            for (i, w) in words.iter().enumerate() {
+                let clean: String = w.chars().filter(|c| c.is_alphanumeric()).collect();
+                if clean.is_empty() {
+                    continue;
+                }
+                let n: i64 = stmt
+                    .query_row([format!("\"{clean}\"")], |r| r.get(0))
+                    .unwrap_or(0);
+                counts[i] += n.max(0) as u64;
+            }
+        }
+        Ok((total, counts))
+    }
+
     /// Metadata for one article, without its passages.
     pub fn article_info(&self, id: &str) -> anyhow::Result<Option<ArticleInfo>> {
         match self.db_for(id) {

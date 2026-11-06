@@ -31,7 +31,6 @@
   let { focus }: { focus: MapFocus } = $props();
 
   const TOGGLES_KEY = 'prepstick.map.toggles';
-  const ATTRIBUTION = '© OpenStreetMap contributors';
 
   let container = $state<HTMLDivElement>();
   let map: MlMap | null = null;
@@ -266,10 +265,13 @@
   const KIND_LABEL: Record<string, string> = {
     hospital: 'Hospital',
     shelter: 'Shelter site (listed; may not be open)',
-    drinking_water: 'Drinking water',
-    water_point: 'Drinking water',
-    water_well: 'Well',
-    spring: 'Spring',
+    assembly_point: 'Assembly point',
+    drinking_water: 'Drinking water (as mapped)',
+    water_source: 'Water source (may not be drinkable)',
+    water_point: 'Water source (may not be drinkable)',
+    water_well: 'Well (may not be drinkable)',
+    water_tank: 'Water tank (may not be drinkable)',
+    spring: 'Spring (may not be drinkable)',
     pharmacy: 'Pharmacy',
     fuel: 'Fuel',
     police: 'Police',
@@ -408,6 +410,8 @@
     return KIND_LABEL[kind] ?? kind.replace(/_/g, ' ');
   }
 
+  // Credits come from each region pack's region-<id>.json (map-build writes them).
+  const attribution = $derived([...new Set(regions.flatMap((r) => r.attribution))].join(' · '));
   const totalMb = $derived(regions.reduce((s, r) => s + r.size_bytes, 0) / 1e6);
 </script>
 
@@ -465,6 +469,18 @@
       <div class="hint" role="status">
         {mode === 'pin' ? 'Tap the map where the pin should go.' : 'Tap the map where you are. The app has no GPS, so place it yourself.'}
         <button type="button" class="btn small" onclick={() => (mode = null)}>Cancel</button>
+      </div>
+    {/if}
+
+    {#if focusPoint && !mode && !draft && !actionError}
+      <div class="hint" role="status">
+        {focusPoint.name || 'This place'}
+        <button
+          type="button"
+          class="btn small"
+          onclick={() => focusPoint && (draft = { lat: focusPoint.lat, lon: focusPoint.lon, name: focusPoint.name, note: '' })}
+        >Save as pin</button>
+        <button type="button" class="btn small" aria-label="Close" onclick={() => { focusPoint = null; setData('focus', focusData()); }}>Close</button>
       </div>
     {/if}
 
@@ -532,7 +548,7 @@
         <span class="coords">{readout.lat.toFixed(5)}, {readout.lon.toFixed(5)}</span>
       {/if}
     </div>
-    <div class="attrib">{ATTRIBUTION} · USGS · FEMA</div>
+    <div class="attrib">{attribution}</div>
   </div>
 </div>
 

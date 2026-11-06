@@ -3,14 +3,12 @@
 
 import { api, ApiError, isAbort } from './api';
 import { app } from './app.svelte';
-import type { Message, MessageStatus, ShowPlace, Source } from './types';
+import type { Message, MessageStatus, Source } from './types';
 
 export interface UiMessage extends Message {
   streaming?: boolean;
   toolLabel?: string | null;
   errorMessage?: string | null;
-  /** Places the model found with find_place (this session only; not saved). */
-  places?: ShowPlace[];
 }
 
 let tempId = 0;
@@ -87,7 +85,9 @@ export class ChatSession {
             app.panel = { articleId: ev.data.article_id, passage: ev.data.passage ?? null };
             break;
           case 'show_place':
-            m.places = [...(m.places ?? []), ev.data];
+            if (!(m.places ?? []).some((p) => p.lat === ev.data.lat && p.lon === ev.data.lon && p.name === ev.data.name)) {
+              m.places = [...(m.places ?? []), ev.data];
+            }
             break;
           case 'delta':
             m.toolLabel = null;
@@ -132,7 +132,11 @@ export class ChatSession {
 function describeError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.code === 'engine_not_ready') return 'The model is still loading. Try again in a moment.';
-    if (e.code === 'no_model') return 'Chat is not available here. You can still browse and search the library.';
+    if (e.code === 'no_model') {
+      return app.status?.host_tier === 'library_only'
+        ? 'This computer does not have enough memory for the chat model. You can still browse and search the library.'
+        : 'This stick has no chat model. You can still browse and search the library.';
+    }
     return e.message;
   }
   if (e instanceof TypeError) return 'Lost contact with Prep Stick. Check that the stick is still plugged in.';

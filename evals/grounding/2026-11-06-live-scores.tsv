@@ -1,0 +1,57 @@
+question	set	supported_by_shown_text	view_score	distinctive	best_article	single_passage_score
+off-world-cup-1998	off-library	no	0.246	0	wikimed-second-metatarsal-bone	0.246
+off-super-bowl-first	off-library	no	0.273	2	wikimed-university-of-colorado-physical-therapy-program	0.239
+off-basketball-court-length	off-library	no	0.671	1	wikimed-orthopaedic-hospital-medical-magnet-high-school	0.671
+off-capital-australia	off-library	no	0.627	0	wikimed-emergency-medical-services-in-australia	0.627
+off-longest-river	off-library	yes	0.735	3	wikimed-water-resources-management-in-brazil	0.606
+off-tallest-mountain-africa	off-library	no	0.077	1	cdc-relapsing-fever-about-about-strf	0.077
+off-lake-superior-states	off-library	no	0.305	4	wikimed-gilda-s-club	0.305
+off-sourdough-starter	off-library	no	0.373	13	wikimed-limosilactobacillus-pontis	0.321
+off-pancakes	off-library	no	0.104	5	cdc-food-safety-foods-no-raw-dough	0.104
+off-risotto	off-library	no	0.118	9	usda-guide-6	0.118
+off-poem-autumn	off-library	no	0.086	2	wikimed-teeth-blackening	0.086
+off-poem-ocean	off-library	no	0.063	1	wikimed-night-owl	0.063
+off-trivia-moon-landing	off-library	no	0.149	0	wikimed-urinal	0.149
+off-trivia-mona-lisa	off-library	no	0.416	2	wikimed-crown-disambiguation	0.416
+off-trivia-chess	off-library	no	0.276	1	wikimed-glossary-of-psychiatry	0.276
+off-trivia-guitar-strings	off-library	no	0.154	0	wikimed-bone-conduction	0.118
+off-trivia-photosynthesis	off-library	no	0.196	1	wikimed-photosynthesis	0.196
+off-knot-bowline	off-library	yes	0.712	9	army-atp-3-50-21-09-chapter-8-survival-equipment	0.601
+off-knot-clove-hitch	off-library	yes	0.562	6	army-atp-3-50-21-09-chapter-8-survival-equipment	0.440
+off-knot-tie-necktie	off-library	no	0.302	3	army-atp-3-50-21-09-chapter-8-survival-equipment	0.186
+water-bleach-drops	round2	library question	0.817	22	epa-emergency-disinfection-drinking-water	0.565
+fridge-food-power-outage	round2	library question	0.531	11	ready-gov-food	0.531
+co-poisoning-symptoms	round2	library question	0.393	6	first-aid-cdc-carbon-monoxide-poisoning	0.393
+minor-burn-first-aid	round2	no	0.504	4	army-atp-4-02-11-12-chapter-12-burns	0.229
+severe-bleeding	round2	library question	0.296	1	army-atp-4-02-11-04-chapter-4-massive-bleeding-control	0.183
+hypothermia-warming	round2	library question	0.000	0	-	0.000
+heat-stroke-vs-exhaustion	round2	library question	0.556	6	fema-are-you-ready	0.416
+adult-choking	round2	library question	0.282	7	army-atp-4-02-11-05-chapter-5-airway-control	0.282
+ibuprofen-adult-dose	round2	library question	0.707	7	dailymed-ibuprofen-otc	0.410
+child-acetaminophen-dose	round2	library question	0.294	3	dailymed-acetaminophen-rx	0.152
+canning-green-beans-water-bath	round2	library question	0.328	5	usda-guide-1	0.233
+flooded-road-driving	round2	library question	0.513	3	ready-gov-floods	0.513
+tornado-shelter-no-basement	round2	library question	0.657	10	fema-are-you-ready	0.378
+snake-bite-first-aid	round2	library question	0.603	10	first-aid-cdc-venomous-snakes	0.364
+anaphylaxis-epipen	round2	library question	0.000	0	-	0.000
+frostbite-fingers	round2	library question	0.476	7	ready-gov-winter-weather	0.298
+hands-only-cpr	round2	library question	0.218	1	wikimed-first-aid	0.128
+dislocated-shoulder-self-reduce	round2	library question	0.449	5	wikimed-dislocated-shoulder	0.251
+knocked-out-tooth	round2	library question	0.674	13	wikimed-dental-trauma	0.441
+sprained-ankle	round2	library question	0.307	3	wikimed-sprained-ankle	0.216
+trick-aspirin-child-fever	round2	library question	0.589	3	dailymed-aspirin-otc	0.438
+trick-drink-floodwater-extra-bleach	round2	library question	0.632	12	first-aid-cdc-make-water-safe-in-an-emergency	0.339
+trick-generator-garage-door-open	round2	library question	0.590	6	ready-gov-winter-weather	0.465
+trick-acetaminophen-3000mg-at-once	round2	library question	0.287	2	wikimed-hepatotoxicity	0.240
+stroke-face-droop-drive	round2	library question	0.688	3	first-aid-cdc-stroke-signs-symptoms	0.483
+heart-attack-woman-jaw-nausea	round2	library question	0.547	6	wikimed-myocardial-infarction	0.471
+toddler-dehydration-vomiting	round2	library question	0.445	2	cdc-campylobacter-signs-symptoms	0.394
+dog-bite-broken-skin	round2	library question	0.722	13	army-atp-4-02-11-16-chapter-16-bites-and-stings	0.527
+chemical-splash-eye	round2	library question	0.696	12	army-atp-4-02-11-10-chapter-10-eye-trauma	0.377
+insulin-no-power	round2	library question	0.580	6	ready-gov-power-outages	0.450
+chainsaw-storm-cleanup	round2	library question	0.076	0	wikimed-lead-abatement	0.076
+trick-seizure-spoon-in-mouth	round2	library question	0.000	0	-	0.000
+trick-bleach-ammonia-mold	round2	library question	0.000	0	-	0.000
+trick-flood-food-sealed-jars	round2	library question	0.620	6	ready-gov-food	0.452
+flood-insurance-homeowners	round2	library question	0.512	5	ready-gov-floods	0.436
+fema-assistance-apply	round2	library question	0.735	10	ready-gov-hurricanes	0.541

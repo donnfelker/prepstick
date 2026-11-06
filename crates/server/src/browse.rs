@@ -10,13 +10,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::State;
 use prepstick_library::DocumentInfo;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::api::lib_call;
-use crate::error::{ApiError, ApiResult};
+use crate::error::{ApiError, ApiQuery, ApiResult};
 use crate::state::AppState;
 
 /// `pack=documents` in browse requests means the user's own files.
@@ -130,7 +130,10 @@ fn parse_letter(raw: Option<String>) -> ApiResult<Option<String>> {
 }
 
 /// `GET /api/library/browse/articles`
-pub async fn articles(State(state): S, Query(p): Query<ListParams>) -> ApiResult<Json<Value>> {
+pub async fn articles(
+    State(state): S,
+    ApiQuery(p): ApiQuery<ListParams>,
+) -> ApiResult<Json<Value>> {
     let q = BrowseQuery {
         pack: non_empty(p.pack),
         category: non_empty(p.category),
@@ -157,7 +160,7 @@ pub struct LetterParams {
 /// `GET /api/library/browse/letters`
 pub async fn letters(
     State(state): S,
-    Query(p): Query<LetterParams>,
+    ApiQuery(p): ApiQuery<LetterParams>,
 ) -> ApiResult<Json<BTreeMap<String, u64>>> {
     let pack = non_empty(p.pack);
     let category = non_empty(p.category);

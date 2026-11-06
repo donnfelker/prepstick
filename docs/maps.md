@@ -29,11 +29,11 @@ Several regions can sit side by side; the app lists every `<kind>-<region>` file
 | basemap | `landuse` | residential, industrial, parks, protected areas, cemeteries; `kind`, `name` |
 | basemap | `roads` | motorway to residential from z5 to z12, service roads, tracks, trails at z13; `kind`, `name`, `ref`, `link`, `bridge`, `tunnel` |
 | basemap | `places` | city, town, village, hamlet, suburb, neighbourhood, locality; `kind`, `name`, `population` |
-| basemap | `pois` | hospital, pharmacy, fuel, police, fire_station, shelter, drinking_water, water_point, spring, water_well, peak; `kind`, `name`, `ele` |
+| basemap | `pois` | hospital, pharmacy, fuel, police, fire_station, shelter, assembly_point, drinking_water, water_point, water_tank, spring, water_well, peak (the raw OSM tag value); `kind`, `name`, `ele`. The UI labels only `drinking_water` as "Drinking water (as mapped)"; water points, tanks, wells, and springs say "may not be drinkable" |
 | contours | `contours` | `ele_ft` (integer), `idx` (true every 200 ft); index lines from z10, all lines from z12 |
 | overlays | `flood_zones` | FEMA NFHL special flood hazard areas; `kind` = `1pct`, `floodway`, or `0.2pct`; `zone` |
 | overlays | `shelters` | FEMA National Shelter System sites and OSM shelters; `name`, `source`, `capacity` |
-| overlays | `hospitals`, `water_sources`, `water_bodies` | from OSM; `kind`, `name`, `source` |
+| overlays | `hospitals`, `water_sources`, `water_bodies` | from OSM; `kind`, `name`, `source`. `water_sources` kinds: `drinking_water` (`amenity=drinking_water`, or `drinking_water=yes` on a well, tap, tank, water point, or spring), `water_source` (wells, tanks, water points without that tag), `spring` |
 
 No buildings and no administrative boundaries.
 

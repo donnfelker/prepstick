@@ -9,6 +9,7 @@ use axum::extract::{Path, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use prepstick_library::citations::Source;
+use prepstick_maps::ShowPlace;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -143,6 +144,7 @@ fn start_stream(
         assistant_id: assistant.id,
         tx,
         cancel,
+        places: std::sync::Mutex::new(Vec::new()),
     };
     state.tasks.spawn(job.run());
     let stream = async_stream::stream! {
@@ -166,6 +168,8 @@ struct Job {
     assistant_id: String,
     tx: mpsc::Sender<Event>,
     cancel: CancellationToken,
+    /// Places `find_place` showed during this answer, saved with it.
+    places: std::sync::Mutex<Vec<ShowPlace>>,
 }
 
 enum Outcome {
@@ -214,12 +218,22 @@ impl Job {
         let _ = self.tx.send(ev).await;
     }
 
+    fn places(&self) -> Vec<ShowPlace> {
+        self.places.lock().map(|p| p.clone()).unwrap_or_default()
+    }
+
+    /// Save the answer. With `sources` (the answer ended), also save its sources and
+    /// the places `find_place` found.
     async fn save(&self, content: String, status: &'static str, sources: Option<Vec<Source>>) {
         let id = self.assistant_id.clone();
+        let places = self.places();
         if let Err(e) = self
             .state
             .db
-            .call(move |c| db::update_message(c, &id, &content, status, sources.as_deref()))
+            .call(move |c| {
+                let done = sources.as_deref().map(|s| (s, places.as_slice()));
+                db::update_message(c, &id, &content, status, done)
+            })
             .await
         {
             tracing::error!("saving assistant message failed: {e:#}");
@@ -341,6 +355,11 @@ impl Job {
                     let (content, show) =
                         crate::maps_api::find_place(&self.state, &call.arguments).await;
                     if let Some(place) = show {
+                        if let Ok(mut p) = self.places.lock()
+                            && !p.contains(&place)
+                        {
+                            p.push(place.clone());
+                        }
                         self.send(event("show_place", json!(place))).await;
                     }
                     messages.push(json!({
@@ -572,6 +591,7 @@ mod tests {
             role: role.into(),
             content: content.into(),
             sources: vec![],
+            places: vec![],
             created_at: String::new(),
             status: "complete".into(),
         }

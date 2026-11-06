@@ -32,7 +32,7 @@ Fetching is polite: one request at a time with a 0.6 second pause, a User-Agent 
 
 | Pack | Articles | Passages | Passage text | Pack folder on stick |
 |---|---:|---:|---:|---:|
-| Essentials (`essentials-2026-11-05`) | 65,828 | 475,294 | 464 MB | 635 MB |
+| Essentials (`essentials-2026-11-05`) | 65,799 (65,828 before the 2026-11-05 manual removals) | 474,498 | 463 MB | 605 MB |
 | MedlinePlus (`medlineplus-2026-11-05`) | 1,320 | 4,740 | 4.3 MB | 7.9 MB |
 
 Built index `library/index/library.sqlite`: **902 MB** (passages table 549 MB, FTS5 data 253 MB, articles and browse indexes 35 MB). `library/LICENSES.md`: 17.9 MB (one row per article). Whole `library/` folder: **1.56 GB**, well under the plan's 3 to 4 GB estimate for Essentials. The build took 30 seconds and 670 MB of RAM on an M-series Mac.
@@ -169,21 +169,21 @@ Skipped:
 - **DailyMed**: `dextrose` had no prescription or OTC label under that exact generic name, so 246 names gave 287 labels. Combination products appear only where the list names the combination.
 - **Wikipedia Full pack**: not built (see below).
 
-## Search quality check (2026-11-05)
+## Search quality check (rerun 2026-11-06)
 
-`library-build search --index dev-stick/library/index/library.sqlite -n 6 <query>` on the built Essentials + MedlinePlus index, warm cache, M-series Mac SSD. Top results:
+`library-build search --index dev-stick/library/index/library.sqlite -n 6 <query>` on the current Essentials + MedlinePlus index (after the safety fixes: current manuals only, CDC first aid pages, synonyms), warm cache, M3 Max SSD. Top results:
 
 | Query | Time | Top results |
 |---|---:|---|
-| water purification | 69 ms | ATP 3-50.21 ch. 3 Water (chemical purification, boiling), FM 21-76 ch. 6 Water Procurement, FM 21-76 survival kits |
-| burns first aid | 44 ms | FM 4-25.11 ch. 3 First Aid for Burns, ATP 4-02.11 ch. 12 Burns |
-| ibuprofen dosage | 10 ms | Ibuprofen Rx label "Dosage and directions", Ibuprofen OTC label directions, then contraindications and overdose |
-| carbon monoxide | 68 ms | EPA CO and indoor air, FM 21-76 cold weather (CO in shelters), MedlinePlus CO Poisoning, Ready.gov Winter Weather, WikiMed CO poisoning |
-| canning botulism | 121 ms | MedlinePlus Botulism, CDC Home-Canned Foods, CDC About Botulism, CDC Botulism Prevention |
-| hypothermia | 6 ms | ATP 4-02.11 ch. 8 Hypothermia Control (several passages), then WikiMed Hypothermia |
-| how much bleach per gallon of water | 39 ms | Ready.gov Water ("1/8 teaspoon of bleach per gallon"), EPA Emergency Disinfection of Drinking Water, ATP 3-50.21 chlorine bleach |
+| water purification | 110 ms | ATP 3-50.21 ch. 3 Water (chemical purification; boiling, sunlight, filters), then WikiMed Portable water purification |
+| burns first aid | 72 ms | ATP 4-02.11 ch. 12 Burns (a short "Tier 2 Skills" heading passage first, then thermal burn care), ATP 4-02.11 ch. 19 (incendiary burns), ch. 10 chemical burns of the eye |
+| ibuprofen dosage | 39 ms | Ibuprofen Rx label "Dosage and directions", Ibuprofen OTC label directions, then MedlinePlus pages that mention ibuprofen |
+| carbon monoxide | 37 ms | EPA CO and indoor air ("Put portable generators outside"), CDC CO Poisoning Basics, MedlinePlus CO Poisoning, Ready.gov Winter Weather (generators 20 feet from windows), WikiMed CO poisoning |
+| canning botulism | 112 ms | CDC About Botulism, CDC Botulism Prevention, MedlinePlus Botulism, CDC risk factors, CDC Home-Canned Foods |
+| hypothermia | 44 ms | ATP 4-02.11 ch. 8 Hypothermia Control (two passages), ATP 4-02.11 ch. 17 (afterdrop), MedlinePlus Hypothermia, Ready.gov Avalanche, WikiMed Hypothermia |
+| how much bleach per gallon of water | 71 ms | Ready.gov Water ("1/8 teaspoon of bleach per gallon"), CDC kiddie pool and norovirus cleaning solutions, EPA Emergency Disinfection of Drinking Water (8 drops of 6% bleach), FEMA Are You Ready?, CDC How to Make Water Safe |
 
-All seven put an on-topic official source first. Two fixes came out of this check: Army and USDA documents hosted off .gov now carry the official weight (1.5), and one article can hold at most two places in a result list while other articles match (before this, "carbon monoxide" returned six passages of one EPA page). Known gaps: the USDA canning guide does not rank for "canning botulism" because it says "botulinum" and "canned"; "purification" does not match "purify" (porter stems differ).
+All seven put an on-topic official source first. Weak spots: "burns first aid" leads with a heading-only passage; "how much bleach per gallon of water" ranks two CDC cleaning-solution passages (much stronger bleach mixes, not for drinking water) above the EPA drinking water table. The USDA canning guide still does not rank for "canning botulism" (it says "botulinum" and "canned"). Earlier fixes still hold: Army and USDA documents hosted off .gov carry the official weight (1.5), and one article holds at most two places in a result list while other articles match.
 
 ### Safety fixes (2026-11-05, Essentials only index)
 

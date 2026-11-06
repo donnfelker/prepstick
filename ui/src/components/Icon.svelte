@@ -20,6 +20,7 @@
     upload: 'M12 16V4M7 9l5-5 5 5M4 20h16',
     chat: 'M4 5h16v11H9l-5 4V5z',
     alert: 'M12 3l10 18H2L12 3zM12 10v5M12 18h.01',
+    map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',
   };
   let { name, size = 20, label }: { name: string; size?: number; label?: string } = $props();
 </script>

@@ -242,7 +242,7 @@ pub fn parse_article(text: &str) -> Result<SourceArticle> {
     };
     Ok(SourceArticle {
         id: req("id")?,
-        title: req("title")?,
+        title: clean_title(&req("title")?),
         source_url: req("source_url")?,
         license: req("license")?,
         credit: opt("credit"),
@@ -251,6 +251,33 @@ pub fn parse_article(text: &str) -> Result<SourceArticle> {
         category: opt("category"),
         body: body.to_string(),
     })
+}
+
+/// A title with literal quote marks around the whole of it removed, so
+/// `"Aquifex aeolicus"` sorts and browses under A, not "#". Quotes inside a title
+/// (`'The All-Species Living Tree' Project`) are kept.
+pub fn clean_title(title: &str) -> String {
+    const PAIRS: &[(char, char)] = &[
+        ('"', '"'),
+        ('\'', '\''),
+        ('\u{201C}', '\u{201D}'),
+        ('\u{2018}', '\u{2019}'),
+    ];
+    let t = title.trim();
+    for (open, close) in PAIRS {
+        let core = t.trim_start_matches(*open).trim_end_matches(*close);
+        let lead = t.chars().take_while(|c| c == open).count();
+        let trail = t.chars().rev().take_while(|c| c == close).count();
+        if lead > 0
+            && lead == trail
+            && !core.trim().is_empty()
+            && !core.contains(*open)
+            && !core.contains(*close)
+        {
+            return core.trim().to_string();
+        }
+    }
+    t.to_string()
 }
 
 /// Hostname (lowercase, no `www.`, no port) and path of a URL.
@@ -751,6 +778,15 @@ mod tests {
         .unwrap();
         assert_eq!(a.id, "ready-gov-water");
         assert_eq!(a.title, "Water: storage");
+        assert_eq!(clean_title("\"Aquifex aeolicus\""), "Aquifex aeolicus");
+        assert_eq!(clean_title("\"\"Tropheryma\"\""), "Tropheryma");
+        assert_eq!(clean_title("\u{201C}Quoted\u{201D}"), "Quoted");
+        assert_eq!(
+            clean_title("'The All-Species Living Tree' Project"),
+            "'The All-Species Living Tree' Project"
+        );
+        assert_eq!(clean_title("\"A\" and \"B\""), "\"A\" and \"B\"");
+        assert_eq!(clean_title("\"\""), "\"\"");
         assert_eq!(a.weight, Some(1.5));
         assert_eq!(a.credit, None);
         assert_eq!(a.body, "# Water\n\nBody.\n");

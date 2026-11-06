@@ -412,6 +412,29 @@ async fn pins_crud_and_here() {
         )
         .await;
     assert_eq!(s, 400);
+    // Far outside every installed region (Paris): refused with the JSON error.
+    let (s, e) = h
+        .json(
+            reqwest::Method::POST,
+            "/api/maps/pins",
+            Some(json!({ "name": "Far", "lat": 48.85, "lon": 2.35 })),
+        )
+        .await;
+    assert_eq!(s, 400);
+    assert_eq!(e["error"]["code"], "bad_request");
+    let (s, _) = h
+        .json(
+            reqwest::Method::PUT,
+            "/api/maps/here",
+            Some(json!({ "lat": 48.85, "lon": 2.35 })),
+        )
+        .await;
+    assert_eq!(s, 400);
+    let (s, e) = h
+        .json(reqwest::Method::GET, "/api/maps/places?q=x&limit=-5", None)
+        .await;
+    assert_eq!(s, 400);
+    assert_eq!(e["error"]["code"], "bad_request");
 
     let (s, pin) = h
         .json(
@@ -527,6 +550,21 @@ async fn chat_find_place_sends_show_place() {
     assert!((show.1["lat"].as_f64().unwrap() - 35.5776).abs() < 1e-6);
     assert!(show.1["zoom"].as_f64().is_some());
     assert_eq!(names.last(), Some(&"done"));
+
+    // The place is saved with the answer, so it is there after a reload.
+    let (s, msgs) = h
+        .json(
+            reqwest::Method::GET,
+            &format!("/api/chats/{id}/messages"),
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+    let answer = msgs.as_array().unwrap().last().unwrap();
+    assert_eq!(answer["role"], "assistant");
+    assert_eq!(answer["places"][0]["name"], "Mission Hospital");
+    assert_eq!(answer["places"].as_array().unwrap().len(), 1);
+    assert_eq!(msgs[0]["places"], json!([]));
 
     let reqs = h.mock.requests.lock().unwrap();
     // Tool definitions include find_place next to the library tools, and the system

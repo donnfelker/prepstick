@@ -231,9 +231,6 @@ fn search(library: &Library, tracker: &mut CitationTracker, args: &Args) -> Tool
             truncate(&query, 100)
         ));
     }
-    for h in &hits {
-        tracker.record_seen(&h.article_id, h.passage);
-    }
     let mut out = format!("Results for \"{}\":\n", truncate(&query, 100));
     for (i, h) in hits.iter().enumerate() {
         let from = if h.origin == crate::schema::ORIGIN_DOCUMENTS {
@@ -241,6 +238,11 @@ fn search(library: &Library, tracker: &mut CitationTracker, args: &Args) -> Tool
         } else {
             ""
         };
+        let text = truncate(&one_line(&h.text), SEARCH_TEXT_CHARS);
+        // Only passage text counts for sources, not the title: a title shares words
+        // with many answers it does not support.
+        tracker.begin_view();
+        tracker.record_shown(&h.article_id, h.passage, &text);
         out.push_str(&format!(
             "\n[{}] id: {} | passage: {} | {}{}\n{}\n",
             i + 1,
@@ -248,7 +250,7 @@ fn search(library: &Library, tracker: &mut CitationTracker, args: &Args) -> Tool
             h.passage,
             h.title,
             from,
-            truncate(&one_line(&h.text), SEARCH_TEXT_CHARS)
+            text
         ));
     }
     out.push_str("\nCall read_article with an id to read it before you answer.");
@@ -285,8 +287,10 @@ fn read(library: &Library, tracker: &mut CitationTracker, args: &Args) -> ToolOu
             n
         ));
     }
+    tracker.begin_view();
     for p in &article.passages[start..end] {
         let text = truncate(&p.text, READ_BUDGET_CHARS);
+        tracker.record_shown(&article.id, p.index, &text);
         out.push_str(&format!("\n[passage {}]\n{}\n", p.index, text));
     }
     ToolOutput::text(out)

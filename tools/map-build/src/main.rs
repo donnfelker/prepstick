@@ -645,7 +645,7 @@ impl Ctx {
                 let r = match f.kind {
                     "hospital" => hospitals.write(&point, props),
                     "shelter" => shelters.write(&point, props),
-                    "drinking_water" | "spring" => water_src.write(&point, props),
+                    "drinking_water" | "water_source" | "spring" => water_src.write(&point, props),
                     "water" => water_bodies.write(&f.geometry, props),
                     _ => Ok(()),
                 };

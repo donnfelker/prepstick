@@ -1,0 +1,600 @@
+//! Startup, the engine supervisor, and the control loop.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use anyhow::Context;
+use prepstick_common::{
+    ControlEvent, DataPaths, EngineBackend, EngineState, Manifest, ModelEntry, Settings,
+    StickPaths, Tier,
+};
+use prepstick_server::AppConfig;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+use crate::backend;
+use crate::cli::Cli;
+use crate::engine::{self, EngineJob};
+use crate::hardware;
+use crate::integrity::{self, Verdict};
+use crate::logging::{self, SharedLog};
+use crate::model_cache;
+use crate::procguard;
+use crate::profile;
+use crate::selection;
+
+pub const MSG_CHECKING: &str = "Checking model files";
+pub const MSG_COPYING: &str = "Copying the model to this computer";
+pub const MSG_CHECKING_COPY: &str = "Checking the copy on this computer";
+pub const MSG_NO_ENGINE: &str =
+    "Prep Stick has no engine for this computer, so chat is off. The library still works.";
+pub const MSG_NO_MANIFEST: &str = "Prep Stick could not read its model list (models/manifest.json), so chat is off. The library still works.";
+const REMOVAL_POLL: Duration = Duration::from_secs(2);
+
+/// 32 random bytes from the thread-local CSPRNG (ChaCha seeded from the OS), as hex.
+pub fn session_token() -> String {
+    let mut bytes = [0u8; 32];
+    rand::fill(&mut bytes);
+    hex::encode(bytes)
+}
+
+/// Everything the engine task needs, shared across model switches.
+pub struct EngineContext {
+    pub paths: StickPaths,
+    pub data: DataPaths,
+    pub manifest: Manifest,
+    pub order: Vec<EngineBackend>,
+    pub forced: Option<EngineBackend>,
+    pub exe_dir: Option<PathBuf>,
+    pub arch: String,
+    pub engine_log: Option<SharedLog>,
+    /// Where the local model copy goes (`None` to disable).
+    pub local_cache: Option<PathBuf>,
+    /// Engine API key (the session token; see `EngineJob::api_key`).
+    pub api_key: Option<String>,
+}
+
+impl EngineContext {
+    fn pid_file(&self) -> PathBuf {
+        self.data.dir.join("engine.pid")
+    }
+}
+
+/// Run a blocking job that can be stopped through an `AtomicBool`. `None` if cancelled.
+async fn blocking_cancellable<T: Send + 'static>(
+    cancel: &CancellationToken,
+    f: impl FnOnce(&AtomicBool) -> T + Send + 'static,
+) -> Option<T> {
+    let flag = Arc::new(AtomicBool::new(false));
+    let inner = flag.clone();
+    let mut handle = tokio::task::spawn_blocking(move || f(&inner));
+    tokio::select! {
+        r = &mut handle => r.ok(),
+        _ = cancel.cancelled() => {
+            flag.store(true, Ordering::Relaxed);
+            let _ = handle.await;
+            None
+        }
+    }
+}
+
+fn loading(model_id: &str, progress: f32, message: &str) -> EngineState {
+    EngineState::Loading {
+        model_id: model_id.to_string(),
+        progress: Some(progress),
+        message: message.to_string(),
+    }
+}
+
+/// Verify a file, publishing progress. `None` means cancelled.
+async fn verify_file(
+    path: PathBuf,
+    model: &ModelEntry,
+    cache_file: PathBuf,
+    message: &'static str,
+    state: &watch::Sender<EngineState>,
+    cancel: &CancellationToken,
+) -> Option<std::io::Result<Verdict>> {
+    state.send_replace(loading(&model.id, 0.0, message));
+    let tx = state.clone();
+    let (id, sha, size) = (model.id.clone(), model.sha256.clone(), model.size_bytes);
+    blocking_cancellable(cancel, move |flag| {
+        integrity::verify(&path, &sha, size, &cache_file, flag, |p| {
+            tx.send_replace(loading(&id, p, message));
+        })
+    })
+    .await
+}
+
+/// Copy the model to the local cache and verify the copy. Falls back to `None` (run
+/// from the stick) on any problem.
+async fn local_copy(
+    ctx: &EngineContext,
+    src: &Path,
+    model: &ModelEntry,
+    state: &watch::Sender<EngineState>,
+    cancel: &CancellationToken,
+) -> Option<PathBuf> {
+    let dir = ctx.local_cache.clone()?;
+    if std::fs::create_dir_all(&dir).is_err() {
+        tracing::warn!("cannot create {}", dir.display());
+        return None;
+    }
+    let dest = dir.join(&model.file);
+    if model_cache::needs_copy(model.size_bytes, &dest) {
+        if !model_cache::has_room(profile::free_space(&dir), model.size_bytes) {
+            tracing::warn!("not enough room on this computer to copy the model; using the stick");
+            return None;
+        }
+        state.send_replace(loading(&model.id, 0.0, MSG_COPYING));
+        let tx = state.clone();
+        let id = model.id.clone();
+        let (src, d) = (src.to_path_buf(), dir.clone());
+        match blocking_cancellable(cancel, move |flag| {
+            model_cache::copy_model(&src, &d, flag, |p| {
+                tx.send_replace(loading(&id, p, MSG_COPYING));
+            })
+        })
+        .await?
+        {
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!("copying the model failed: {e}; using the stick");
+                return None;
+            }
+        }
+    }
+    let cache_file = dir.join(integrity::CACHE_FILE);
+    match verify_file(
+        dest.clone(),
+        model,
+        cache_file,
+        MSG_CHECKING_COPY,
+        state,
+        cancel,
+    )
+    .await?
+    {
+        Ok(Verdict::Ok { .. }) => Some(dest),
+        other => {
+            tracing::warn!("local model copy failed its check ({other:?}); using the stick");
+            let _ = std::fs::remove_file(&dest);
+            None
+        }
+    }
+}
+
+/// Verify, optionally copy, then supervise the engine for `model`.
+pub async fn prepare_and_run(
+    ctx: Arc<EngineContext>,
+    model: ModelEntry,
+    state: watch::Sender<EngineState>,
+    cancel: CancellationToken,
+) {
+    let repair = &ctx.manifest.repair_url;
+    let stick_path = ctx.paths.model_file(&model.file);
+    let cache_file = ctx.data.dir.join(integrity::CACHE_FILE);
+    let Some(verdict) = verify_file(
+        stick_path.clone(),
+        &model,
+        cache_file,
+        MSG_CHECKING,
+        &state,
+        &cancel,
+    )
+    .await
+    else {
+        return;
+    };
+    let message = match verdict {
+        Ok(Verdict::Ok { hashed }) => {
+            tracing::info!(model = model.id, hashed, "model file verified");
+            None
+        }
+        Ok(Verdict::Cancelled) => return,
+        Ok(Verdict::Missing) => Some(integrity::missing_message(&model.file, repair)),
+        Ok(Verdict::Mismatch) => Some(integrity::mismatch_message(&model.file, repair)),
+        Err(e) => {
+            tracing::error!("cannot read {}: {e}", stick_path.display());
+            Some(integrity::mismatch_message(&model.file, repair))
+        }
+    };
+    if let Some(message) = message {
+        tracing::error!("{message}");
+        state.send_replace(EngineState::Failed { message });
+        return;
+    }
+
+    let mut model_path = stick_path;
+    if Settings::load(&ctx.data.settings()).cache_model_locally {
+        if let Some(p) = local_copy(&ctx, &model_path, &model, &state, &cancel).await {
+            model_path = p;
+        }
+        if cancel.is_cancelled() {
+            return;
+        }
+    }
+
+    let candidates = backend::resolve(
+        &ctx.order,
+        ctx.forced,
+        &ctx.paths,
+        ctx.exe_dir.as_deref(),
+        backend::is_runnable,
+    );
+    if candidates.is_empty() {
+        tracing::error!(
+            "no engine build found under {} for {:?} (forced: {:?})",
+            ctx.paths.bin().display(),
+            ctx.order,
+            ctx.forced
+        );
+        state.send_replace(EngineState::Failed {
+            message: MSG_NO_ENGINE.into(),
+        });
+        return;
+    }
+    let job = EngineJob {
+        model,
+        model_path,
+        candidates,
+        arch: ctx.arch.clone(),
+        engine_log: ctx.engine_log.clone(),
+        pid_file: ctx.pid_file(),
+        api_key: ctx.api_key.clone(),
+    };
+    engine::supervise(job, state, cancel).await;
+}
+
+/// Owns the running engine task and swaps it on model switches.
+pub struct Supervisor {
+    ctx: Arc<EngineContext>,
+    state: watch::Sender<EngineState>,
+    running: Option<(CancellationToken, JoinHandle<()>)>,
+}
+
+impl Supervisor {
+    pub fn new(ctx: Arc<EngineContext>, state: watch::Sender<EngineState>) -> Self {
+        Self {
+            ctx,
+            state,
+            running: None,
+        }
+    }
+
+    pub async fn start(&mut self, model: ModelEntry) {
+        self.stop().await;
+        tracing::info!(model = model.id, "starting model");
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(prepare_and_run(
+            self.ctx.clone(),
+            model,
+            self.state.clone(),
+            cancel.clone(),
+        ));
+        self.running = Some((cancel, task));
+    }
+
+    pub async fn stop(&mut self) {
+        if let Some((cancel, task)) = self.running.take() {
+            cancel.cancel();
+            if tokio::time::timeout(Duration::from_secs(10), task)
+                .await
+                .is_err()
+            {
+                tracing::warn!("engine task did not stop within 10 s");
+            }
+        }
+    }
+}
+
+/// Ctrl-c everywhere, plus SIGTERM and SIGHUP on macOS and Linux.
+struct ShutdownSignals {
+    #[cfg(unix)]
+    term: tokio::signal::unix::Signal,
+    #[cfg(unix)]
+    hup: tokio::signal::unix::Signal,
+}
+
+impl ShutdownSignals {
+    fn new() -> std::io::Result<Self> {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{SignalKind, signal};
+            Ok(Self {
+                term: signal(SignalKind::terminate())?,
+                hup: signal(SignalKind::hangup())?,
+            })
+        }
+        #[cfg(not(unix))]
+        Ok(Self {})
+    }
+
+    async fn wait(&mut self) {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = self.term.recv() => {}
+            _ = self.hup.recv() => {}
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+fn open_browser(url: &str) {
+    if let Err(e) = open::that_detached(url) {
+        tracing::warn!("could not open the browser: {e}");
+        // Shown only when there is a terminal; the address is a per-session secret.
+        eprintln!("Open this address in your browser: {url}");
+    }
+}
+
+pub async fn run(cli: Cli) -> anyhow::Result<()> {
+    let paths = match StickPaths::discover(cli.stick_root.clone()) {
+        Ok(p) => p,
+        Err(e) => {
+            logging::init(&std::env::temp_dir().join("prepstick-logs"), &cli.log_level);
+            tracing::error!("{e}");
+            return Err(e.into());
+        }
+    };
+
+    let profile = profile::choose(
+        &paths.data(),
+        &std::env::temp_dir(),
+        profile::probe_writable,
+        profile::free_space,
+    );
+    let log_path = logging::init(&profile.data.logs(), &cli.log_level);
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        root = %paths.root.display(),
+        data = %profile.data.dir.display(),
+        log = ?log_path,
+        "Prep Stick starting"
+    );
+    if let Some(w) = &profile.warning {
+        tracing::warn!("{w}");
+    } else if profile
+        .free_bytes
+        .is_some_and(|f| f < profile::LOW_FREE_BYTES)
+    {
+        tracing::warn!(
+            "the stick is almost full ({:?} bytes free)",
+            profile.free_bytes
+        );
+    }
+    procguard::kill_stale(&profile.data.dir.join("engine.pid"));
+
+    let (host, accel) = tokio::task::spawn_blocking(hardware::detect)
+        .await
+        .context("hardware detection")?;
+    let host_tier = Tier::from_ram_bytes(host.total_ram_bytes);
+    tracing::info!(
+        os = host.os,
+        arch = host.arch,
+        os_version = ?host.os_version,
+        cpu = host.cpu_brand,
+        avx2 = host.cpu_features.avx2,
+        neon = host.cpu_features.neon,
+        ram = host.total_ram_bytes,
+        gpus = ?host.gpus,
+        ?accel,
+        tier = host_tier.label(),
+        "host detected"
+    );
+
+    let manifest = match Manifest::load(&paths.manifest()) {
+        Ok(m) => Some(m),
+        Err(e) => {
+            tracing::error!("{e}");
+            None
+        }
+    };
+    let settings = Settings::load(&profile.data.settings());
+    let initial_model = manifest.as_ref().and_then(|m| {
+        selection::choose_model(
+            m,
+            host_tier,
+            cli.model.as_deref(),
+            settings.model_id.as_deref(),
+        )
+        .cloned()
+    });
+    let initial_state = match (&manifest, &initial_model) {
+        (None, _) => EngineState::Failed {
+            message: MSG_NO_MANIFEST.into(),
+        },
+        (Some(_), None) => EngineState::NoModel,
+        (Some(_), Some(_)) => EngineState::NotStarted,
+    };
+
+    let (state_tx, state_rx) = watch::channel(initial_state);
+    let (control_tx, mut control_rx) = mpsc::channel::<ControlEvent>(16);
+    let engine_log = logging::open_shared(
+        &profile.data.logs().join("engine.log"),
+        logging::ENGINE_LOG_CAP,
+    )
+    .map_err(|e| tracing::warn!("cannot open engine.log: {e}"))
+    .ok();
+
+    let token = session_token();
+    let server = prepstick_server::start(AppConfig {
+        paths: paths.clone(),
+        data_dir: profile.data.dir.clone(),
+        profile_warning: profile.warning.clone(),
+        session_token: token.clone(),
+        host: host.clone(),
+        host_tier,
+        manifest: manifest.clone(),
+        engine: state_rx,
+        control: control_tx,
+        port: cli.port,
+    })
+    .await
+    .context("starting the app server")?;
+    tracing::info!("app server on {}", server.addr);
+    // The server shows its own loading screen, so open the browser before the engine is up.
+    if cli.no_browser {
+        // Printed, not logged: the URL carries the session token, which stays out of log files.
+        println!("Open Prep Stick at {}", server.browser_url());
+    } else {
+        open_browser(&server.browser_url());
+    }
+
+    let mut supervisor = manifest.clone().map(|manifest| {
+        Supervisor::new(
+            Arc::new(EngineContext {
+                paths: paths.clone(),
+                data: profile.data.clone(),
+                manifest,
+                order: backend::preferred_order(&host.os, accel, host.cpu_features.avx2),
+                forced: cli.backend,
+                exe_dir: std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(Path::to_path_buf)),
+                arch: host.arch.clone(),
+                engine_log,
+                local_cache: model_cache::cache_dir(),
+                api_key: Some(token),
+            }),
+            state_tx.clone(),
+        )
+    });
+    if let (Some(sup), Some(model)) = (supervisor.as_mut(), initial_model) {
+        sup.start(model).await;
+    }
+
+    let mut signals = ShutdownSignals::new().context("installing signal handlers")?;
+    let watch_removal = paths.manifest().is_file();
+    let mut removal = tokio::time::interval(REMOVAL_POLL);
+    removal.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            ev = control_rx.recv() => match ev {
+                Some(ControlEvent::SwitchModel { model_id }) => {
+                    let pick = manifest
+                        .as_ref()
+                        .and_then(|m| selection::runnable(m, host_tier, &model_id))
+                        .cloned();
+                    match (pick, supervisor.as_mut()) {
+                        (Some(model), Some(sup)) => sup.start(model).await,
+                        _ => tracing::warn!("ignoring switch to {model_id}: not runnable here"),
+                    }
+                }
+                Some(ControlEvent::Quit) => {
+                    tracing::info!("quit requested");
+                    break;
+                }
+                None => {
+                    tracing::warn!("app server dropped its control channel");
+                    break;
+                }
+            },
+            _ = signals.wait() => {
+                tracing::info!("stop signal received");
+                break;
+            }
+            _ = removal.tick(), if watch_removal => {
+                if !paths.manifest().exists() {
+                    tracing::warn!("the stick was removed; stopping");
+                    break;
+                }
+            }
+        }
+    }
+
+    if let Some(sup) = supervisor.as_mut() {
+        sup.stop().await;
+    }
+    state_tx.send_replace(EngineState::NotStarted);
+    if let Err(e) = server.shutdown().await {
+        tracing::warn!("app server shutdown: {e}");
+    }
+    tracing::info!("Prep Stick stopped");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_is_64_hex_and_random() {
+        let a = session_token();
+        let b = session_token();
+        assert_eq!(a.len(), 64);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    fn dev_stick() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dev-stick")
+    }
+
+    /// Starts the real engine from `dev-stick/` and waits for Ready.
+    /// Run with `cargo test -p prepstick-launcher -- --ignored real_engine`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs dev-stick/ with a real engine and model"]
+    async fn real_engine_reaches_ready() {
+        let paths = StickPaths::new(dev_stick());
+        let manifest = Manifest::load(&paths.manifest()).expect("dev-stick manifest");
+        let model = manifest.models.first().expect("a model").clone();
+        let data_dir = tempfile::tempdir().unwrap();
+        let data = DataPaths::new(data_dir.path());
+        let (host, accel) = hardware::detect();
+        let key = session_token();
+        let ctx = Arc::new(EngineContext {
+            order: backend::preferred_order(&host.os, accel, host.cpu_features.avx2),
+            paths,
+            data: data.clone(),
+            manifest,
+            forced: None,
+            exe_dir: None,
+            arch: host.arch.clone(),
+            engine_log: logging::open_shared(&data.logs().join("engine.log"), 1 << 20).ok(),
+            local_cache: None,
+            api_key: Some(key.clone()),
+        });
+        let (tx, mut rx) = watch::channel(EngineState::NotStarted);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(prepare_and_run(ctx, model, tx, cancel.clone()));
+        let mut saw_checking = false;
+        let ready = tokio::time::timeout(Duration::from_secs(600), async {
+            loop {
+                rx.changed().await.unwrap();
+                let s = rx.borrow().clone();
+                match s {
+                    EngineState::Loading { ref message, .. } if message == MSG_CHECKING => {
+                        saw_checking = true
+                    }
+                    EngineState::Ready { .. } => return s,
+                    EngineState::Failed { .. } => panic!("engine failed: {s:?}"),
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("ready in time");
+        assert!(saw_checking);
+        let url = ready.base_url().unwrap().to_string();
+        let body = reqwest::get(format!("{url}/health")).await.unwrap();
+        assert!(body.status().is_success());
+        // The API needs the key; /health does not.
+        let client = reqwest::Client::new();
+        let models = format!("{url}/v1/models");
+        let denied = client.get(&models).send().await.unwrap();
+        assert_eq!(denied.status().as_u16(), 401);
+        let allowed = client.get(&models).bearer_auth(&key).send().await.unwrap();
+        assert!(allowed.status().is_success());
+        assert!(data.dir.join(integrity::CACHE_FILE).is_file());
+        cancel.cancel();
+        task.await.unwrap();
+        // The engine is gone after cancel.
+        assert!(reqwest::get(format!("{url}/health")).await.is_err());
+    }
+}

@@ -482,53 +482,317 @@ pub fn local_link(article_id: &str, passage: Option<u32>) -> String {
 
 /// True when `sentence` only says the library had nothing, like "The library doesn't
 /// cover this." The server hides such an opening sentence: the UI's general-answer
-/// warning already says it. A sentence that goes on to answer ("...but FEMA says")
-/// is not a decline and is kept.
+/// warning already says it.
+///
+/// The match is anchored: the sentence must open with the library (or the articles,
+/// the search, "I couldn't find", "There is no") and say it lacks something within a
+/// few words of that opening. A sentence that goes on to answer ("...but FEMA says",
+/// "..., it says one minute") is not a decline. Content that only mentions the library
+/// or a negation somewhere ("The FEMA document says water does not go bad") is kept.
 pub fn is_library_decline(sentence: &str) -> bool {
     let s = normalize(sentence);
-    s.chars().count() <= 240
-        && mentions_library_gap(&s)
-        // "...but FEMA says three days" goes on to answer; "...but not on knots" and
-        // "...but it does not explain knots" do not.
-        && s.split_once(" but ").is_none_or(|(_, after)| {
-            after.starts_with("not ") || NEGATIONS.iter().any(|n| after.contains(n))
-        })
-        && !s.contains("however")
+    if s.chars().count() > 240 || s.contains("however") {
+        return false;
+    }
+    let s = strip_preamble(&s);
+    if !tails_are_negative(s) {
+        return false;
+    }
+    if NONE_OPENERS.iter().any(|o| s.starts_with(o)) {
+        return true;
+    }
+    if I_THERE_OPENERS.iter().any(|o| s.starts_with(o)) {
+        return names_library(s);
+    }
+    if let Some(rest) = after_subject(s) {
+        let first = rest.split_whitespace().next().unwrap_or("");
+        return gap_near_start(rest) || (COVER_VERBS.contains(&first) && s.contains(" but "));
+    }
+    false
 }
 
+/// True when `prefix`, the start of a sentence still being written, could still turn
+/// into a library decline. Used to stream an answer's opening as soon as it cannot.
+pub fn could_be_library_decline(prefix: &str) -> bool {
+    let mut s = normalize(prefix);
+    // Keep a trailing space: "the library" and "the libraryx" differ.
+    if prefix.ends_with(char::is_whitespace) && !s.is_empty() {
+        s.push(' ');
+    }
+    let s = s.as_str();
+    if PREAMBLES.iter().any(|p| p.starts_with(s)) {
+        return true;
+    }
+    let s = strip_preamble(s);
+    opener_list().any(|o| {
+        o.starts_with(s)
+            || s.strip_prefix(o).is_some_and(|rest| {
+                o.ends_with(' ') || rest.is_empty() || rest.starts_with([' ', '\''])
+            })
+    })
+}
+
+fn opener_list() -> impl Iterator<Item = &'static str> {
+    LIBRARY_SUBJECTS
+        .iter()
+        .chain(I_THERE_OPENERS)
+        .chain(NONE_OPENERS)
+        .copied()
+}
+
+/// Lowercase, straight apostrophes, single spaces, trimmed.
 fn normalize(s: &str) -> String {
-    s.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'")
+    s.to_lowercase()
+        .replace(['\u{2019}', '\u{2018}'], "'")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
-/// `s` is lowercase. It names the library (or its articles) and says it lacks something.
-fn mentions_library_gap(s: &str) -> bool {
-    const SUBJECTS: &[&str] = &["library", "article", "document", "source"];
-    SUBJECTS.iter().any(|w| s.contains(w)) && NEGATIONS.iter().any(|n| s.contains(n))
+const PREAMBLES: &[&str] = &[
+    "unfortunately, ",
+    "sorry, ",
+    "i'm sorry, ",
+    "i am sorry, ",
+    "it looks like ",
+    "it seems that ",
+    "it seems ",
+    "it appears that ",
+    "it appears ",
+];
+
+fn strip_preamble(s: &str) -> &str {
+    let mut s = s;
+    // "Unfortunately, it looks like..." can stack two.
+    for _ in 0..2 {
+        if let Some(rest) = PREAMBLES.iter().find_map(|p| s.strip_prefix(p)) {
+            s = rest;
+        }
+    }
+    s
 }
 
-const NEGATIONS: &[&str] = &[
-    "doesn't",
-    "does not",
-    "don't have",
-    "do not have",
-    "didn't",
-    "did not",
+/// Sentence openings naming the library or its results. Longest first.
+const LIBRARY_SUBJECTS: &[&str] = &[
+    "a search of the library",
+    "i searched the library",
+    "searching the library",
+    "my library search",
+    "the library search",
+    "the offline library",
+    "the search results",
+    "those articles",
+    "these articles",
+    "your documents",
+    "your library",
+    "this library",
+    "the articles",
+    "the documents",
+    "the passages",
+    "the library",
+    "the results",
+    "the sources",
+    "our library",
+    "the search",
+    "my library",
+    "my search",
+];
+
+/// Openings that already state the gap; the sentence must also name the library.
+const I_THERE_OPENERS: &[&str] = &[
+    "i couldn't find",
+    "i could not find",
+    "i can't find",
+    "i cannot find",
+    "i didn't find",
+    "i did not find",
+    "i found no ",
+    "i found nothing",
+    "i wasn't able to find",
+    "i was not able to find",
+    "i don't have",
+    "i do not have",
+    "there is no ",
+    "there's no ",
+    "there are no ",
+    "there isn't ",
+    "there aren't ",
+    "there is nothing",
+    "there's nothing",
+    "there was no ",
+    "there were no ",
+];
+
+/// Openings that are a decline on their own.
+const NONE_OPENERS: &[&str] = &[
+    "nothing in the library",
+    "nothing in your library",
+    "no article ",
+    "no articles ",
+    "no documents ",
+    "no library ",
+    "none of the articles",
+    "none of the library",
+    "none of the documents",
+];
+
+/// "The library has/contains/covers X, but not Y."
+const COVER_VERBS: &[&str] = &[
+    "has", "have", "contains", "contain", "covers", "cover", "includes", "include", "mentions",
+    "only", "focuses", "seems", "appears",
+];
+
+/// What follows the subject in a decline: the library lacks something.
+const GAP_PHRASES: &[&str] = &[
+    "has nothing",
+    "have nothing",
+    "has no ",
+    "have no ",
+    "contains no ",
+    "contain no ",
+    "contains nothing",
+    "contain nothing",
+    "returned no ",
+    "returned nothing",
+    "turned up nothing",
+    "turned up no ",
+    "found nothing",
+    "found no ",
+    "is silent",
+    "are silent",
+    "isn't covered",
+    "is not covered",
+    "aren't covered",
+    "are not covered",
     "couldn't find",
     "could not find",
     "can't find",
     "cannot find",
+    "wasn't able to find",
+    "was not able to find",
+    "lacks ",
+    "lack ",
     "no information",
-    "not contain",
-    "not cover",
-    "nothing",
     "no specific",
-    "no article",
-    "isn't",
-    "is not",
-    "aren't",
-    "are not",
-    "but not",
+    "nothing on ",
+    "nothing about ",
+    "isn't in ",
+    "is not in ",
+    "aren't in ",
+    "are not in ",
 ];
+
+const GAP_NEGATIONS: &[&str] = &[
+    "doesn't ",
+    "does not ",
+    "don't ",
+    "do not ",
+    "didn't ",
+    "did not ",
+];
+const GAP_VERBS: &[&str] = &[
+    "cover",
+    "have",
+    "contain",
+    "include",
+    "mention",
+    "discuss",
+    "address",
+    "say",
+    "list",
+    "explain",
+    "describe",
+    "seem to",
+    "appear to",
+    "go into",
+    "give",
+    "offer",
+    "provide",
+    "return",
+    "show",
+    "turn up",
+    "find",
+    "talk about",
+];
+
+/// Byte offset of the first gap phrase in `s` that starts on a word boundary.
+fn first_gap(s: &str) -> Option<usize> {
+    let at_word = |i: usize| i == 0 || s.as_bytes()[i - 1] == b' ';
+    let mut best: Option<usize> = None;
+    let mut consider = |i: usize| {
+        if at_word(i) && best.is_none_or(|b| i < b) {
+            best = Some(i);
+        }
+    };
+    for g in GAP_PHRASES {
+        for (i, _) in s.match_indices(g) {
+            consider(i);
+        }
+    }
+    for n in GAP_NEGATIONS {
+        for (i, _) in s.match_indices(n) {
+            let after = &s[i + n.len()..];
+            if GAP_VERBS.iter().any(|v| after.starts_with(v)) {
+                consider(i);
+            }
+        }
+    }
+    best
+}
+
+/// The gap comes within four words of the subject: "The library on the stick doesn't
+/// cover this", not "The library's FEMA guide says stored water does not go bad".
+fn gap_near_start(rest: &str) -> bool {
+    first_gap(rest).is_some_and(|i| rest[..i].split_whitespace().count() <= 4)
+}
+
+/// What comes after a library subject (and its "'s"), if `s` opens with one.
+fn after_subject(s: &str) -> Option<&str> {
+    LIBRARY_SUBJECTS.iter().find_map(|subj| {
+        let rest = s.strip_prefix(subj)?;
+        let rest = rest.strip_prefix("'s").unwrap_or(rest);
+        rest.strip_prefix(' ')
+    })
+}
+
+fn names_library(s: &str) -> bool {
+    [
+        "library", "article", "document", "passage", "search", "source",
+    ]
+    .iter()
+    .any(|w| s.contains(w))
+}
+
+/// Clauses after "but", "so", a semicolon, and the like must also be negative:
+/// "...but not on knots" is a decline, "...but FEMA says three days" answers.
+fn tails_are_negative(s: &str) -> bool {
+    const SEPS: &[&str] = &[
+        " but ",
+        " so ",
+        ";",
+        " - ",
+        ", and ",
+        ", it ",
+        ", they ",
+        " although ",
+        " though ",
+        " instead",
+        " which ",
+    ];
+    let mut cuts: Vec<usize> = SEPS
+        .iter()
+        .flat_map(|sep| s.match_indices(sep).map(move |(i, m)| i + m.len()))
+        .collect();
+    cuts.sort_unstable();
+    cuts.iter().all(|&c| {
+        let t = s[c..].trim_start_matches([' ', ',']);
+        t.is_empty()
+            || t.starts_with("not ")
+            || t.starts_with("no ")
+            || t.starts_with("nothing")
+            || first_gap(t).is_some()
+    })
+}
 
 /// Remove the model's own "Sources:" section from an answer.
 ///
@@ -798,6 +1062,74 @@ mod tests {
         assert!(!is_library_decline(
             "Store one gallon of water per person per day."
         ));
+        assert!(is_library_decline(
+            "The library contains information about water treatment, but not on knots."
+        ));
+        assert!(is_library_decline(
+            "The library doesn't have a guide on sourdough."
+        ));
+        assert!(is_library_decline(
+            "Unfortunately, the offline library on the stick does not cover this topic."
+        ));
+        assert!(is_library_decline(
+            "There is no information about sourdough in the library."
+        ));
+        assert!(is_library_decline(
+            "I searched the library but found nothing on yeast."
+        ));
+        assert!(is_library_decline(
+            "The articles I found don't mention sourdough."
+        ));
+    }
+
+    /// Real content must never count as a decline, even when it names the library or
+    /// has a negation in it.
+    #[test]
+    fn content_sentences_are_not_declines() {
+        for s in [
+            "The FEMA document says stored water does not go bad if the seal is intact.",
+            "The library's FEMA guide says stored water does not go bad if sealed.",
+            "The library recommends not drinking untreated water.",
+            "The articles recommend boiling for one minute; they do not mention altitude.",
+            "Commercially bottled water does not need rotating until its expiration date.",
+            "The library doesn't say how long, so plan on six months.",
+            "The library doesn't cover sourdough, it says to store flour cool and dry.",
+            "Source water from a spring that is not near a road.",
+            "I don't have to tell you that wet matches do not light.",
+            "There is no need to boil water that came sealed from the store.",
+            "The Red Cross articles in the library are not hard to follow: store water first.",
+        ] {
+            assert!(!is_library_decline(s), "dropped content: {s}");
+        }
+    }
+
+    #[test]
+    fn decline_prefixes() {
+        for p in [
+            "",
+            "T",
+            "The",
+            "The ",
+            "The lib",
+            "The library",
+            "Unfortun",
+            "Unfortunately, the",
+            "I couldn",
+            "There is no",
+        ] {
+            assert!(could_be_library_decline(p), "should hold {p:?}");
+        }
+        for p in [
+            "Store",
+            "The water",
+            "Boil ",
+            "I recommend",
+            "There are three",
+            "The libraryx",
+            "Unfortunately, boil",
+        ] {
+            assert!(!could_be_library_decline(p), "should stream {p:?}");
+        }
     }
 
     #[test]

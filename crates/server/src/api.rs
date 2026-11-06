@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::db::{self, Chat, Message};
-use crate::error::{ApiError, ApiQuery, ApiResult};
+use crate::error::{ApiError, ApiJson, ApiQuery, ApiResult};
 use crate::library_backend::LibraryBackend;
 use crate::state::AppState;
 
@@ -87,9 +87,34 @@ pub async fn status(State(state): S) -> Json<Value> {
     }))
 }
 
-pub async fn heartbeat(State(state): S) -> StatusCode {
-    if let Ok(mut h) = state.last_heartbeat.lock() {
-        *h = Some(Instant::now());
+/// `document.visibilityState` of the page that sent the heartbeat, or `closing` from
+/// its `pagehide` handler.
+#[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Visibility {
+    #[default]
+    Visible,
+    Hidden,
+    Closing,
+}
+
+#[derive(Deserialize, Default)]
+pub struct Heartbeat {
+    #[serde(default)]
+    pub visibility: Visibility,
+}
+
+/// Push the quit deadline out. A hidden page gets the long timeout, because browsers
+/// slow its timers to about one a minute (Chrome) or stop them; a visible or closing
+/// page gets the short one, so closing the tab still quits soon.
+pub async fn heartbeat(State(state): S, body: Option<ApiJson<Heartbeat>>) -> StatusCode {
+    let visibility = body.map(|ApiJson(b)| b.visibility).unwrap_or_default();
+    let timeout = match visibility {
+        Visibility::Hidden => state.hidden_heartbeat_timeout,
+        Visibility::Visible | Visibility::Closing => state.heartbeat_timeout,
+    };
+    if let Ok(mut h) = state.heartbeat_deadline.lock() {
+        *h = Some(Instant::now() + timeout);
     }
     StatusCode::NO_CONTENT
 }
@@ -115,9 +140,9 @@ pub async fn list_chats(State(state): S) -> ApiResult<Json<Vec<Chat>>> {
     Ok(Json(state.db.call(db::list_chats).await?))
 }
 
-pub async fn create_chat(State(state): S, body: Option<Json<NewChat>>) -> ApiResult<Json<Chat>> {
+pub async fn create_chat(State(state): S, body: Option<ApiJson<NewChat>>) -> ApiResult<Json<Chat>> {
     let title = body
-        .and_then(|Json(b)| b.title)
+        .and_then(|ApiJson(b)| b.title)
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| db::DEFAULT_TITLE.to_string());
@@ -129,7 +154,7 @@ pub async fn create_chat(State(state): S, body: Option<Json<NewChat>>) -> ApiRes
 pub async fn rename_chat(
     State(state): S,
     Path(id): Path<String>,
-    Json(body): Json<Rename>,
+    ApiJson(body): ApiJson<Rename>,
 ) -> ApiResult<Json<Chat>> {
     let title = body.title.trim().to_string();
     if title.is_empty() {
@@ -186,7 +211,7 @@ async fn save_settings(state: &Arc<AppState>, settings: Settings) -> ApiResult<(
 
 pub async fn put_settings(
     State(state): S,
-    Json(settings): Json<Settings>,
+    ApiJson(settings): ApiJson<Settings>,
 ) -> ApiResult<Json<Settings>> {
     if let Some(id) = &settings.model_id
         && state.runnable_model(id).is_none()
@@ -204,7 +229,10 @@ pub struct Switch {
     pub model_id: String,
 }
 
-pub async fn switch_model(State(state): S, Json(body): Json<Switch>) -> ApiResult<StatusCode> {
+pub async fn switch_model(
+    State(state): S,
+    ApiJson(body): ApiJson<Switch>,
+) -> ApiResult<StatusCode> {
     if state.runnable_model(&body.model_id).is_none() {
         return Err(ApiError::bad_request(
             "Unknown model, or too large for this computer.",
@@ -492,12 +520,7 @@ pub async fn about(State(state): S) -> ApiResult<Json<Value>> {
                     .and_then(|s| s.to_str())
                     .unwrap_or_default()
                     .to_string();
-                let license = text
-                    .lines()
-                    .map(str::trim)
-                    .find(|l| !l.is_empty())
-                    .unwrap_or_default()
-                    .to_string();
+                let license = license_title(&text);
                 out.push(json!({ "name": name, "license": license, "text": text }));
             }
         }
@@ -509,6 +532,17 @@ pub async fn about(State(state): S) -> ApiResult<Json<Value>> {
     Ok(Json(
         json!({ "licenses": licenses, "library_licenses_md": md }),
     ))
+}
+
+/// A license file's title: its first line with a letter or digit in it, so rule lines
+/// like "=====" are skipped. A trailing colon is dropped.
+fn license_title(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .find(|l| l.chars().any(char::is_alphanumeric))
+        .unwrap_or_default()
+        .trim_end_matches(':')
+        .to_string()
 }
 
 pub async fn not_found() -> Response {
@@ -548,6 +582,21 @@ fn no_model() -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn license_title_skips_rule_lines() {
+        let llvm = "==========\nThe LLVM Project is under the Apache License v2.0 with LLVM Exceptions:\n==========\n";
+        assert_eq!(
+            license_title(llvm),
+            "The LLVM Project is under the Apache License v2.0 with LLVM Exceptions"
+        );
+        assert_eq!(
+            license_title("\n   Apache License\n  Version 2.0\n"),
+            "Apache License"
+        );
+        assert_eq!(license_title("---\n***\n\nMIT License\n"), "MIT License");
+        assert_eq!(license_title("====\n"), "");
+    }
 
     #[test]
     fn file_names_are_cleaned() {

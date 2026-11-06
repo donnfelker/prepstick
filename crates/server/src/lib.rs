@@ -63,8 +63,12 @@ pub struct AppConfig {
 pub struct ServerOptions {
     /// Use this library instead of opening `library/index/library.sqlite`.
     pub library: Option<Arc<dyn LibraryBackend>>,
-    /// Quit when heartbeats stop for this long (after the first one). Default 30 s.
+    /// Quit when heartbeats stop for this long (after the first one), when the last
+    /// heartbeat said the page was visible or closing. Default 30 s.
     pub heartbeat_timeout: Duration,
+    /// The same, when the last heartbeat said the page was hidden. Browsers slow or stop
+    /// timers in background tabs, so this is much longer. Default 1 hour.
+    pub hidden_heartbeat_timeout: Duration,
 }
 
 impl Default for ServerOptions {
@@ -72,6 +76,7 @@ impl Default for ServerOptions {
         Self {
             library: None,
             heartbeat_timeout: Duration::from_secs(30),
+            hidden_heartbeat_timeout: Duration::from_secs(60 * 60),
         }
     }
 }
@@ -201,8 +206,9 @@ pub async fn start_with(
         http: engine::http_client(&config.session_token)?,
         shutdown: CancellationToken::new(),
         tasks: TaskTracker::new(),
-        last_heartbeat: Mutex::new(None),
+        heartbeat_deadline: Mutex::new(None),
         heartbeat_timeout: options.heartbeat_timeout,
+        hidden_heartbeat_timeout: options.hidden_heartbeat_timeout,
         quit_sent: AtomicBool::new(false),
         documents_lock: tokio::sync::Mutex::new(()),
     });
@@ -301,7 +307,7 @@ fn router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-/// Send Quit when heartbeats stop for `heartbeat_timeout` after the first one.
+/// Send Quit when the deadline set by the last heartbeat passes (see `api::heartbeat`).
 async fn watch_heartbeats(state: Arc<AppState>) {
     let tick =
         (state.heartbeat_timeout / 4).clamp(Duration::from_millis(50), Duration::from_secs(1));
@@ -309,13 +315,13 @@ async fn watch_heartbeats(state: Arc<AppState>) {
     loop {
         interval.tick().await;
         let stale = state
-            .last_heartbeat
+            .heartbeat_deadline
             .lock()
             .ok()
             .and_then(|h| *h)
-            .is_some_and(|t| t.elapsed() >= state.heartbeat_timeout);
+            .is_some_and(|d| std::time::Instant::now() >= d);
         if stale {
-            tracing::info!("no heartbeat for {:?}; quitting", state.heartbeat_timeout);
+            tracing::info!("no heartbeat before the deadline; quitting");
             state.send_quit();
             return;
         }

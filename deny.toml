@@ -54,6 +54,36 @@ deny = [
   { crate = "hyper-rustls", reason = "no TLS: the app never talks to the network" },
   { crate = "tokio-rustls", reason = "no TLS: the app never talks to the network" },
   { crate = "tokio-native-tls", reason = "no TLS: the app never talks to the network" },
+  # Outbound HTTP clients. reqwest stays: it is the loopback client to llama-server, with
+  # default features off and its TLS features denied below.
+  { crate = "ureq", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "isahc", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "curl", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "curl-sys", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "surf", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "attohttpc", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "minreq", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "awc", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "http-client", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "ehttp", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+]
+
+# reqwest must not gain TLS or system-proxy lookups through a feature.
+[[bans.features]]
+crate = "reqwest"
+deny = [
+  "default",
+  "default-tls",
+  "native-tls",
+  "native-tls-no-alpn",
+  "native-tls-vendored",
+  "native-tls-vendored-no-alpn",
+  "rustls",
+  "rustls-no-provider",
+  "http3",
+  "hickory-dns",
+  "socks",
+  "system-proxy",
 ]
 
 [sources]

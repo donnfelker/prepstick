@@ -238,7 +238,9 @@ pub async fn prepare_and_run(
         });
         return;
     }
+    let health_timeout = engine::health_timeout(model.size_bytes);
     let job = EngineJob {
+        health_timeout,
         model,
         model_path,
         candidates,

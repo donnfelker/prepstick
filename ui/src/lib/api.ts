@@ -80,7 +80,18 @@ function browseParams(f: BrowseFilter, extra: Record<string, number> = {}): stri
 
 export const api = {
   status: () => request<Status>('GET', '/api/status'),
-  heartbeat: () => request<void>('POST', '/api/heartbeat'),
+  /** `visibility` is `document.visibilityState`; the server waits much longer for the
+   * next heartbeat from a hidden tab, since browsers slow its timers. */
+  heartbeat: (visibility: 'visible' | 'hidden') => request<void>('POST', '/api/heartbeat', { visibility }),
+  /** Last heartbeat from `pagehide`: `keepalive` lets it finish as the tab closes. */
+  heartbeatClosing: () =>
+    fetch('/api/heartbeat', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'closing' }),
+    }).catch(() => {}),
   quit: () => request<void>('POST', '/api/quit'),
 
   listChats: () => request<Chat[]>('GET', '/api/chats'),

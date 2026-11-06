@@ -18,7 +18,9 @@ Keep the stick plugged in while you use it.
 
   1. Open the stick in File Explorer.
   2. Double-click   Start Prep Stick.exe
-  3. A page opens in your web browser. Wait for it to say Ready.
+  3. A page opens in your web browser and shows "Starting Prep
+     Stick" while the model loads. When it shows "Ask a question",
+     you can start chatting.
 
 
 ---------------------------------------------------------------------
@@ -27,7 +29,9 @@ Keep the stick plugged in while you use it.
 
   1. Open the stick in Finder.
   2. Double-click   Prep Stick
-  3. A page opens in your web browser. Wait for it to say Ready.
+  3. A page opens in your web browser and shows "Starting Prep
+     Stick" while the model loads. When it shows "Ask a question",
+     you can start chatting.
 
 
 ---------------------------------------------------------------------
@@ -36,7 +40,9 @@ Keep the stick plugged in while you use it.
 
   1. Open the stick in your file manager.
   2. Double-click   start-linux.sh   and choose Run if asked.
-  3. A page opens in your web browser. Wait for it to say Ready.
+  3. A page opens in your web browser and shows "Starting Prep
+     Stick" while the model loads. When it shows "Ask a question",
+     you can start chatting.
 
   If double-clicking opens the file as text instead, open a terminal
   and type (your stick's folder name may differ):

@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use crate::error::{ApiError, ApiQuery, ApiResult};
+use crate::error::{ApiError, ApiJson, ApiQuery, ApiResult};
 use crate::state::AppState;
 
 type S = State<Arc<AppState>>;
@@ -215,7 +215,7 @@ fn check_on_map(state: &AppState, lat: Option<f64>, lon: Option<f64>) -> ApiResu
     }
 }
 
-pub async fn add_pin(State(state): S, Json(body): Json<PinBody>) -> ApiResult<Json<Value>> {
+pub async fn add_pin(State(state): S, ApiJson(body): ApiJson<PinBody>) -> ApiResult<Json<Value>> {
     check_on_map(&state, body.lat, body.lon)?;
     let pin = with_pins(&state, move |f| {
         let pin = f.add(body.into()).map_err(ApiError::bad_request)?;
@@ -228,7 +228,7 @@ pub async fn add_pin(State(state): S, Json(body): Json<PinBody>) -> ApiResult<Js
 pub async fn update_pin(
     State(state): S,
     Path(id): Path<String>,
-    Json(body): Json<PinBody>,
+    ApiJson(body): ApiJson<PinBody>,
 ) -> ApiResult<Json<Value>> {
     check_on_map(&state, body.lat, body.lon)?;
     let pin = with_pins(&state, move |f| match f.update(&id, body.into()) {
@@ -258,7 +258,7 @@ pub struct HereBody {
     pub lon: f64,
 }
 
-pub async fn set_here(State(state): S, Json(body): Json<HereBody>) -> ApiResult<Json<Value>> {
+pub async fn set_here(State(state): S, ApiJson(body): ApiJson<HereBody>) -> ApiResult<Json<Value>> {
     check_on_map(&state, Some(body.lat), Some(body.lon))?;
     let here = with_pins(&state, move |f| {
         let h = f

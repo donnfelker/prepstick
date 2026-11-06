@@ -148,6 +148,8 @@ pub struct EngineJob {
     pub pid_file: PathBuf,
     /// Sent as `LLAMA_API_KEY`. The app server sends it as `Authorization: Bearer`.
     pub api_key: Option<String>,
+    /// How long to wait for /health on each start. Usually [`health_timeout`].
+    pub health_timeout: Duration,
 }
 
 #[derive(Debug)]
@@ -174,36 +176,126 @@ struct Running {
     port: u16,
 }
 
-/// What to do after a start attempt fails.
+/// What to do after a start attempt fails or the engine crashes.
 #[derive(Debug, PartialEq, Eq)]
 pub enum NextStep {
-    /// Try the next engine build.
+    /// Try another engine build (an index into the plan).
     Fallback(usize),
     /// Try the same build again.
     Retry,
     GiveUp,
 }
 
-/// Start failed on candidate `idx` (`failures` so far on this build). A busy port makes
-/// llama-server exit after it loads, so a failed start is retried once with a new port.
-/// After that, fall back to the next build; on the last build, keep retrying until the
-/// restart budget is spent. A build that cannot be run at all (`retryable` false, e.g. a
-/// missing file or no exec permission) falls back at once.
+/// How a start attempt failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartFailure {
+    /// The build cannot be run at all (missing file, no exec permission).
+    Unrunnable,
+    /// It exited before /health returned 200.
+    Exited,
+    /// No 200 from /health within the health timeout.
+    Timeout,
+}
+
+/// One entry in the start plan: a build and whether it offloads to the GPU.
+#[derive(Debug, Clone)]
+pub struct Attempt {
+    pub cand: Candidate,
+    pub layers: GpuLayers,
+}
+
+impl Attempt {
+    fn uses_gpu(&self) -> bool {
+        self.layers == GpuLayers::Auto
+    }
+}
+
+/// The builds to try, in order. When every build uses the GPU (macOS, which ships only
+/// the Metal build), the last build is added again in CPU-only mode (`--device none`)
+/// so a broken GPU path still ends on the CPU.
+pub fn plan(candidates: &[Candidate], arch: &str) -> Vec<Attempt> {
+    let mut out: Vec<Attempt> = candidates
+        .iter()
+        .map(|c| Attempt {
+            cand: c.clone(),
+            layers: gpu_layers_for(c.backend, arch),
+        })
+        .collect();
+    if !out.is_empty() && out.iter().all(Attempt::uses_gpu) {
+        let last = out[out.len() - 1].cand.clone();
+        out.push(Attempt {
+            cand: last,
+            layers: GpuLayers::None,
+        });
+    }
+    out
+}
+
+/// The first CPU-only entry after `idx`, else the next entry.
+fn cpu_fallback(idx: usize, gpu: &[bool]) -> Option<usize> {
+    (idx + 1..gpu.len())
+        .find(|&i| !gpu[i])
+        .or_else(|| (idx + 1 < gpu.len()).then_some(idx + 1))
+}
+
+/// Start failed on plan entry `idx` (`failures` so far on this entry; `gpu[i]` says
+/// whether entry `i` uses the GPU).
+///
+/// - Unrunnable: move to the next entry at once.
+/// - Timeout: a hang is not a port race, so do not retry the same build. A GPU build
+///   goes straight to the first CPU entry; a CPU build goes to the next entry. The last
+///   entry gets one retry.
+/// - Exited: a busy port makes llama-server exit after it loads, so retry once with a
+///   new port, then move on. The last entry keeps retrying until the restart budget is
+///   spent.
 pub fn after_start_failure(
     idx: usize,
-    n_candidates: usize,
+    gpu: &[bool],
     failures: u32,
-    retryable: bool,
+    kind: StartFailure,
 ) -> NextStep {
-    if retryable && failures < 2 {
-        NextStep::Retry
-    } else if idx + 1 < n_candidates {
-        NextStep::Fallback(idx + 1)
-    } else if retryable && failures <= MAX_RESTARTS {
-        NextStep::Retry
-    } else {
-        NextStep::GiveUp
+    let next = (idx + 1 < gpu.len()).then_some(idx + 1);
+    match kind {
+        StartFailure::Unrunnable => next.map_or(NextStep::GiveUp, NextStep::Fallback),
+        StartFailure::Timeout => {
+            let target = if gpu.get(idx).copied().unwrap_or(false) {
+                cpu_fallback(idx, gpu)
+            } else {
+                next
+            };
+            match target {
+                Some(n) => NextStep::Fallback(n),
+                None if failures < 2 => NextStep::Retry,
+                None => NextStep::GiveUp,
+            }
+        }
+        StartFailure::Exited => {
+            if failures < 2 {
+                NextStep::Retry
+            } else if let Some(n) = next {
+                NextStep::Fallback(n)
+            } else if failures <= MAX_RESTARTS {
+                NextStep::Retry
+            } else {
+                NextStep::GiveUp
+            }
+        }
     }
+}
+
+/// The engine crashed after Ready on plan entry `idx` (`crashes` so far, counting this
+/// one). Restart the same build up to [`MAX_RESTARTS`] times; after that a GPU build
+/// falls back to the first CPU entry, and a CPU build gives up.
+pub fn after_crash(idx: usize, gpu: &[bool], crashes: u32) -> NextStep {
+    if crashes <= MAX_RESTARTS {
+        return NextStep::Retry;
+    }
+    if gpu.get(idx).copied().unwrap_or(false)
+        && let Some(n) = (idx + 1..gpu.len()).find(|&i| !gpu[i])
+    {
+        return NextStep::Fallback(n);
+    }
+    NextStep::GiveUp
 }
 
 fn loading(model: &ModelEntry, progress: Option<f32>, message: &str) -> EngineState {
@@ -250,18 +342,14 @@ fn health_client() -> reqwest::Client {
 
 /// Spawn one build and wait until /health returns 200.
 async fn start_once(
-    cand: &Candidate,
+    attempt: &Attempt,
     job: &EngineJob,
     state: &watch::Sender<EngineState>,
     cancel: &CancellationToken,
 ) -> Result<Running, StartError> {
+    let cand = &attempt.cand;
     let port = free_port().map_err(StartError::Spawn)?;
-    let args = build_args(
-        &job.model,
-        &job.model_path,
-        port,
-        gpu_layers_for(cand.backend, &job.arch),
-    );
+    let args = build_args(&job.model, &job.model_path, port, attempt.layers);
     let engine_dir = cand.exe.parent().unwrap_or(Path::new("."));
     let mut cmd = Command::new(&cand.exe);
     cmd.args(&args)
@@ -294,9 +382,14 @@ async fn start_once(
     log_line(
         &job.engine_log,
         &format!(
-            "--- starting {} ({}) on port {port}",
+            "--- starting {} ({}{}) on port {port}",
             cand.exe.display(),
-            cand.backend.slug()
+            cand.backend.slug(),
+            if attempt.layers == GpuLayers::None && cand.backend.is_gpu() {
+                ", CPU only"
+            } else {
+                ""
+            }
         ),
     );
     tracing::info!(
@@ -321,7 +414,7 @@ async fn start_once(
     let url = format!("http://127.0.0.1:{port}/health");
     let started = Instant::now();
     let expected = expected_load(job.model.size_bytes);
-    let timeout = health_timeout(job.model.size_bytes);
+    let timeout = job.health_timeout;
     let mut message = MSG_STARTING;
     loop {
         tokio::select! {
@@ -367,20 +460,25 @@ pub async fn supervise(
     state: watch::Sender<EngineState>,
     cancel: CancellationToken,
 ) {
+    let attempts = plan(&job.candidates, &job.arch);
+    let gpu: Vec<bool> = attempts.iter().map(Attempt::uses_gpu).collect();
     let mut idx = 0usize;
     let mut failures = 0u32;
-    while idx < job.candidates.len() {
-        let cand = &job.candidates[idx];
+    let mut crashed = false;
+    let mut fail_message = MSG_FAILED;
+    while idx < attempts.len() {
+        let attempt = &attempts[idx];
+        let cand = &attempt.cand;
         state.send_replace(loading(
             &job.model,
             Some(0.0),
-            if failures > 0 {
+            if failures > 0 || crashed {
                 MSG_RESTARTING
             } else {
                 MSG_STARTING
             },
         ));
-        match start_once(cand, &job, &state, &cancel).await {
+        let step = match start_once(attempt, &job, &state, &cancel).await {
             Ok(Running { mut child, port }) => {
                 tracing::info!(backend = cand.backend.slug(), port, "engine ready");
                 state.send_replace(EngineState::Ready {
@@ -390,16 +488,13 @@ pub async fn supervise(
                 });
                 tokio::select! {
                     status = child.wait() => {
+                        crashed = true;
                         failures += 1;
                         let s = status.map(|s| s.to_string()).unwrap_or_else(|e| e.to_string());
                         tracing::warn!("engine exited ({s}); crash {failures} of {MAX_RESTARTS}");
                         log_line(&job.engine_log, &format!("--- engine exited: {s}"));
-                        if failures > MAX_RESTARTS {
-                            procguard::clear_pid(&job.pid_file);
-                            state.send_replace(EngineState::Failed { message: MSG_CRASHED.into() });
-                            return;
-                        }
-                        // Restart the same build.
+                        fail_message = MSG_CRASHED;
+                        after_crash(idx, &gpu, failures)
                     }
                     _ = cancel.cancelled() => {
                         stop_child(&mut child).await;
@@ -416,22 +511,36 @@ pub async fn supervise(
                 failures += 1;
                 tracing::warn!(backend = cand.backend.slug(), "engine did not start: {e}");
                 log_line(&job.engine_log, &format!("--- engine did not start: {e}"));
-                let retryable = !matches!(e, StartError::Spawn(_));
-                match after_start_failure(idx, job.candidates.len(), failures, retryable) {
-                    NextStep::Fallback(next) => {
-                        tracing::info!("falling back to {}", job.candidates[next].backend.slug());
-                        idx = next;
-                        failures = 0;
-                    }
-                    NextStep::Retry => {}
-                    NextStep::GiveUp => break,
-                }
+                let kind = match e {
+                    StartError::Spawn(_) => StartFailure::Unrunnable,
+                    StartError::Timeout => StartFailure::Timeout,
+                    _ => StartFailure::Exited,
+                };
+                fail_message = MSG_FAILED;
+                after_start_failure(idx, &gpu, failures, kind)
             }
+        };
+        match step {
+            NextStep::Fallback(next) => {
+                tracing::info!(
+                    "falling back to {}{}",
+                    attempts[next].cand.backend.slug(),
+                    if attempts[next].uses_gpu() {
+                        ""
+                    } else {
+                        " (CPU only)"
+                    }
+                );
+                idx = next;
+                failures = 0;
+            }
+            NextStep::Retry => {}
+            NextStep::GiveUp => break,
         }
     }
     procguard::clear_pid(&job.pid_file);
     state.send_replace(EngineState::Failed {
-        message: MSG_FAILED.into(),
+        message: fail_message.into(),
     });
 }
 
@@ -517,23 +626,93 @@ mod tests {
 
     #[test]
     fn fallback_policy() {
-        // First failure: retry the same build once (the port may have been taken).
-        assert_eq!(after_start_failure(0, 3, 1, true), NextStep::Retry);
-        // Second failure of a GPU build with CPU builds left: move on.
-        assert_eq!(after_start_failure(0, 3, 2, true), NextStep::Fallback(1));
-        // A build that cannot run at all falls back at once.
-        assert_eq!(after_start_failure(0, 3, 1, false), NextStep::Fallback(1));
-        // Last build: retry until the budget is spent.
-        assert_eq!(after_start_failure(2, 3, 2, true), NextStep::Retry);
+        use StartFailure::*;
+        // CUDA, Vulkan, CPU-AVX2, CPU-baseline.
+        let gpu = [true, true, false, false];
+        // First exit: retry the same build once (the port may have been taken).
+        assert_eq!(after_start_failure(0, &gpu, 1, Exited), NextStep::Retry);
+        // Second exit with builds left: move on to the next build.
         assert_eq!(
-            after_start_failure(2, 3, MAX_RESTARTS, true),
+            after_start_failure(0, &gpu, 2, Exited),
+            NextStep::Fallback(1)
+        );
+        // A build that cannot run at all falls back at once.
+        assert_eq!(
+            after_start_failure(0, &gpu, 1, Unrunnable),
+            NextStep::Fallback(1)
+        );
+        // A GPU hang goes straight to the first CPU build, with no same-build retry.
+        assert_eq!(
+            after_start_failure(0, &gpu, 1, Timeout),
+            NextStep::Fallback(2)
+        );
+        assert_eq!(
+            after_start_failure(1, &gpu, 1, Timeout),
+            NextStep::Fallback(2)
+        );
+        // A CPU hang moves to the next CPU build.
+        assert_eq!(
+            after_start_failure(2, &gpu, 1, Timeout),
+            NextStep::Fallback(3)
+        );
+        // Last build: one retry after a hang, then give up.
+        assert_eq!(after_start_failure(3, &gpu, 1, Timeout), NextStep::Retry);
+        assert_eq!(after_start_failure(3, &gpu, 2, Timeout), NextStep::GiveUp);
+        // Last build: retry exits until the budget is spent.
+        assert_eq!(after_start_failure(3, &gpu, 2, Exited), NextStep::Retry);
+        assert_eq!(
+            after_start_failure(3, &gpu, MAX_RESTARTS, Exited),
             NextStep::Retry
         );
         assert_eq!(
-            after_start_failure(2, 3, MAX_RESTARTS + 1, true),
+            after_start_failure(3, &gpu, MAX_RESTARTS + 1, Exited),
             NextStep::GiveUp
         );
-        assert_eq!(after_start_failure(2, 3, 1, false), NextStep::GiveUp);
+        assert_eq!(
+            after_start_failure(3, &gpu, 1, Unrunnable),
+            NextStep::GiveUp
+        );
+    }
+
+    #[test]
+    fn crash_policy() {
+        let gpu = [true, true, false];
+        for crashes in 1..=MAX_RESTARTS {
+            assert_eq!(after_crash(0, &gpu, crashes), NextStep::Retry);
+        }
+        // Budget spent on a GPU build: the first CPU build, skipping other GPU builds.
+        assert_eq!(
+            after_crash(0, &gpu, MAX_RESTARTS + 1),
+            NextStep::Fallback(2)
+        );
+        // Budget spent on the CPU build: give up.
+        assert_eq!(after_crash(2, &gpu, MAX_RESTARTS + 1), NextStep::GiveUp);
+        // A GPU build with no CPU build after it: give up.
+        assert_eq!(after_crash(0, &[true], MAX_RESTARTS + 1), NextStep::GiveUp);
+    }
+
+    #[test]
+    fn plan_adds_cpu_only_run_when_every_build_uses_the_gpu() {
+        let c = |backend| Candidate {
+            backend,
+            exe: PathBuf::from("llama-server"),
+        };
+        // macOS on Apple silicon: Metal, then the same build with --device none.
+        let p = plan(&[c(EngineBackend::Metal)], "aarch64");
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[0].layers, GpuLayers::Auto);
+        assert_eq!(p[1].layers, GpuLayers::None);
+        assert_eq!(p[1].cand.backend, EngineBackend::Metal);
+        // Intel Mac: Metal is already CPU only.
+        assert_eq!(plan(&[c(EngineBackend::Metal)], "x86_64").len(), 1);
+        // A CPU build in the list: nothing added.
+        let p = plan(
+            &[c(EngineBackend::Vulkan), c(EngineBackend::CpuBaseline)],
+            "x86_64",
+        );
+        assert_eq!(p.len(), 2);
+        // Forced GPU build only: a CPU-only run of it is added.
+        assert_eq!(plan(&[c(EngineBackend::Vulkan)], "x86_64").len(), 2);
     }
 
     #[test]
@@ -562,7 +741,137 @@ mod tests {
             engine_log: None,
             pid_file: dir.join("engine.pid"),
             api_key: None,
+            health_timeout: Duration::from_secs(30),
         }
+    }
+
+    /// A fake llama-server: appends one line to `<dir>/<name>.starts` on each start, then
+    /// runs `body`. Uses python3 for /health; tests skip when it is missing.
+    #[cfg(unix)]
+    fn fake_engine(dir: &Path, name: &str, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let script = dir.join(name);
+        let starts = dir.join(format!("{name}.starts"));
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\necho x >> '{}'\n{body}\n", starts.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        script
+    }
+
+    #[cfg(unix)]
+    fn starts(dir: &Path, name: &str) -> usize {
+        std::fs::read_to_string(dir.join(format!("{name}.starts")))
+            .map(|s| s.lines().count())
+            .unwrap_or(0)
+    }
+
+    #[cfg(unix)]
+    fn have_python() -> bool {
+        std::process::Command::new("python3")
+            .arg("-c")
+            .arg("pass")
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// Serve 200 on /health at the `--port` argument. With `once`, exit 1 after the first
+    /// request (a crash right after Ready).
+    #[cfg(unix)]
+    fn health_server(once: bool) -> String {
+        let serve = if once {
+            "s.handle_request(); sys.exit(1)"
+        } else {
+            "s.serve_forever()"
+        };
+        format!(
+            "exec python3 -c \"import sys, http.server\nclass H(http.server.BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200); self.end_headers(); self.wfile.write(b'ok')\n    def log_message(self, *a): pass\np = int(sys.argv[sys.argv.index('--port') + 1])\ns = http.server.HTTPServer(('127.0.0.1', p), H)\n{serve}\n\" \"$@\""
+        )
+    }
+
+    /// Wait until the engine is Ready on `backend`, or panic after `limit`.
+    #[cfg(unix)]
+    async fn wait_ready(
+        rx: &mut watch::Receiver<EngineState>,
+        backend: EngineBackend,
+        limit: Duration,
+    ) {
+        tokio::time::timeout(limit, async {
+            loop {
+                if let EngineState::Ready { backend: b, .. } = &*rx.borrow_and_update()
+                    && *b == backend
+                {
+                    return;
+                }
+                if rx.changed().await.is_err() {
+                    panic!("supervisor ended: {:?}", *rx.borrow());
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("not ready on {backend:?}: {:?}", *rx.borrow()));
+    }
+
+    /// A GPU build that hangs (never answers /health) is started once, then the CPU
+    /// build runs. No second try of the hanging build.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn gpu_hang_goes_to_cpu_without_retry() {
+        if !have_python() {
+            eprintln!("skipping: python3 not found");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let gpu = fake_engine(dir.path(), "gpu", "exec sleep 60");
+        let cpu = fake_engine(dir.path(), "cpu", &health_server(false));
+        let mut job = job_with(
+            vec![
+                (EngineBackend::Vulkan, gpu),
+                (EngineBackend::CpuBaseline, cpu),
+            ],
+            dir.path(),
+        );
+        job.health_timeout = Duration::from_millis(800);
+        let (tx, mut rx) = watch::channel(EngineState::NotStarted);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(supervise(job, tx, cancel.clone()));
+        wait_ready(&mut rx, EngineBackend::CpuBaseline, Duration::from_secs(20)).await;
+        assert_eq!(starts(dir.path(), "gpu"), 1);
+        assert_eq!(starts(dir.path(), "cpu"), 1);
+        cancel.cancel();
+        task.await.unwrap();
+    }
+
+    /// A GPU build that reaches Ready and then keeps crashing is restarted up to the
+    /// budget, then the CPU build runs.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn gpu_crashes_after_ready_fall_back_to_cpu() {
+        if !have_python() {
+            eprintln!("skipping: python3 not found");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let gpu = fake_engine(dir.path(), "gpu", &health_server(true));
+        let cpu = fake_engine(dir.path(), "cpu", &health_server(false));
+        let job = job_with(
+            vec![
+                (EngineBackend::Cuda, gpu),
+                (EngineBackend::Vulkan, dir.path().join("missing")),
+                (EngineBackend::CpuAvx2, cpu),
+            ],
+            dir.path(),
+        );
+        let (tx, mut rx) = watch::channel(EngineState::NotStarted);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(supervise(job, tx, cancel.clone()));
+        wait_ready(&mut rx, EngineBackend::CpuAvx2, Duration::from_secs(60)).await;
+        assert_eq!(starts(dir.path(), "gpu") as u32, MAX_RESTARTS + 1);
+        assert_eq!(starts(dir.path(), "cpu"), 1);
+        cancel.cancel();
+        task.await.unwrap();
     }
 
     /// Builds that exit at once are tried in order, retried, and end in Failed.

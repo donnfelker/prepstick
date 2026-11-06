@@ -132,25 +132,25 @@ Goal: prove the hardware promise before writing product code.
 
 ### Launcher (`crates/launcher`)
 - [x] Locate its own path and resolve `models/`, `data/`, `library/`, `maps/`, `bin/` relative to it.
-- [x] Check `data/` is writable; if read-only or full, run in a temporary profile and show a warning.
+- [x] Check `data/` is writable; if read-only or full, run in a temporary profile and show a warning. _Fixed 2026-11-06: the temp profile was a fixed shared path; now a fresh private folder per run (`docs/decisions/2026-11-06-temp-profile-per-run-private.md`)._
 - [x] Detect OS, CPU features (AVX2, NEON), total RAM (unified memory on Apple Silicon), and GPU (Metal, Vulkan, CUDA). _Windows and Linux code compile-checked only._
 - [x] Choose the engine build: Metal / Vulkan / CUDA / CPU-AVX2 / CPU-baseline.
 - [x] Choose the model tier: Library only (4 to 7 GB), Standard (8 to 15 GB), Large (16 GB+). Allow override from settings.
 - [x] Verify model SHA-256 against `models/manifest.json` on first run and after updates; on failure show the repair download page URL (never fetch it).
-- [x] Start llama-server on a random free 127.0.0.1 port; poll health; restart on crash.
+- [x] Start llama-server on a random free 127.0.0.1 port; poll health; restart on crash. _Fixed 2026-11-06: GPU to CPU fallback only happened at first start; now after the crash budget too, and a GPU hang goes to CPU without a second try (`docs/decisions/2026-11-06-engine-fallback-after-crash-and-hang.md`)._
 - [x] Optional: "copy model to this computer for faster starts" cache in the user's app-data folder.
 - [x] Show a native splash window or tray icon with load progress. _Replaced by the browser loading screen; see `docs/decisions/2026-11-05-browser-loading-screen.md`._
 - [x] Generate a random per-session token; open the default browser to `http://127.0.0.1:<port>/?token=...`.
-- [x] Stop the engine and flush SQLite on Quit, when the browser tab closes, or when the stick is ejected.
+- [x] Stop the engine and flush SQLite on Quit, when the browser tab closes, or when the stick is ejected. _Fixed 2026-11-06: a backgrounded tab could quit the app (throttled timers); heartbeats now carry page visibility (`docs/decisions/2026-11-06-heartbeat-page-visibility.md`)._
 - [x] Unit tests for tier selection, path resolution, and engine selection.
 
 ### App server (`crates/server`)
-- [x] axum server on a second random 127.0.0.1 port; reject requests without the session token.
+- [x] axum server on a second random 127.0.0.1 port; reject requests without the session token. _Fixed 2026-11-06: cookie writes had no Origin check and HTML had no CSP header; both added (`docs/decisions/2026-11-06-origin-check-and-csp.md`). Bad JSON bodies now get the standard JSON error._
 - [x] Serve the UI from assets embedded with rust-embed.
-- [x] Proxy chat completions to the engine with SSE streaming; support stop and regenerate.
+- [x] Proxy chat completions to the engine with SSE streaming; support stop and regenerate. _Fixed 2026-11-06: the opening-sentence filter could drop a real content sentence (a regenerated reply began "They advise rotating stock...") and held a one-sentence answer until the end; it now drops only sentences matching anchored filler patterns and streams as soon as none can match (`docs/decisions/2026-11-06-answer-filter-anchored-filler.md`)._
 - [x] SQLite via rusqlite in WAL mode under `data/`: chats, messages, settings. Debounce writes. _Settings are in `settings.json` per the decision record._
 - [x] Settings API: model tier override, theme.
-- [x] No network client for anything but localhost. Add a CI check (dependency audit) that no HTTP client crate pointing outward is pulled in. _reqwest without TLS, loopback-only URLs, `deny.toml` bans TLS crates; the CI job has not run yet._
+- [x] No network client for anything but localhost. Add a CI check (dependency audit) that no HTTP client crate pointing outward is pulled in. _reqwest without TLS, loopback-only URLs. Until 2026-11-06 `deny.toml` banned only TLS crates; it now also bans outbound HTTP client crates (ureq, isahc, curl, surf, attohttpc, and others) and reqwest's TLS, proxy, and DNS features (`docs/decisions/2026-11-06-deny-outbound-http-clients.md`). `cargo deny check` passes locally; the CI `deny` job has not run on GitHub yet._
 
 ### Chat UI (`ui/`)
 - [x] Chat view with markdown rendering and code blocks.
@@ -161,13 +161,13 @@ Goal: prove the hardware promise before writing product code.
 - [x] "Small model, check the source" notice on the Standard tier.
 - [x] Library-only mode for 4 to 7 GB hosts: search and read, no chat.
 - [x] Disclaimer: answers can be wrong and are not professional advice.
-- [x] About screen listing licenses (models, llama.cpp, library, maps). _Maps entry is an OpenStreetMap placeholder._
+- [x] About screen listing licenses (models, llama.cpp, library, maps). _Maps entry is an OpenStreetMap placeholder. Fixed 2026-11-06: license titles skip rule lines like "=====" (the LLVM OpenMP title was a rule line)._
 
 ### Per-OS launchers
 - [x] Windows: `Start Prep Stick.exe` runs the launcher, which starts `bin/windows-x64/engine-*/llama-server.exe`. No admin prompt. _Cross-built with cargo-xwin; asInvoker manifest, GUI subsystem, icon, static CRT verified in the PE; engines in `bin/windows-x64/engine-{cpu,vulkan}/` with app-local VC++ DLLs. Not run on Windows yet (Gate 2)._
 - [x] macOS: universal (arm64 + x86_64) `Prep Stick.app` with the engine inside `Contents/MacOS`. Handle the one-time prompt to open localhost in the browser. _Universal launcher and engine (lipo); ran both slices to engine Ready from an exFAT disk image, including via `open`. First-run prompts in `docs/packaging.md` ("macOS first run"); real-stick prompt check owed (Gate 2)._
 - [x] Linux: `start-linux.sh` copies binaries to `~/.cache/prepstick/` and runs them. Build an AppImage as a second option. Document `bash /media/.../start-linux.sh` for terminal users. _Reached engine Ready with Qwen3.5 4B from a noexec stick in Ubuntu 22.04, Ubuntu 24.04, Debian 12, Fedora 41 x86_64 containers; `bin/linux-x64/Prep_Stick.AppImage` built and reached Ready. Real desktops owed (Gate 2)._
-- [x] `README.txt` at the stick root with per-OS steps.
+- [x] `README.txt` at the stick root with per-OS steps. _Fixed 2026-11-06: it said "Wait for it to say Ready", which no UI text says; it now names the "Starting Prep Stick" and "Ask a question" screens._
 - [x] First version of `scripts/make-stick` that builds a working stick image. _All three platforms since 2026-11-05 (see Phase 3 item)._
 
 **Gate 2:** one double-click start on Windows 10, Windows 11, macOS (Apple Silicon and Intel), Ubuntu, Fedora, and Debian test machines, with chat history surviving a move between two machines.

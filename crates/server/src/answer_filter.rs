@@ -6,14 +6,16 @@
 //! colon) made only of [`HEADER_WORDS`] and [`LEAD_WORDS`], with at least one header
 //! word: "Sources:", "**Your sources:**", "## References", "Sources used:".
 //!
-//! It also holds back the answer's opening. Sentences there that only say the library
-//! had nothing ("The library doesn't cover this.", "It only covers kits.") are dropped,
-//! and a leading "Based on general knowledge," is trimmed: the UI's general-answer
-//! warning already says both.
+//! It also checks the answer's opening. Sentences there that only say the library had
+//! nothing ("The library doesn't cover this.", "It only covers kits.") are dropped, and
+//! a leading "Based on general knowledge," is trimmed: the UI's general-answer warning
+//! already says both. Only sentences that open like one of those patterns are held
+//! back, and only until the text can no longer match one; any other opening streams at
+//! once. A sentence is dropped only when it matches a pattern as a whole.
 
-use prepstick_library::citations::is_library_decline;
+use prepstick_library::citations::{could_be_library_decline, is_library_decline};
 
-/// Give up waiting for the first sentence to end after this many characters.
+/// Give up waiting for a possible filler sentence to end after this many characters.
 const LEAD_MAX_CHARS: usize = 240;
 
 const HEADER_WORDS: &[&str] = &[
@@ -199,30 +201,116 @@ fn capitalize_strip(t: &str) -> String {
     t.to_string()
 }
 
+/// Openings of a short note that the answer comes from general knowledge ("I can
+/// answer from general knowledge instead.").
+const GK_STARTERS: &[&str] = &[
+    "i can ",
+    "i'll ",
+    "i will ",
+    "i'm going to ",
+    "i am going to ",
+    "here is ",
+    "here's ",
+    "this answer ",
+    "this is ",
+    "the answer below ",
+    "the following ",
+    "answering ",
+    "below is ",
+];
+
+/// Right after a dropped decline, these openings are dropped too ("It only covers
+/// emergency food.").
+const AFTER_DROP_ALWAYS: &[&str] = &[
+    "it only ",
+    "it just ",
+    "it covers only ",
+    "it mentions only ",
+    "the library only ",
+    "they only ",
+    "the articles only ",
+    "the results only ",
+    "it focuses on ",
+];
+
+/// Right after a dropped decline, these are dropped only when they also say "only"
+/// ("It covers food storage only."). "It covers the basics: ..." is kept.
+const AFTER_DROP_IF_ONLY: &[&str] = &["it covers ", "it mentions ", "it has "];
+
+/// Lowercase, straight apostrophes, single spaces; a trailing space is kept.
+fn norm(t: &str) -> String {
+    let mut n = t
+        .to_lowercase()
+        .replace(['\u{2019}', '\u{2018}'], "'")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if t.ends_with(char::is_whitespace) && !n.is_empty() {
+        n.push(' ');
+    }
+    n
+}
+
+/// `o` could still be what `s` turns into, or `s` already opens with `o`.
+fn opener_matches(s: &str, o: &str) -> bool {
+    o.starts_with(s) || s.starts_with(o)
+}
+
 /// An opening sentence that carries no answer: a library decline, a short note that
 /// the answer comes from general knowledge, or (right after a decline) "It only
-/// covers...".
+/// covers...". Every rule is anchored at the start of the sentence.
 fn is_filler(sentence: &str, after_drop: bool) -> bool {
     let s = strip_general_prefix(sentence.trim());
     if is_library_decline(&s) {
         return true;
     }
-    let lower = s.to_lowercase();
-    if lower.contains("general knowledge") && !s.contains(':') && s.split_whitespace().count() <= 12
+    let lower = norm(&s);
+    if GK_STARTERS.iter().any(|p| lower.starts_with(p))
+        && lower.contains("general knowledge")
+        && !s.contains(':')
+        && s.split_whitespace().count() <= 12
     {
         return true;
     }
     after_drop
-        && [
-            "it only ",
-            "it just ",
-            "it covers ",
-            "it mentions ",
-            "the articles ",
-            "the results ",
-        ]
-        .iter()
-        .any(|p| lower.starts_with(p))
+        && (AFTER_DROP_ALWAYS.iter().any(|p| lower.starts_with(p))
+            || (AFTER_DROP_IF_ONLY.iter().any(|p| lower.starts_with(p))
+                && lower.contains(" only")
+                && !s.contains(':')))
+}
+
+/// True while `partial` (an opening sentence still being written) could still become
+/// filler or start with a prefix that gets trimmed. Once false, it can stream.
+fn could_be_filler(partial: &str, after_drop: bool) -> bool {
+    let n = norm(partial.trim_start());
+    let mut s = n.as_str();
+    for c in CONNECTIVES {
+        let c_sp = format!("{c} ");
+        if c_sp.starts_with(s) {
+            return true;
+        }
+        if let Some(rest) = s.strip_prefix(c_sp.as_str()) {
+            s = rest;
+            break;
+        }
+    }
+    for p in GENERAL_PREFIXES {
+        let p_sp = format!("{p} ");
+        if p_sp.starts_with(s) {
+            return true;
+        }
+        if let Some(rest) = s.strip_prefix(p_sp.as_str()) {
+            s = rest;
+            break;
+        }
+    }
+    could_be_library_decline(s)
+        || GK_STARTERS.iter().any(|o| opener_matches(s, o))
+        || (after_drop
+            && AFTER_DROP_ALWAYS
+                .iter()
+                .chain(AFTER_DROP_IF_ONLY)
+                .any(|o| opener_matches(s, o)))
 }
 
 /// Byte index just past the first sentence's end in `t`, once we can tell it ended:
@@ -260,7 +348,10 @@ impl AnswerFilter {
             loop {
                 let start = self.lead.len() - self.lead.trim_start().len();
                 let end = first_sentence_end(&self.lead[start..]).map(|e| start + e);
-                if end.is_none() && self.lead.chars().count() < LEAD_MAX_CHARS {
+                if end.is_none()
+                    && self.lead.chars().count() < LEAD_MAX_CHARS
+                    && could_be_filler(&self.lead[start..], self.dropped > 0)
+                {
                     return None;
                 }
                 match end {
@@ -426,18 +517,79 @@ mod tests {
         assert_eq!(shown, "Ok.\n");
         let (shown, _) = run(&["Ok.\nThe source of the problem: a leak.\n"]);
         assert_eq!(shown, "Ok.\nThe source of the problem: a leak.\n");
-        // A one-sentence answer is held as the opening sentence, then sent at the end.
+        // A one-sentence answer that cannot be filler streams right away.
         let (shown, kept) = run(&["The main idea is simple."]);
-        assert_eq!(shown, "");
+        assert_eq!(shown, "The main idea is simple.");
         assert_eq!(kept, "The main idea is simple.");
     }
 
     #[test]
-    fn plain_text_streams_after_the_first_sentence() {
+    fn plain_text_streams_at_once() {
         let mut f = AnswerFilter::new();
-        assert_eq!(f.push("Hello").as_deref(), None);
-        assert_eq!(f.push(". Then").as_deref(), Some("Hello. Then"));
+        assert_eq!(f.push("Hello").as_deref(), Some("Hello"));
+        assert_eq!(f.push(". Then").as_deref(), Some(". Then"));
         assert_eq!(f.push(" more").as_deref(), Some(" more"));
+    }
+
+    /// Holdback lasts only while the opening could still be filler: "The" might become
+    /// "The library doesn't cover this", "The water" cannot.
+    #[test]
+    fn holdback_ends_when_no_filler_pattern_can_match() {
+        let mut f = AnswerFilter::new();
+        assert_eq!(f.push("The").as_deref(), None);
+        assert_eq!(f.push(" water").as_deref(), Some("The water"));
+        assert_eq!(f.push(" is safe.").as_deref(), Some(" is safe."));
+
+        let mut f = AnswerFilter::new();
+        assert_eq!(f.push("The library").as_deref(), None);
+        assert_eq!(f.push("'s FEMA guide").as_deref(), None);
+        // The sentence ends; it is content, so it all comes out.
+        assert_eq!(
+            f.push(" says to store water. More").as_deref(),
+            Some("The library's FEMA guide says to store water. More")
+        );
+
+        // "Based on general knowledge," is held, then trimmed as soon as it is complete.
+        let mut f = AnswerFilter::new();
+        assert_eq!(f.push("Based on general").as_deref(), None);
+        assert_eq!(f.push(" knowledge, boil it").as_deref(), Some("Boil it"));
+
+        // A single long sentence streams word by word, not in one piece at the end.
+        let mut f = AnswerFilter::new();
+        let mut deltas = 0;
+        for w in "Store one gallon of water per person per day for at least three days."
+            .split_inclusive(' ')
+        {
+            if f.push(w).is_some() {
+                deltas += 1;
+            }
+        }
+        assert!(deltas > 10, "streamed in {deltas} pieces");
+    }
+
+    /// Only whole sentences that match a filler pattern are dropped. A content sentence
+    /// that names the library or has a negation is kept, so a regenerated answer never
+    /// opens mid-thought ("They advise rotating stock...").
+    #[test]
+    fn content_opening_is_never_dropped() {
+        for text in [
+            "The library's FEMA guide says stored water does not go bad if sealed. They advise rotating stock every six months.",
+            "The FEMA document in the library does not set a shelf life. They advise rotating stock every six months.",
+            "Commercially bottled water does not need rotating. They advise rotating stock every six months.",
+            "The articles recommend boiling for one minute; they do not mention altitude. More.",
+            "I don't think you need to boil sealed water. They advise rotating stock.",
+        ] {
+            let mut f = AnswerFilter::new();
+            let mut out = String::new();
+            for w in text.split_inclusive(' ') {
+                if let Some(s) = f.push(w) {
+                    out.push_str(&s);
+                }
+            }
+            f.flush();
+            assert_eq!(f.kept(), text, "dropped content");
+            assert_eq!(out.trim_end(), text.trim_end());
+        }
     }
 
     fn shown(chunks: &[&str]) -> (String, AnswerFilter) {
@@ -459,9 +611,12 @@ mod tests {
             "Canberra is ",
             "the capital.",
         ]);
-        // The sentence after a dropped one is held too (it may be "It only covers...").
-        assert_eq!(out, "");
+        // The sentence after a dropped one streams once it cannot be "It only covers...".
+        assert_eq!(out, "Canberra is the capital.");
         assert_eq!(f.kept(), "Canberra is the capital.");
+        // "It only covers..." right after a decline is dropped too.
+        let (out, _) = shown(&["The library doesn't cover this. It only covers kits. Boil it."]);
+        assert_eq!(out, "Boil it.");
         let (out, _) = shown(&["The library has nothing on this.\n\nTie a loop. Pull."]);
         assert_eq!(out, "Tie a loop. Pull.");
     }
@@ -477,7 +632,7 @@ mod tests {
     #[test]
     fn short_answer_that_never_ends_a_sentence_is_kept() {
         let (out, f) = shown(&["Yes"]);
-        assert_eq!(out, "");
+        assert_eq!(out, "Yes");
         assert_eq!(f.kept(), "Yes");
         let (_, f) = shown(&["The library doesn't cover this."]);
         assert_eq!(f.kept(), "");
@@ -513,9 +668,14 @@ mod tests {
     fn flush_trims_a_held_one_sentence_answer() {
         let (out, mut f) =
             shown(&["Based on general knowledge, the capital of Australia is Canberra."]);
-        assert_eq!(out, "");
+        assert_eq!(out, "The capital of Australia is Canberra.");
         f.flush();
         assert_eq!(f.kept(), "The capital of Australia is Canberra.");
+        // A held one-sentence decline is dropped at the end.
+        let (out, mut f) = shown(&["The library has nothing on that"]);
+        assert_eq!(out, "");
+        f.flush();
+        assert_eq!(f.kept(), "");
         let (_, mut f) = shown(&["The library doesn't cover this."]);
         f.flush();
         assert_eq!(f.kept(), "");

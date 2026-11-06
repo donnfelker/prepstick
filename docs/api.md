@@ -8,12 +8,14 @@ The server agent implements this; the UI agent builds against it. Change it only
 - The launcher opens `http://127.0.0.1:<port>/?token=<token>`. The server checks the token, sets cookie `prepstick_session=<token>` (`HttpOnly; SameSite=Strict; Path=/`), and redirects to `/`.
 - Every other request needs that cookie or header `X-Prepstick-Token: <token>`. Missing or wrong: `401` (API) or a plain "Open Prep Stick from its launcher" page (HTML).
 - Reject requests whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding guard) with `403 bad_host`. A missing or wrong token on an API path is `401 unauthorized`.
+- A state-changing request (any method but `GET`, `HEAD`, `OPTIONS`) that authenticates with the cookie must carry `Origin: http://127.0.0.1:<port>` (or `http://localhost:<port>`), or, when `Origin` is missing, `Sec-Fetch-Site: same-origin`. Otherwise `403 bad_origin`. A page on another `127.0.0.1` port is same-site, so the `SameSite=Strict` cookie alone does not stop it. Requests with the `X-Prepstick-Token` header skip this check (another site cannot set that header without a CORS preflight, which the server never allows).
+- HTML responses carry `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. No remote hosts.
 - No CORS headers. No outbound network.
 
 ## Conventions
 
 - JSON bodies, `snake_case` fields. Times are RFC 3339 UTC strings.
-- Errors: `{ "error": { "code": "not_found", "message": "..." } }` with a matching HTTP status.
+- Errors: `{ "error": { "code": "not_found", "message": "..." } }` with a matching HTTP status. This covers every `/api/` error, including a body that is not valid JSON or does not match the type (`400 bad_request`, for example `PUT /api/settings` with `"theme": "purple"`), a wrong method (`405 method_not_allowed`), and a body over the limit (`413 too_large`).
 - Streaming endpoints are `POST` and return `text/event-stream`. The UI reads them with `fetch` + a stream reader (not `EventSource`). Each event is `event: <name>\ndata: <json>\n\n`.
 
 ## Endpoints
@@ -38,7 +40,7 @@ The server agent implements this; the UI agent builds against it. Change it only
 `engine` is the serialized `EngineState` from `prepstick-common` (`state` is one of `not_started`, `no_model`, `loading`, `ready`, `failed`; `loading` has `progress` and `message`, `failed` has `message`). Leave `base_url` in; the UI ignores it. The UI polls this every second while `state` is `loading` or `not_started`, then every 10 s.
 
 ### Lifecycle
-- `POST /api/heartbeat` → `204`. The UI sends one every 5 s while any tab is open. If heartbeats stop for 30 s after the first one, the server sends `ControlEvent::Quit`.
+- `POST /api/heartbeat` body `{ "visibility": "visible" | "hidden" | "closing" }` (optional; no body means `visible`) → `204`. The UI sends one every 5 s while any tab is open, with `document.visibilityState`, plus one right away on `visibilitychange`, and `closing` from `pagehide` (a `keepalive` fetch). Each heartbeat sets the quit deadline: 30 s after a `visible` or `closing` heartbeat, 1 hour after a `hidden` one (browsers slow hidden-tab timers to about one a minute, or stop them). When the deadline passes, the server sends `ControlEvent::Quit`. See `docs/decisions/2026-11-06-heartbeat-page-visibility.md`.
 - `POST /api/quit` → `202`, then sends `ControlEvent::Quit`. The UI shows "Prep Stick has stopped. You can close this tab and remove the stick."
 
 ### Chats

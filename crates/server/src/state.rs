@@ -38,8 +38,10 @@ pub struct AppState {
     pub shutdown: CancellationToken,
     /// Chat pipelines, so shutdown can wait for their final writes.
     pub tasks: TaskTracker,
-    pub last_heartbeat: Mutex<Option<Instant>>,
+    /// Quit after this instant. `None` until the first heartbeat.
+    pub heartbeat_deadline: Mutex<Option<Instant>>,
     pub heartbeat_timeout: Duration,
+    pub hidden_heartbeat_timeout: Duration,
     pub quit_sent: AtomicBool,
     /// One document upload or delete at a time.
     pub documents_lock: tokio::sync::Mutex<()>,

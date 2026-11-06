@@ -827,8 +827,8 @@ async fn disconnect_saves_stopped_message_and_cancels_engine() {
 #[tokio::test]
 async fn heartbeat_timeout_sends_quit() {
     let mut h = H::with(ServerOptions {
-        library: None,
         heartbeat_timeout: Duration::from_millis(300),
+        ..Default::default()
     })
     .await;
     // No Quit before the first heartbeat.
@@ -844,6 +844,212 @@ async fn heartbeat_timeout_sends_quit() {
         .await
         .unwrap();
     assert_eq!(ev, Some(ControlEvent::Quit));
+}
+
+/// A hidden tab's heartbeat buys the long timeout (browsers slow hidden-tab timers);
+/// the `closing` heartbeat from `pagehide` brings back the short one.
+#[tokio::test]
+async fn hidden_tab_heartbeat_uses_long_timeout() {
+    let mut h = H::with(ServerOptions {
+        heartbeat_timeout: Duration::from_millis(300),
+        hidden_heartbeat_timeout: Duration::from_secs(30),
+        ..Default::default()
+    })
+    .await;
+    let (s, _) = h
+        .json(
+            reqwest::Method::POST,
+            "/api/heartbeat",
+            Some(json!({ "visibility": "hidden" })),
+        )
+        .await;
+    assert_eq!(s, 204);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert!(
+        h.control.try_recv().is_err(),
+        "a hidden tab must not quit the app"
+    );
+    let (s, _) = h
+        .json(
+            reqwest::Method::POST,
+            "/api/heartbeat",
+            Some(json!({ "visibility": "closing" })),
+        )
+        .await;
+    assert_eq!(s, 204);
+    let ev = tokio::time::timeout(Duration::from_secs(3), h.control.recv())
+        .await
+        .unwrap();
+    assert_eq!(ev, Some(ControlEvent::Quit));
+    // An unknown visibility is a JSON 400.
+    let (s, body) = h
+        .json(
+            reqwest::Method::POST,
+            "/api/heartbeat",
+            Some(json!({ "visibility": "minimized" })),
+        )
+        .await;
+    assert_eq!(s, 400);
+    assert_eq!(body["error"]["code"], "bad_request");
+}
+
+/// Every API error, including body parse errors and axum's own rejections, uses the
+/// `{ "error": { "code", "message" } }` shape.
+#[tokio::test]
+async fn bad_bodies_get_json_errors() {
+    let h = H::new().await;
+    let check = |s: u16, body: &Value, status: u16, code: &str| {
+        assert_eq!(s, status, "{body}");
+        assert_eq!(body["error"]["code"], code, "{body}");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .is_some_and(|m| !m.is_empty()),
+            "{body}"
+        );
+    };
+    let (s, body) = h
+        .json(
+            reqwest::Method::PUT,
+            "/api/settings",
+            Some(json!({ "model_id": null, "cache_model_locally": false, "theme": "purple" })),
+        )
+        .await;
+    check(s, &body, 400, "bad_request");
+    // Not JSON at all.
+    let r = h
+        .req(reqwest::Method::POST, "/api/models/switch")
+        .header("content-type", "application/json")
+        .body("{not json")
+        .send()
+        .await
+        .unwrap();
+    let st = r.status().as_u16();
+    check(st, &r.json().await.unwrap(), 400, "bad_request");
+    // No Content-Type.
+    let r = h
+        .req(reqwest::Method::PATCH, "/api/chats/x")
+        .body(r#"{"title":"a"}"#)
+        .send()
+        .await
+        .unwrap();
+    let st = r.status().as_u16();
+    check(st, &r.json().await.unwrap(), 400, "bad_request");
+    // Wrong method on a real route: axum's plain-text 405 becomes JSON.
+    let r = h
+        .req(reqwest::Method::PUT, "/api/chats")
+        .send()
+        .await
+        .unwrap();
+    let st = r.status().as_u16();
+    assert!(
+        r.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("application/json")
+    );
+    check(st, &r.json().await.unwrap(), 405, "method_not_allowed");
+}
+
+/// Cookie-authenticated writes must come from the app's own origin. A page on another
+/// 127.0.0.1 port is same-site, so the SameSite=Strict cookie alone is not enough.
+#[tokio::test]
+async fn cookie_writes_need_same_origin() {
+    let mut h = H::new().await;
+    let port = h.server.as_ref().unwrap().addr.port();
+    let cookie = format!("prepstick_session={TOKEN}");
+    let post = |origin: Option<String>| {
+        let mut r = h
+            .client
+            .post(format!("{}/api/quit", h.base))
+            .header("cookie", &cookie);
+        if let Some(o) = origin {
+            r = r.header("origin", o);
+        }
+        r
+    };
+    // No Origin and no Sec-Fetch-Site.
+    let r = post(None).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    let body: Value = r.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "bad_origin");
+    // Another local port (a different app on this computer).
+    let r = post(Some(format!("http://127.0.0.1:{}", port.wrapping_add(1))))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    let r = post(Some("null".into())).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    // A form-style DELETE from elsewhere.
+    let r = h
+        .client
+        .delete(format!("{}/api/documents/x", h.base))
+        .header("cookie", &cookie)
+        .header("origin", "http://127.0.0.1:1")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    assert!(h.control.try_recv().is_err());
+    // Reads with the cookie need no Origin.
+    let r = h
+        .client
+        .get(format!("{}/api/chats", h.base))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    // Sec-Fetch-Site: same-origin without Origin is accepted.
+    let r = h
+        .client
+        .post(format!("{}/api/heartbeat", h.base))
+        .header("cookie", &cookie)
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 204);
+    // The app's own origin works.
+    let r = post(Some(format!("http://127.0.0.1:{port}")))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 202);
+    let ev = tokio::time::timeout(Duration::from_secs(3), h.control.recv())
+        .await
+        .unwrap();
+    assert_eq!(ev, Some(ControlEvent::Quit));
+}
+
+/// HTML responses carry a strict CSP with no remote hosts; JSON does not need one.
+#[tokio::test]
+async fn html_has_strict_csp() {
+    let h = H::new().await;
+    let cookie = format!("prepstick_session={TOKEN}");
+    let r = h
+        .client
+        .get(format!("{}/", h.base))
+        .header("cookie", &cookie)
+        .send()
+        .await
+        .unwrap();
+    let csp = r.headers()["content-security-policy"].to_str().unwrap();
+    for part in [
+        "default-src 'self'",
+        "script-src 'self'",
+        "object-src 'none'",
+        "frame-ancestors 'none'",
+        "form-action 'none'",
+    ] {
+        assert!(csp.contains(part), "missing {part} in {csp}");
+    }
+    assert!(!csp.contains("http"), "no remote hosts: {csp}");
+    assert!(!csp.contains("unsafe-eval"));
+    // The not-authorized page too.
+    let r = h.client.get(format!("{}/", h.base)).send().await.unwrap();
+    assert!(r.headers().get("content-security-policy").is_some());
 }
 
 #[tokio::test]

@@ -54,17 +54,25 @@ class AppState {
     this.poll();
     void this.loadSettings();
     void this.refreshChats();
-    this.heartbeatTimer = setInterval(() => {
-      if (!this.stopped) api.heartbeat().catch(() => {});
-    }, HEARTBEAT_MS);
-    api.heartbeat().catch(() => {});
-    // Keep the tab alive between heartbeats when it comes back into view.
+    this.heartbeatTimer = setInterval(() => this.beat(), HEARTBEAT_MS);
+    this.beat();
+    // Tell the server at once when the tab is hidden (it then waits much longer, since
+    // background timers slow down) and when it is shown again.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && !this.stopped) {
-        api.heartbeat().catch(() => {});
-        this.pollNow();
-      }
+      if (this.stopped) return;
+      this.beat();
+      if (document.visibilityState === 'visible') this.pollNow();
     });
+    // Closing the tab: back to the short timeout, so the app quits soon after.
+    window.addEventListener('pagehide', () => {
+      if (!this.stopped) void api.heartbeatClosing();
+    });
+  }
+
+  private beat() {
+    if (this.stopped) return;
+    const visibility = document.visibilityState === 'hidden' ? 'hidden' : 'visible';
+    api.heartbeat(visibility).catch(() => {});
   }
 
   private async poll() {

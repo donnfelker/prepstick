@@ -1,7 +1,7 @@
 # Engine build order, retries, and fallback
 
 - Date: 2026-11-05
-- Status: accepted
+- Status: superseded by 2026-11-06-engine-fallback-after-crash-and-hang.md
 
 ## Decision
 

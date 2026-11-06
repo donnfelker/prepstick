@@ -1,7 +1,7 @@
 # Temporary profile when the stick cannot be written
 
 - Date: 2026-11-05
-- Status: accepted
+- Status: superseded by 2026-11-06-temp-profile-per-run-private.md
 
 ## Decision
 

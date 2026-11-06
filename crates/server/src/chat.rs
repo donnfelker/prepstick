@@ -4,7 +4,6 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::Json;
 use axum::extract::{Path, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -19,7 +18,7 @@ use crate::answer_filter::AnswerFilter;
 use crate::api::engine_ready;
 use crate::db::{self, Message};
 use crate::engine::{Chunk, EngineStream, ToolCall, ToolCallAccumulator};
-use crate::error::{ApiError, ApiResult};
+use crate::error::{ApiError, ApiJson, ApiResult};
 use crate::library_backend::{AnswerTools, LibraryBackend};
 use crate::state::AppState;
 
@@ -55,7 +54,7 @@ pub struct SendBody {
 pub async fn send(
     State(state): State<Arc<AppState>>,
     Path(chat_id): Path<String>,
-    Json(body): Json<SendBody>,
+    ApiJson(body): ApiJson<SendBody>,
 ) -> ApiResult<Response> {
     let content = body.content.trim().to_string();
     if content.is_empty() {

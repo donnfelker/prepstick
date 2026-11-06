@@ -1,7 +1,8 @@
 //! JSON errors: `{ "error": { "code": "...", "message": "..." } }`.
 
 use axum::Json;
-use axum::extract::{FromRequestParts, Query};
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{FromRequest, FromRequestParts, OptionalFromRequest, Query, Request};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
@@ -84,5 +85,69 @@ where
                     .trim_start_matches("Failed to deserialize query string: ")
             ))),
         }
+    }
+}
+
+/// `Json<T>` whose rejection (bad JSON, a wrong field type, an unknown enum value, a
+/// missing `Content-Type`) is the API's JSON `400 bad_request` instead of axum's plain
+/// text 400/415/422.
+pub struct ApiJson<T>(pub T);
+
+fn json_rejection(e: JsonRejection) -> ApiError {
+    let status = e.status();
+    if status == StatusCode::PAYLOAD_TOO_LARGE {
+        return ApiError::new(status, "too_large", "The request body is too large.");
+    }
+    let detail = e.body_text();
+    let detail = detail
+        .trim_start_matches("Failed to deserialize the JSON body into the target type: ")
+        .trim_start_matches("Failed to parse the request body as JSON: ");
+    ApiError::bad_request(format!("Bad request body: {detail}"))
+}
+
+impl<T, S> FromRequest<S> for ApiJson<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match <Json<T> as FromRequest<S>>::from_request(req, state).await {
+            Ok(Json(v)) => Ok(Self(v)),
+            Err(e) => Err(json_rejection(e)),
+        }
+    }
+}
+
+/// `Option<ApiJson<T>>`: `None` when the request has no JSON `Content-Type` (an empty
+/// body), otherwise the same checks as [`ApiJson`].
+impl<T, S> OptionalFromRequest<S> for ApiJson<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Option<Self>, Self::Rejection> {
+        match <Json<T> as OptionalFromRequest<S>>::from_request(req, state).await {
+            Ok(v) => Ok(v.map(|Json(v)| Self(v))),
+            Err(e) => Err(json_rejection(e)),
+        }
+    }
+}
+
+/// Error code for a status, for API errors that did not come from an [`ApiError`].
+pub fn code_for(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => "bad_request",
+        StatusCode::UNAUTHORIZED => "unauthorized",
+        StatusCode::FORBIDDEN => "forbidden",
+        StatusCode::NOT_FOUND => "not_found",
+        StatusCode::METHOD_NOT_ALLOWED => "method_not_allowed",
+        StatusCode::PAYLOAD_TOO_LARGE => "too_large",
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => "unsupported_media_type",
+        s if s.is_server_error() => "internal",
+        _ => "bad_request",
     }
 }

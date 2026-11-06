@@ -1,0 +1,125 @@
+// The one module that talks to the Prep Stick server. Contract: docs/api.md.
+
+import { readSse } from './sse';
+import type {
+  About,
+  Article,
+  Chat,
+  DocumentInfo,
+  Message,
+  PackInfo,
+  SearchHit,
+  Settings,
+  Status,
+  StreamEvent,
+} from './types';
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin', signal, headers: {} };
+  if (body instanceof FormData) {
+    init.body = body;
+  } else if (body !== undefined) {
+    init.body = JSON.stringify(body);
+    (init.headers as Record<string, string>)['Content-Type'] = 'application/json';
+  }
+  const res = await fetch(path, init);
+  if (!res.ok) throw await toError(res);
+  if (res.status === 202 || res.status === 204) return undefined as T;
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+async function toError(res: Response): Promise<ApiError> {
+  let code = 'http_' + res.status;
+  let message = res.statusText || 'Request failed';
+  try {
+    const j = await res.json();
+    if (j?.error) {
+      code = j.error.code ?? code;
+      message = j.error.message ?? message;
+    }
+  } catch {
+    // not JSON
+  }
+  if (code === 'library_unavailable') message = 'The library on the stick could not be opened. Chat still works, but without citations.';
+  if (code === 'too_large') message = 'That file is over the 50 MB limit.';
+  if (code === 'unsupported_type') message = 'Only PDF, .txt, and .md files can be added.';
+  if (res.status === 401) message = 'This tab lost its session. Open Prep Stick again from its launcher.';
+  return new ApiError(res.status, code, message);
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  status: () => request<Status>('GET', '/api/status'),
+  heartbeat: () => request<void>('POST', '/api/heartbeat'),
+  quit: () => request<void>('POST', '/api/quit'),
+
+  listChats: () => request<Chat[]>('GET', '/api/chats'),
+  createChat: (title?: string) => request<Chat>('POST', '/api/chats', title ? { title } : {}),
+  renameChat: (id: string, title: string) => request<Chat>('PATCH', `/api/chats/${enc(id)}`, { title }),
+  deleteChat: (id: string) => request<void>('DELETE', `/api/chats/${enc(id)}`),
+  messages: (id: string) => request<Message[]>('GET', `/api/chats/${enc(id)}/messages`),
+
+  getSettings: () => request<Settings>('GET', '/api/settings'),
+  putSettings: (s: Settings) => request<Settings>('PUT', '/api/settings', s),
+  switchModel: (model_id: string) => request<void>('POST', '/api/models/switch', { model_id }),
+
+  search: (q: string, limit = 20, signal?: AbortSignal) =>
+    request<SearchHit[]>('GET', `/api/library/search?q=${enc(q)}&limit=${limit}`, undefined, signal),
+  article: (id: string) => request<Article>('GET', `/api/library/articles/${enc(id)}`),
+  packs: () => request<PackInfo[]>('GET', '/api/library/packs'),
+
+  documents: () => request<DocumentInfo[]>('GET', '/api/documents'),
+  uploadDocument: (file: File) => {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    return request<DocumentInfo>('POST', '/api/documents', fd);
+  },
+  deleteDocument: (id: string) => request<void>('DELETE', `/api/documents/${enc(id)}`),
+
+  about: () => request<About>('GET', '/api/about'),
+
+  /** Send a message and stream the reply. Abort `signal` to stop. */
+  send: (chatId: string, content: string, signal: AbortSignal) =>
+    stream(`/api/chats/${enc(chatId)}/messages`, { content }, signal),
+  regenerate: (chatId: string, signal: AbortSignal) => stream(`/api/chats/${enc(chatId)}/regenerate`, {}, signal),
+};
+
+const KNOWN = new Set(['message', 'tool', 'show_article', 'delta', 'sources', 'done', 'error']);
+
+async function* stream(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<StreamEvent> {
+  const res = await fetch(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) throw await toError(res);
+  if (!res.body) throw new ApiError(0, 'no_body', 'The server sent an empty reply.');
+  for await (const raw of readSse(res.body)) {
+    if (!KNOWN.has(raw.event)) continue;
+    let data: unknown;
+    try {
+      data = JSON.parse(raw.data);
+    } catch {
+      continue;
+    }
+    yield { event: raw.event, data } as StreamEvent;
+  }
+}
+
+export function isAbort(e: unknown): boolean {
+  return e instanceof DOMException && e.name === 'AbortError';
+}

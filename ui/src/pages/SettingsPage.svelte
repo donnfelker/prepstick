@@ -1,0 +1,162 @@
+<script lang="ts">
+  import { app } from '../lib/app.svelte';
+  import { formatBytes } from '../lib/clipboard';
+  import type { Theme } from '../lib/types';
+  import EngineStatus from '../components/EngineStatus.svelte';
+
+  let error = $state<string | null>(null);
+  let saved = $state(false);
+
+  const settings = $derived(app.settings);
+  const status = $derived(app.status);
+  const engine = $derived(status?.engine);
+  const activeId = $derived(
+    engine && (engine.state === 'loading' || engine.state === 'ready') ? engine.model_id : (status?.active_model?.id ?? null),
+  );
+
+  async function save(patch: Parameters<typeof app.saveSettings>[0]) {
+    error = null;
+    saved = false;
+    try {
+      await app.saveSettings(patch);
+      saved = true;
+      setTimeout(() => (saved = false), 1500);
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  async function pick(id: string) {
+    if (id === activeId) return;
+    error = null;
+    try {
+      await app.switchModel(id);
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  const themes: { value: Theme; label: string }[] = [
+    { value: 'system', label: 'Match this computer' },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+  ];
+</script>
+
+<div class="page">
+  <h1>Settings</h1>
+  {#if error}<p class="error-box" role="alert">{error}</p>{/if}
+  <p class="visually-hidden" aria-live="polite">{saved ? 'Saved' : ''}</p>
+
+  <section class="card">
+    <fieldset>
+      <legend>Theme</legend>
+      {#each themes as t (t.value)}
+        <label class="row">
+          <input
+            type="radio"
+            name="theme"
+            value={t.value}
+            checked={(settings?.theme ?? 'system') === t.value}
+            onchange={() => save({ theme: t.value })}
+          />
+          {t.label}
+        </label>
+      {/each}
+    </fieldset>
+  </section>
+
+  {#if app.chatAvailable && status}
+    <section class="card">
+      <fieldset>
+        <legend>Model</legend>
+        <p class="muted small">Only models this computer has enough memory for are listed. Switching takes up to a minute.</p>
+        {#each status.models as m (m.id)}
+          <label class="row model">
+            <input
+              type="radio"
+              name="model"
+              value={m.id}
+              checked={m.id === activeId}
+              disabled={app.engineBusy}
+              onchange={() => pick(m.id)}
+            />
+            <span>
+              <strong>{m.display_name}</strong>
+              {#if m.id === activeId}<span class="tag">Active</span>{/if}
+              <span class="muted small block">
+                {m.tier === 'large' ? 'Large' : 'Standard'} · {formatBytes(m.size_bytes)} · {m.license}
+              </span>
+            </span>
+          </label>
+        {/each}
+      </fieldset>
+      {#if engine && engine.state !== 'ready'}
+        <div class="engine"><EngineStatus {engine} /></div>
+      {/if}
+    </section>
+
+    <section class="card">
+      <label class="row toggle">
+        <input
+          type="checkbox"
+          checked={settings?.cache_model_locally ?? false}
+          onchange={(e) => save({ cache_model_locally: (e.currentTarget as HTMLInputElement).checked })}
+        />
+        <span>
+          <strong>Copy the model to this computer for faster starts</strong>
+          <span class="muted small block">
+            Uses about {status.active_model ? formatBytes(status.active_model.size_bytes) : 'a few GB'} of space on this
+            computer. Your chats still stay on the stick. Takes effect the next time Prep Stick starts.
+          </span>
+        </span>
+      </label>
+    </section>
+  {/if}
+</div>
+
+<style>
+  section {
+    margin-bottom: 1rem;
+  }
+  fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  legend {
+    font-weight: 700;
+    font-size: 1.05rem;
+    margin-bottom: 0.4rem;
+  }
+  .row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.35rem 0;
+  }
+  .row input {
+    margin-top: 0.3rem;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+  .small {
+    font-size: 0.88rem;
+  }
+  .block {
+    display: block;
+  }
+  .tag {
+    font-size: 0.75rem;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    padding: 0 0.5em;
+    margin-left: 0.4em;
+  }
+  .engine :global(.panel) {
+    margin: 1rem 0 0;
+    box-shadow: none;
+  }
+</style>

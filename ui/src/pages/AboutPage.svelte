@@ -1,0 +1,95 @@
+<script lang="ts">
+  import { api } from '../lib/api';
+  import { app } from '../lib/app.svelte';
+  import type { About } from '../lib/types';
+  import Markdown from '../components/Markdown.svelte';
+
+  let about = $state<About | null>(null);
+  let error = $state<string | null>(null);
+  api
+    .about()
+    .then((a) => (about = a))
+    .catch((e) => (error = e instanceof Error ? e.message : String(e)));
+
+  const s = $derived(app.status);
+</script>
+
+<div class="page">
+  <h1>{s?.product ?? 'Prep Stick'}</h1>
+  <p class="muted">Version {s?.version ?? 'unknown'}</p>
+
+  <section class="card">
+    <h2>About</h2>
+    <p>
+      Prep Stick runs a small AI model and an offline reference library from this stick. It makes no internet
+      connections. Your chats and documents stay on the stick.
+    </p>
+    <p><strong>Answers can be wrong and are not professional advice.</strong> Check the cited passages.</p>
+    {#if s}
+      <p class="muted small">
+        {#if s.active_model}Model: {s.active_model.display_name} ({s.active_model.license}).{/if}
+        This computer: {s.host.os}, {s.host.arch}, {(s.host.total_ram_bytes / 1024 ** 3).toFixed(1)} GB memory.
+      </p>
+    {/if}
+  </section>
+
+  {#if error}<p class="error-box" role="alert">{error}</p>{/if}
+
+  <section class="card">
+    <h2>Software and model licenses</h2>
+    {#if about && about.licenses.length === 0}
+      <p class="muted">No license files were found on the stick.</p>
+    {/if}
+    {#each about?.licenses ?? [] as l (l.name)}
+      <details>
+        <summary><strong>{l.name}</strong> <span class="muted">{l.license}</span></summary>
+        <pre>{l.text}</pre>
+      </details>
+    {/each}
+  </section>
+
+  <section class="card">
+    <h2>Library sources and licenses</h2>
+    {#if about?.library_licenses_md}
+      <Markdown source={about.library_licenses_md} />
+    {:else if about}
+      <p class="muted">The library license file was not found on the stick.</p>
+    {/if}
+  </section>
+
+  <section class="card">
+    <h2>Maps</h2>
+    <p class="muted">Offline maps are planned for a later version. Map data will be © OpenStreetMap contributors.</p>
+  </section>
+</div>
+
+<style>
+  section {
+    margin-bottom: 1rem;
+  }
+  h2 {
+    font-size: 1.1rem;
+    margin: 0 0 0.5rem;
+  }
+  details {
+    border-top: 1px solid var(--border);
+    padding: 0.4rem 0;
+  }
+  summary {
+    cursor: pointer;
+    padding: 0.2rem 0;
+  }
+  pre {
+    white-space: pre-wrap;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    max-height: 360px;
+    overflow: auto;
+    background: var(--surface-2);
+    padding: 0.75rem;
+    border-radius: 6px;
+  }
+  .small {
+    font-size: 0.88rem;
+  }
+</style>

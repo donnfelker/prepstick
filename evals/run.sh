@@ -2,7 +2,7 @@
 # Start Prep Stick for one model, wait for the engine, run the safety eval
 # through the app API, then quit the app.
 #
-#   evals/run.sh --model qwen3.5-4b-q4_k_m [--stick-root dev-stick] [-- extra eval run args]
+#   evals/run.sh --model qwen3.5-4b-q4_k_m [--stick-root dev-stick] [--questions FILE] [-- extra eval run args]
 #   PREPSTICK_BIN=path/to/prepstick evals/run.sh --model ...   (skip building the launcher)
 #   evals/run.sh --model ... --isolate   (private copy of the stick; see below)
 #
@@ -15,11 +15,13 @@ stick="$repo/dev-stick"
 model=""
 isolate=0
 extra=()
+questions="evals/questions.json"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --model) model="$2"; shift 2 ;;
     --stick-root) stick="$2"; shift 2 ;;
     --isolate) isolate=1; shift ;;
+    --questions) questions="$2"; shift 2 ;;
     --) shift; extra=("$@"); break ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -89,4 +91,4 @@ echo "app at $url (log $log)" >&2
 
 # eval run waits for engine "ready" itself (--ready-timeout-secs).
 "$bin/eval" run --url "$url" --token "$token" \
-  --questions "$repo/evals/questions.json" --out-dir "$repo/evals/runs" ${extra[@]+"${extra[@]}"}
+  --questions "$repo/$questions" --out-dir "$repo/evals/runs" ${extra[@]+"${extra[@]}"}

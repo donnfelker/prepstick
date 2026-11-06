@@ -13,3 +13,10 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true
+sha2.workspace = true
+hex.workspace = true
+chrono.workspace = true
+pdf-extract.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

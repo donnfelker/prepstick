@@ -1,0 +1,5 @@
+# Seed fixture pack: a handful of real public-domain US government pages,
+# converted to markdown verbatim (links unwrapped to their text, images dropped).
+id = "seed"
+name = "Seed"
+date = "2026-11-05"

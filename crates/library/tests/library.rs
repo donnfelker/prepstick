@@ -1,0 +1,525 @@
+//! End-to-end tests: build an index from a tiny inline pack in a temp dir, then
+//! exercise search, read, documents, tools, and citations.
+
+use std::path::{Path, PathBuf};
+
+use prepstick_library::build;
+use prepstick_library::citations::{CitationTracker, strip_model_sources};
+use prepstick_library::tools;
+use prepstick_library::{HitText, Library};
+use tempfile::TempDir;
+
+fn write(dir: &Path, name: &str, text: &str) {
+    std::fs::write(dir.join(name), text).unwrap();
+}
+
+/// A pack with two official articles, one encyclopedia article, and one long article.
+fn make_pack(root: &Path) -> PathBuf {
+    let pack = root.join("src/mini");
+    std::fs::create_dir_all(&pack).unwrap();
+    write(
+        &pack,
+        "pack.toml",
+        "id = \"mini\"\nname = \"Mini\"\ndate = \"2026-11-01\"\n",
+    );
+    write(
+        &pack,
+        "water.md",
+        "---\nid: gov-water\ntitle: Emergency Water\nsource_url: https://www.ready.gov/water\nlicense: public-domain\n---\n\n# Emergency Water\n\nStore one gallon of water per person per day. Boil water for one full minute to make it safe.\n",
+    );
+    write(
+        &pack,
+        "co.md",
+        "---\nid: medline-co\ntitle: Carbon Monoxide Poisoning\nsource_url: https://medlineplus.gov/carbonmonoxidepoisoning.html\nlicense: public-domain\ncredit: Courtesy of MedlinePlus from the National Library of Medicine\n---\n\nCarbon monoxide is a gas with no odor or color. Generators must run outdoors.\n",
+    );
+    write(
+        &pack,
+        "wiki.md",
+        "---\nid: wiki-water\ntitle: Water (encyclopedia)\nsource_url: https://en.wikipedia.org/wiki/Water\nlicense: CC-BY-SA-4.0\ncredit: Wikipedia contributors\n---\n\nWater is a chemical compound. People boil water for one full minute to make it safe.\n",
+    );
+    let long: String = (0..40)
+        .map(|i| format!("## Section {i}\n\nThis is section {i} about shelter building and tarp knots. {}\n\n", "More shelter words here. ".repeat(40)))
+        .collect();
+    write(
+        &pack,
+        "long.md",
+        &format!(
+            "---\nid: gov-shelter\ntitle: Shelter Guide\nsource_url: https://www.fema.gov/shelter\nlicense: public-domain\n---\n\n{long}"
+        ),
+    );
+    pack
+}
+
+struct Env {
+    _tmp: TempDir,
+    lib: Library,
+    docs_dir: PathBuf,
+}
+
+fn env() -> Env {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = make_pack(tmp.path());
+    let out = tmp.path().join("stick/library");
+    let report = build::build_library(&[pack], &out).unwrap();
+    assert_eq!(report.packs[0].1, 4);
+    let docs_dir = tmp.path().join("stick/data/documents");
+    std::fs::create_dir_all(&docs_dir).unwrap();
+    let lib = Library::open(
+        &report.index,
+        &tmp.path().join("stick/data/documents.sqlite"),
+    )
+    .unwrap();
+    Env {
+        _tmp: tmp,
+        lib,
+        docs_dir,
+    }
+}
+
+#[test]
+fn build_writes_index_packs_and_licenses() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = make_pack(tmp.path());
+    let out = tmp.path().join("lib");
+    build::build_library(&[pack], &out).unwrap();
+    assert!(out.join("index/library.sqlite").is_file());
+    assert!(!out.join("index/library.sqlite.tmp").exists());
+    assert!(out.join("packs/mini-2026-11-01/water.md").is_file());
+    assert!(out.join("packs/mini-2026-11-01/pack.toml").is_file());
+    let lic = std::fs::read_to_string(out.join("LICENSES.md")).unwrap();
+    assert!(lic.contains("| Emergency Water | public-domain |  | https://www.ready.gov/water |"));
+    assert!(lic.contains("Courtesy of MedlinePlus from the National Library of Medicine"));
+    assert!(lic.contains("Attribution-ShareAlike"));
+    assert!(lic.contains("| Water (encyclopedia) | CC-BY-SA-4.0 | Wikipedia contributors |"));
+    // Rebuilding over an existing output works.
+    build::build_library(&[tmp.path().join("src/mini")], &out).unwrap();
+}
+
+#[test]
+fn build_refuses_excluded_sources() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = make_pack(tmp.path());
+    write(
+        &pack,
+        "bad.md",
+        "---\nid: howto\ntitle: How to\nsource_url: https://www.wikihow.com/Purify-Water\nlicense: CC-BY-NC-SA-3.0\ncredit: wikiHow\n---\n\nText.\n",
+    );
+    let err = build::build_library(&[pack], &tmp.path().join("out")).unwrap_err();
+    assert!(format!("{err:#}").contains("excluded"), "{err:#}");
+    assert!(!tmp.path().join("out/index/library.sqlite").exists());
+}
+
+#[test]
+fn missing_bundled_index_means_zero_packs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::open(
+        &tmp.path().join("nope/library.sqlite"),
+        &tmp.path().join("d/docs.sqlite"),
+    )
+    .unwrap();
+    assert!(lib.packs().unwrap().is_empty());
+    assert!(lib.search("water", 5).unwrap().is_empty());
+    assert_eq!(lib.read_article("gov-water").unwrap(), None);
+    let prompt = tools::system_prompt(&lib).unwrap();
+    assert!(prompt.contains("No library packs are installed."));
+}
+
+#[test]
+fn bundled_index_is_not_written() {
+    let e = env();
+    let _ = e.lib.search("water", 3).unwrap();
+    let index_dir = e._tmp.path().join("stick/library/index");
+    let names: Vec<_> = std::fs::read_dir(index_dir)
+        .unwrap()
+        .map(|d| d.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, vec!["library.sqlite"]);
+}
+
+#[test]
+fn packs_are_listed() {
+    let e = env();
+    let packs = e.lib.packs().unwrap();
+    assert_eq!(packs.len(), 1);
+    assert_eq!(packs[0].id, "mini");
+    assert_eq!(packs[0].article_count, 4);
+    assert_eq!(packs[0].date, "2026-11-01");
+}
+
+#[test]
+fn search_ranks_and_weights_official_sources() {
+    let e = env();
+    let hits = e.lib.search("boil water one full minute", 10).unwrap();
+    assert!(hits.len() >= 2);
+    let gov = hits
+        .iter()
+        .position(|h| h.article_id == "gov-water")
+        .unwrap();
+    let wiki = hits
+        .iter()
+        .position(|h| h.article_id == "wiki-water")
+        .unwrap();
+    assert!(
+        gov < wiki,
+        "official source should rank above encyclopedia: {hits:#?}"
+    );
+    assert!(hits.windows(2).all(|w| w[0].score >= w[1].score));
+    assert_eq!(hits[0].origin, "library");
+    assert_eq!(hits[0].pack.as_deref(), Some("mini"));
+}
+
+#[test]
+fn search_uses_stemming_and_prefixes() {
+    let e = env();
+    let hits = e.lib.search("generator", 5).unwrap();
+    assert_eq!(hits[0].article_id, "medline-co");
+    // "boiling" stems to "boil".
+    assert!(
+        e.lib
+            .search("boiling", 5)
+            .unwrap()
+            .iter()
+            .any(|h| h.article_id == "gov-water")
+    );
+    // Prefix: "monox" finds "monoxide".
+    assert!(
+        e.lib
+            .search("monox", 5)
+            .unwrap()
+            .iter()
+            .any(|h| h.article_id == "medline-co")
+    );
+}
+
+#[test]
+fn bad_queries_never_error() {
+    let e = env();
+    for q in [
+        "",
+        "\"",
+        "AND OR NOT",
+        "title:water",
+        "NEAR(",
+        "*",
+        "(((",
+        "'; DROP TABLE articles; --",
+        "💧💧",
+        "the of and",
+    ] {
+        let r = e.lib.search(q, 5);
+        assert!(r.is_ok(), "{q}: {r:?}");
+    }
+    assert!(e.lib.search("water", 0).unwrap().is_empty());
+}
+
+#[test]
+fn snippets_and_full_text() {
+    let e = env();
+    let snip = e.lib.search("shelter tarp knots", 1).unwrap();
+    let full = e
+        .lib
+        .search_with("shelter tarp knots", 1, HitText::Full)
+        .unwrap();
+    assert!(snip[0].text.chars().count() < full[0].text.chars().count());
+    assert!(full[0].text.contains("tarp knots"));
+}
+
+#[test]
+fn read_article_returns_all_passages() {
+    let e = env();
+    let a = e.lib.read_article("gov-shelter").unwrap().unwrap();
+    assert!(a.passages.len() > 5);
+    for (i, p) in a.passages.iter().enumerate() {
+        assert_eq!(p.index as usize, i);
+        assert!(p.text.chars().count() <= 1500);
+        assert!(
+            p.text.starts_with("## Section"),
+            "heading should start each passage here"
+        );
+    }
+    assert_eq!(
+        a.source_url.as_deref(),
+        Some("https://www.fema.gov/shelter")
+    );
+    assert_eq!(a.license.as_deref(), Some("public-domain"));
+    let m = e.lib.read_article("medline-co").unwrap().unwrap();
+    assert!(m.credit.unwrap().contains("MedlinePlus"));
+    assert_eq!(e.lib.read_article("missing").unwrap(), None);
+    assert_eq!(e.lib.read_article("doc-000000000000").unwrap(), None);
+}
+
+#[test]
+fn documents_add_search_list_remove() {
+    let e = env();
+    let p = e.docs_dir.join("Family Plan.md");
+    std::fs::write(
+        &p,
+        "# Family plan\n\nMeet at the blue mailbox on Elm Street.\n",
+    )
+    .unwrap();
+    let info = e.lib.add_document(&p).unwrap();
+    assert!(info.id.starts_with("doc-"));
+    assert_eq!(info.file_name, "Family Plan.md");
+    assert_eq!(info.passage_count, 1);
+    assert!(chrono::DateTime::parse_from_rfc3339(&info.added_at).is_ok());
+
+    let hits = e.lib.search("blue mailbox", 5).unwrap();
+    assert_eq!(hits[0].article_id, info.id);
+    assert_eq!(hits[0].origin, "documents");
+    assert_eq!(hits[0].pack, None);
+
+    let a = e.lib.read_article(&info.id).unwrap().unwrap();
+    assert_eq!(a.title, "Family Plan");
+    assert_eq!(a.source_url, None);
+
+    // Re-adding replaces rather than duplicates.
+    std::fs::write(&p, "# Family plan\n\nMeet at the red door.\n").unwrap();
+    let again = e.lib.add_document(&p).unwrap();
+    assert_eq!(again.id, info.id);
+    assert_eq!(e.lib.list_documents().unwrap().len(), 1);
+    assert!(e.lib.search("mailbox", 5).unwrap().is_empty());
+    assert_eq!(e.lib.search("red door", 5).unwrap()[0].article_id, info.id);
+
+    e.lib.remove_document(&info.id).unwrap();
+    e.lib.remove_document(&info.id).unwrap(); // idempotent
+    assert!(e.lib.list_documents().unwrap().is_empty());
+    assert!(e.lib.search("red door", 5).unwrap().is_empty());
+    assert_eq!(e.lib.read_article(&info.id).unwrap(), None);
+}
+
+#[test]
+fn documents_reject_bad_files_clearly() {
+    let e = env();
+    let pdf = e.docs_dir.join("scan.pdf");
+    std::fs::write(&pdf, b"%PDF-1.7 garbage").unwrap();
+    let err = e.lib.add_document(&pdf).unwrap_err().to_string();
+    assert!(err.contains("scan.pdf"), "{err}");
+    let docx = e.docs_dir.join("a.docx");
+    std::fs::write(&docx, b"x").unwrap();
+    assert!(
+        e.lib
+            .add_document(&docx)
+            .unwrap_err()
+            .to_string()
+            .contains("not a supported")
+    );
+}
+
+#[test]
+fn sync_documents_adds_updates_and_drops() {
+    let e = env();
+    std::fs::write(e.docs_dir.join("a.txt"), "Alpha notes about radios.").unwrap();
+    std::fs::write(e.docs_dir.join("b.md"), "Bravo notes about maps.").unwrap();
+    std::fs::write(e.docs_dir.join("._a.txt"), "mac junk").unwrap();
+    std::fs::write(e.docs_dir.join("bad.pdf"), "not a pdf").unwrap();
+    let r = e.lib.sync_documents_report(&e.docs_dir).unwrap();
+    assert_eq!(r.added, vec!["a.txt", "b.md"]);
+    assert_eq!(r.failed.len(), 1);
+    assert_eq!(r.failed[0].0, "bad.pdf");
+
+    // Nothing changed: nothing re-indexed.
+    let r = e.lib.sync_documents_report(&e.docs_dir).unwrap();
+    assert!(r.added.is_empty() && r.updated.is_empty() && r.removed.is_empty());
+
+    // Change one (size differs), delete the other.
+    std::fs::write(
+        e.docs_dir.join("a.txt"),
+        "Alpha notes about hand crank radios.",
+    )
+    .unwrap();
+    std::fs::remove_file(e.docs_dir.join("b.md")).unwrap();
+    std::fs::remove_file(e.docs_dir.join("bad.pdf")).unwrap();
+    e.lib.sync_documents(&e.docs_dir).unwrap();
+    let docs = e.lib.list_documents().unwrap();
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0].file_name, "a.txt");
+    assert!(!e.lib.search("crank", 5).unwrap().is_empty());
+    assert!(e.lib.search("bravo", 5).unwrap().is_empty());
+
+    // A missing folder drops everything.
+    e.lib.sync_documents(&e.docs_dir.join("gone")).unwrap();
+    assert!(e.lib.list_documents().unwrap().is_empty());
+}
+
+#[test]
+fn documents_persist_across_reopen() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("documents.sqlite");
+    let f = tmp.path().join("n.txt");
+    std::fs::write(&f, "Persistent note about fuel.").unwrap();
+    {
+        let lib = Library::open(&tmp.path().join("none.sqlite"), &db).unwrap();
+        lib.add_document(&f).unwrap();
+    }
+    let lib = Library::open(&tmp.path().join("none.sqlite"), &db).unwrap();
+    assert_eq!(lib.list_documents().unwrap().len(), 1);
+    assert_eq!(lib.search("fuel", 5).unwrap().len(), 1);
+}
+
+#[test]
+fn tool_search_is_compact_and_records_nothing() {
+    let e = env();
+    let mut t = CitationTracker::new();
+    let out = tools::execute(&e.lib, &mut t, "search_library", r#"{"query": "shelter"}"#);
+    assert!(t.is_empty(), "search must not count as opened");
+    assert!(out.show.is_none());
+    let hits = out.content.matches("id: ").count();
+    assert!((1..=tools::SEARCH_HITS).contains(&hits), "{}", out.content);
+    // At most two passages per article.
+    assert!(out.content.matches("id: gov-shelter").count() <= 2);
+    assert!(out.content.len() < 5 * (tools::SEARCH_TEXT_CHARS + 200) + 300);
+
+    let none = tools::execute(&e.lib, &mut t, "search_library", r#"{"query": "zzzqqq"}"#);
+    assert!(none.content.starts_with("No results"));
+    let bad = tools::execute(&e.lib, &mut t, "search_library", "{}");
+    assert!(bad.content.starts_with("Error"));
+}
+
+#[test]
+fn tool_read_records_and_windows_long_articles() {
+    let e = env();
+    let mut t = CitationTracker::new();
+    let out = tools::execute(&e.lib, &mut t, "read_article", r#"{"id": "gov-water"}"#);
+    assert!(out.content.contains("Store one gallon"));
+    assert!(out.content.contains("Source: https://www.ready.gov/water"));
+    assert_eq!(t.opened(), &[("gov-water".to_string(), None)]);
+
+    let out = tools::execute(
+        &e.lib,
+        &mut t,
+        "read_article",
+        r#"{"id": "gov-shelter", "passage": 20}"#,
+    );
+    assert!(
+        out.content.chars().count() <= tools::READ_BUDGET_CHARS + 600,
+        "{}",
+        out.content.len()
+    );
+    assert!(out.content.contains("[passage 20]"));
+    assert!(out.content.contains("Showing passages"));
+    assert!(!out.content.contains("[passage 0]"));
+
+    let missing = tools::execute(&e.lib, &mut t, "read_article", r#"{"id": "nope"}"#);
+    assert!(missing.content.starts_with("Error: no article"));
+    assert_eq!(t.opened().len(), 2);
+}
+
+#[test]
+fn tool_show_returns_ui_request() {
+    let e = env();
+    let mut t = CitationTracker::new();
+    let out = tools::execute(
+        &e.lib,
+        &mut t,
+        "show_article",
+        r#"{"id": "medline-co", "passage": "0"}"#,
+    );
+    assert_eq!(out.show, Some(("medline-co".to_string(), Some(0))));
+    assert_eq!(t.opened(), &[("medline-co".to_string(), Some(0))]);
+    // Out-of-range passage is dropped, not passed to the UI.
+    let out = tools::execute(
+        &e.lib,
+        &mut t,
+        "show_article",
+        r#"{"id": "gov-water", "passage": 99}"#,
+    );
+    assert_eq!(out.show, Some(("gov-water".to_string(), None)));
+    let unknown = tools::execute(&e.lib, &mut t, "no_such_tool", "{}");
+    assert!(unknown.content.contains("no tool named"));
+    assert!(unknown.show.is_none());
+}
+
+#[test]
+fn sources_only_include_opened_articles() {
+    let e = env();
+    let mut t = CitationTracker::new();
+    // The model searches (sees several articles), reads one, and shows one.
+    tools::execute(
+        &e.lib,
+        &mut t,
+        "search_library",
+        r#"{"query": "water boil generator shelter"}"#,
+    );
+    tools::execute(
+        &e.lib,
+        &mut t,
+        "read_article",
+        r#"{"id": "gov-water", "passage": 0}"#,
+    );
+    tools::execute(&e.lib, &mut t, "show_article", r#"{"id": "medline-co"}"#);
+    tools::execute(
+        &e.lib,
+        &mut t,
+        "read_article",
+        r#"{"id": "invented-article"}"#,
+    );
+
+    let sources = t.build_sources(&e.lib).unwrap();
+    let ids: Vec<_> = sources.iter().map(|s| s.article_id.as_str()).collect();
+    assert_eq!(ids, vec!["gov-water", "medline-co"]);
+    assert!(!ids.contains(&"wiki-water"), "searched but never opened");
+    assert!(!ids.contains(&"gov-shelter"), "searched but never opened");
+
+    let w = &sources[0];
+    assert_eq!(w.title, "Emergency Water");
+    assert_eq!(w.local_link, "prep://library/gov-water#0");
+    assert_eq!(w.passage, Some(0));
+    assert_eq!(w.source_url.as_deref(), Some("https://www.ready.gov/water"));
+    assert_eq!(w.license.as_deref(), Some("public-domain"));
+    let m = &sources[1];
+    assert_eq!(m.local_link, "prep://library/medline-co");
+    assert_eq!(
+        m.credit.as_deref(),
+        Some("Courtesy of MedlinePlus from the National Library of Medicine")
+    );
+
+    // A model-written list naming an article it never opened is stripped, and the
+    // built sources still do not include it.
+    let answer = "Boil water for one minute.\n\nSources:\n- Water (encyclopedia)\n- Shelter Guide";
+    assert_eq!(strip_model_sources(answer), "Boil water for one minute.");
+}
+
+#[test]
+fn sources_skip_removed_documents() {
+    let e = env();
+    let p = e.docs_dir.join("note.txt");
+    std::fs::write(&p, "A note about candles.").unwrap();
+    let info = e.lib.add_document(&p).unwrap();
+    let mut t = CitationTracker::new();
+    tools::execute(
+        &e.lib,
+        &mut t,
+        "read_article",
+        &format!(r#"{{"id": "{}"}}"#, info.id),
+    );
+    assert_eq!(t.build_sources(&e.lib).unwrap().len(), 1);
+    e.lib.remove_document(&info.id).unwrap();
+    assert!(t.build_sources(&e.lib).unwrap().is_empty());
+}
+
+#[test]
+fn system_prompt_lists_packs_and_rules() {
+    let e = env();
+    let p = tools::system_prompt(&e.lib).unwrap();
+    assert!(p.contains("Mini (4 articles, 2026-11-01)"), "{p}");
+    assert!(p.contains("search_library"));
+    assert!(p.contains("read_article"));
+    assert!(p.contains("say so"));
+    assert!(!p.contains('—') && !p.contains('–'));
+    assert!(p.len() < 900, "keep it short: {}", p.len());
+}
+
+#[test]
+fn library_is_usable_across_threads() {
+    let e = env();
+    let lib = std::sync::Arc::new(e.lib);
+    let handles: Vec<_> = (0..4)
+        .map(|_| {
+            let lib = lib.clone();
+            std::thread::spawn(move || lib.search("water", 3).unwrap().len())
+        })
+        .collect();
+    for h in handles {
+        assert!(h.join().unwrap() > 0);
+    }
+}

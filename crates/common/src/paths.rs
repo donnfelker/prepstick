@@ -31,6 +31,10 @@ pub enum PathError {
     CurrentExe(std::io::Error),
 }
 
+fn absolute(p: PathBuf) -> PathBuf {
+    std::path::absolute(&p).unwrap_or(p)
+}
+
 /// Paths on the stick, all relative to its root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StickPaths {
@@ -47,11 +51,13 @@ impl StickPaths {
     /// (`Start Prep Stick.exe`), `bin/<platform>/`, and the macOS bundle
     /// (`Prep Stick.app/Contents/MacOS/`).
     pub fn discover(explicit: Option<PathBuf>) -> Result<Self, PathError> {
+        // Relative roots are made absolute: the engine runs from its own folder,
+        // so a relative path would no longer resolve.
         if let Some(root) = explicit {
-            return Ok(Self::new(root));
+            return Ok(Self::new(absolute(root)));
         }
         if let Some(root) = std::env::var_os(ROOT_ENV) {
-            return Ok(Self::new(root));
+            return Ok(Self::new(absolute(root.into())));
         }
         let exe = std::env::current_exe().map_err(PathError::CurrentExe)?;
         let start = exe.parent().unwrap_or(&exe).to_path_buf();
@@ -179,6 +185,13 @@ mod tests {
         assert_eq!(StickPaths::find_upward(root).unwrap().root, root);
         assert_eq!(StickPaths::find_upward(&bin).unwrap().root, root);
         assert_eq!(StickPaths::find_upward(&bundle).unwrap().root, root);
+    }
+
+    #[test]
+    fn explicit_relative_root_becomes_absolute() {
+        let p = StickPaths::discover(Some(PathBuf::from("some-stick"))).unwrap();
+        assert!(p.root.is_absolute());
+        assert!(p.root.ends_with("some-stick"));
     }
 
     #[test]

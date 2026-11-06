@@ -9,4 +9,9 @@ publish.workspace = true
 
 [dependencies]
 prepstick-common.workspace = true
+prepstick-library.workspace = true
 anyhow.workspace = true
+clap.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

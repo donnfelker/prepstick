@@ -1,0 +1,783 @@
+//! Build the bundled library: parse source articles, refuse excluded sources, write
+//! the FTS5 index, copy dated packs, and write `LICENSES.md`. `tools/library-build`
+//! is a thin CLI over this module.
+//!
+//! # Input format
+//!
+//! One folder per pack, holding a `pack.toml` or `pack.json` and one markdown file per
+//! article:
+//!
+//! ```text
+//! seed/
+//!   pack.toml            id = "seed"  name = "Seed"  date = "2026-11-05"
+//!   ready-gov-water.md
+//! ```
+//!
+//! Each article starts with a front matter block:
+//!
+//! ```text
+//! ---
+//! id: ready-gov-water
+//! title: Water
+//! source_url: https://www.ready.gov/water
+//! license: public-domain
+//! credit: (optional; required for MedlinePlus and CC BY content)
+//! pack: seed            (optional; must match the folder's pack)
+//! weight: 1.5           (optional; defaults to 1.5 for .gov/.mil, else 1.0)
+//! ---
+//! # Water
+//! ...
+//! ```
+//!
+//! # Output
+//!
+//! ```text
+//! <out>/index/library.sqlite
+//! <out>/packs/<pack>-<date>/   copies of the pack's source files
+//! <out>/LICENSES.md
+//! ```
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, anyhow, bail};
+use rusqlite::Connection;
+use serde::Deserialize;
+
+use crate::schema;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct PackManifest {
+    pub id: String,
+    pub name: String,
+    /// ISO date, `YYYY-MM-DD`.
+    pub date: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourceArticle {
+    pub id: String,
+    pub title: String,
+    pub source_url: String,
+    pub license: String,
+    pub credit: Option<String>,
+    pub pack: Option<String>,
+    pub weight: Option<f64>,
+    /// Markdown body after the front matter.
+    pub body: String,
+}
+
+/// One pack folder, parsed and checked.
+#[derive(Debug, Clone)]
+pub struct PackSource {
+    pub dir: PathBuf,
+    pub manifest: PackManifest,
+    pub manifest_file: PathBuf,
+    /// (source file, article)
+    pub articles: Vec<(PathBuf, SourceArticle)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuildReport {
+    pub index: PathBuf,
+    pub licenses: PathBuf,
+    pub packs: Vec<(String, usize, usize)>,
+}
+
+impl BuildReport {
+    /// (pack id, article count, passage count) per pack.
+    pub fn summary(&self) -> String {
+        self.packs
+            .iter()
+            .map(|(id, a, p)| format!("{id}: {a} articles, {p} passages"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// Read a pack folder: its manifest and every `*.md` article in it (sorted by name).
+pub fn load_pack(dir: &Path) -> Result<PackSource> {
+    let toml = dir.join("pack.toml");
+    let json = dir.join("pack.json");
+    let (manifest, manifest_file) = if toml.is_file() {
+        (
+            parse_pack_toml(&std::fs::read_to_string(&toml)?)
+                .with_context(|| format!("in {}", toml.display()))?,
+            toml,
+        )
+    } else if json.is_file() {
+        (
+            serde_json::from_str::<PackManifest>(&std::fs::read_to_string(&json)?)
+                .with_context(|| format!("in {}", json.display()))?,
+            json,
+        )
+    } else {
+        bail!("{} has no pack.toml or pack.json", dir.display());
+    };
+    check_slug(&manifest.id, "pack id")?;
+    check_date(&manifest.date)?;
+    if manifest.name.trim().is_empty() {
+        bail!("pack {} has an empty name", manifest.id);
+    }
+
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.extension().is_some_and(|e| e == "md")
+                && !p
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with(['.', '_']))
+        })
+        .collect();
+    files.sort();
+    let mut articles = Vec::new();
+    for f in files {
+        let text =
+            std::fs::read_to_string(&f).with_context(|| format!("reading {}", f.display()))?;
+        let a = parse_article(&text).with_context(|| format!("in {}", f.display()))?;
+        if let Some(p) = &a.pack
+            && p != &manifest.id
+        {
+            bail!(
+                "{}: pack is {p} but the folder is pack {}",
+                f.display(),
+                manifest.id
+            );
+        }
+        validate_article(&a).with_context(|| format!("in {}", f.display()))?;
+        articles.push((f, a));
+    }
+    if articles.is_empty() {
+        bail!("{} has no articles (*.md)", dir.display());
+    }
+    Ok(PackSource {
+        dir: dir.to_path_buf(),
+        manifest,
+        manifest_file,
+        articles,
+    })
+}
+
+/// Parse `key = "value"` lines (the subset of TOML a pack manifest needs).
+pub fn parse_pack_toml(text: &str) -> Result<PackManifest> {
+    let (mut id, mut name, mut date) = (None, None, None);
+    for (n, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (k, v) = line
+            .split_once('=')
+            .ok_or_else(|| anyhow!("line {}: expected key = \"value\"", n + 1))?;
+        let v = v.trim();
+        let v = v
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .ok_or_else(|| anyhow!("line {}: value must be a quoted string", n + 1))?
+            .to_string();
+        match k.trim() {
+            "id" => id = Some(v),
+            "name" => name = Some(v),
+            "date" => date = Some(v),
+            _ => {}
+        }
+    }
+    Ok(PackManifest {
+        id: id.context("missing id")?,
+        name: name.context("missing name")?,
+        date: date.context("missing date")?,
+    })
+}
+
+/// Parse one article: front matter between `---` lines, then the markdown body.
+pub fn parse_article(text: &str) -> Result<SourceArticle> {
+    let text = text
+        .strip_prefix('\u{feff}')
+        .unwrap_or(text)
+        .replace("\r\n", "\n");
+    let rest = text
+        .strip_prefix("---\n")
+        .ok_or_else(|| anyhow!("article must start with a --- front matter block"))?;
+    let end = rest
+        .find("\n---\n")
+        .or_else(|| rest.strip_suffix("\n---").map(|r| r.len()))
+        .ok_or_else(|| anyhow!("front matter block is not closed with ---"))?;
+    let (front, body) = rest.split_at(end);
+    let body = body.trim_start_matches("\n---").trim_start_matches('\n');
+
+    let mut get = std::collections::HashMap::new();
+    for line in front.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (k, v) = line
+            .split_once(':')
+            .ok_or_else(|| anyhow!("front matter line has no colon: {line}"))?;
+        let v = v.trim();
+        let v = v
+            .strip_prefix('"')
+            .and_then(|x| x.strip_suffix('"'))
+            .unwrap_or(v);
+        get.insert(k.trim().to_string(), v.to_string());
+    }
+    let req = |k: &str| {
+        get.get(k)
+            .filter(|v| !v.trim().is_empty())
+            .cloned()
+            .ok_or_else(|| anyhow!("front matter is missing {k}"))
+    };
+    let opt = |k: &str| get.get(k).filter(|v| !v.trim().is_empty()).cloned();
+    let weight = match opt("weight") {
+        Some(w) => Some(
+            w.parse::<f64>()
+                .ok()
+                .filter(|w| w.is_finite() && *w > 0.0 && *w <= 10.0)
+                .ok_or_else(|| anyhow!("weight must be a number between 0 and 10"))?,
+        ),
+        None => None,
+    };
+    Ok(SourceArticle {
+        id: req("id")?,
+        title: req("title")?,
+        source_url: req("source_url")?,
+        license: req("license")?,
+        credit: opt("credit"),
+        pack: opt("pack"),
+        weight,
+        body: body.to_string(),
+    })
+}
+
+/// Hostname (lowercase, no `www.`, no port) and path of a URL.
+fn host_and_path(url: &str) -> (String, String) {
+    let lower = url.trim().to_ascii_lowercase();
+    let no_scheme = lower.split_once("://").map(|(_, r)| r).unwrap_or(&lower);
+    let (host, path) = match no_scheme.find('/') {
+        Some(i) => (&no_scheme[..i], &no_scheme[i..]),
+        None => (no_scheme, "/"),
+    };
+    let host = host.rsplit('@').next().unwrap_or(host);
+    let host = host.split(':').next().unwrap_or(host);
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    (host.to_string(), path.to_string())
+}
+
+fn host_is(host: &str, domain: &str) -> bool {
+    host == domain || host.ends_with(&format!(".{domain}"))
+}
+
+/// Refuse sources the product must not ship (see the plan's exclusion checks).
+pub fn check_exclusions(a: &SourceArticle) -> Result<()> {
+    let (host, path) = host_and_path(&a.source_url);
+    let reason = if host_is(&host, "medlineplus.gov") && path.starts_with("/ency/") {
+        Some("the MedlinePlus A.D.A.M. medical encyclopedia is licensed content")
+    } else if host_is(&host, "medlineplus.gov") && path.starts_with("/druginfo/meds/") {
+        Some("MedlinePlus drug pages are ASHP monographs, which are licensed content")
+    } else if host_is(&host, "ashp.org") {
+        Some("ASHP monographs are licensed content")
+    } else if host_is(&host, "wikihow.com") {
+        Some("wikiHow is excluded (non-commercial license)")
+    } else if host_is(&host, "ifixit.com") {
+        Some("iFixit is excluded")
+    } else if host_is(&host, "appropedia.org") {
+        Some("Appropedia is excluded")
+    } else if a.source_url.to_ascii_lowercase().contains("zimgit") || a.id.contains("zimgit") {
+        Some("Kiwix zimgit collections are excluded")
+    } else {
+        None
+    };
+    if let Some(r) = reason {
+        bail!("excluded source {}: {r}", a.source_url);
+    }
+    if is_non_commercial(&a.license) {
+        bail!(
+            "excluded license {} on {}: non-commercial (NC) licenses cannot ship",
+            a.license,
+            a.id
+        );
+    }
+    Ok(())
+}
+
+/// Does a license name carry a non-commercial term?
+pub fn is_non_commercial(license: &str) -> bool {
+    let up = license.to_ascii_uppercase();
+    up.contains("NONCOMMERCIAL")
+        || up.contains("NON-COMMERCIAL")
+        || up
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|t| t == "NC")
+}
+
+/// Normalized license id, or an error for licenses the library does not accept.
+/// Accepted: `public-domain`, `CC0-1.0`, `CC-BY-<ver>`, `CC-BY-SA-<ver>`.
+pub fn normalize_license(license: &str) -> Result<String> {
+    if is_non_commercial(license) {
+        bail!("non-commercial (NC) licenses cannot ship: {license}");
+    }
+    let l = license.trim().to_ascii_lowercase().replace([' ', '_'], "-");
+    if l == "public-domain" || l == "publicdomain" || l == "pd" {
+        return Ok("public-domain".into());
+    }
+    if l == "cc0" || l == "cc0-1.0" {
+        return Ok("CC0-1.0".into());
+    }
+    for (prefix, out) in [("cc-by-sa-", "CC-BY-SA-"), ("cc-by-", "CC-BY-")] {
+        if let Some(ver) = l.strip_prefix(prefix)
+            && !ver.is_empty()
+            && ver.chars().all(|c| c.is_ascii_digit() || c == '.')
+        {
+            return Ok(format!("{out}{ver}"));
+        }
+    }
+    bail!(
+        "license {license} is not accepted. Use public-domain, CC0-1.0, CC-BY-<version>, or CC-BY-SA-<version>"
+    )
+}
+
+pub fn is_share_alike(license: &str) -> bool {
+    license.to_ascii_uppercase().starts_with("CC-BY-SA")
+}
+
+fn is_official(host: &str) -> bool {
+    host.ends_with(".gov") || host.ends_with(".mil")
+}
+
+/// Relevance weight: the front matter value, else official (.gov/.mil) or default.
+pub fn article_weight(a: &SourceArticle) -> f64 {
+    a.weight.unwrap_or_else(|| {
+        let (host, _) = host_and_path(&a.source_url);
+        if is_official(&host) {
+            schema::WEIGHT_OFFICIAL
+        } else {
+            schema::WEIGHT_DEFAULT
+        }
+    })
+}
+
+/// All checks one article must pass before it is indexed.
+pub fn validate_article(a: &SourceArticle) -> Result<()> {
+    check_slug(&a.id, "article id")?;
+    if a.id.starts_with(crate::DOC_PREFIX) {
+        bail!(
+            "article id {} uses the doc- prefix, which is reserved for user documents",
+            a.id
+        );
+    }
+    if !(a.source_url.starts_with("https://") || a.source_url.starts_with("http://")) {
+        bail!("source_url must be an http(s) URL: {}", a.source_url);
+    }
+    check_exclusions(a)?;
+    let license = normalize_license(&a.license)?;
+    let (host, _) = host_and_path(&a.source_url);
+    if host_is(&host, "medlineplus.gov")
+        && !a
+            .credit
+            .as_deref()
+            .is_some_and(|c| c.contains("MedlinePlus"))
+    {
+        bail!(
+            "MedlinePlus article {} needs its credit line (credit: Courtesy of MedlinePlus from the National Library of Medicine)",
+            a.id
+        );
+    }
+    if license.starts_with("CC-BY") && a.credit.is_none() {
+        bail!(
+            "{} is {license} and needs a credit line for attribution",
+            a.id
+        );
+    }
+    if a.body.trim().is_empty() {
+        bail!("article {} has no text", a.id);
+    }
+    Ok(())
+}
+
+fn check_slug(s: &str, what: &str) -> Result<()> {
+    if s.is_empty()
+        || s.len() > 120
+        || !s
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        || s.starts_with('-')
+        || s.ends_with('-')
+    {
+        bail!("{what} {s:?} must use only a-z, 0-9, and - (and not start or end with -)");
+    }
+    Ok(())
+}
+
+fn check_date(d: &str) -> Result<()> {
+    chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
+        .map(|_| ())
+        .map_err(|_| anyhow!("pack date {d:?} must be YYYY-MM-DD"))
+}
+
+/// Build everything under `out` from the given pack folders.
+pub fn build_library(pack_dirs: &[PathBuf], out: &Path) -> Result<BuildReport> {
+    if pack_dirs.is_empty() {
+        bail!("no input pack folders given");
+    }
+    let packs = pack_dirs
+        .iter()
+        .map(|d| load_pack(d))
+        .collect::<Result<Vec<_>>>()?;
+    let mut ids = HashSet::new();
+    let mut pack_ids = HashSet::new();
+    for p in &packs {
+        if !pack_ids.insert(p.manifest.id.clone()) {
+            bail!("pack id {} appears twice", p.manifest.id);
+        }
+        for (f, a) in &p.articles {
+            if !ids.insert(a.id.clone()) {
+                bail!(
+                    "article id {} appears twice (again in {})",
+                    a.id,
+                    f.display()
+                );
+            }
+        }
+    }
+
+    let index_dir = out.join("index");
+    std::fs::create_dir_all(&index_dir)?;
+    let index = index_dir.join("library.sqlite");
+    let tmp = index_dir.join("library.sqlite.tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let counts = write_index(&packs, &tmp)?;
+    if index.exists() {
+        std::fs::remove_file(&index)?;
+    }
+    std::fs::rename(&tmp, &index)?;
+
+    let packs_dir = out.join("packs");
+    for p in &packs {
+        let dest = packs_dir.join(format!("{}-{}", p.manifest.id, p.manifest.date));
+        if dest.exists() {
+            std::fs::remove_dir_all(&dest)?;
+        }
+        std::fs::create_dir_all(&dest)?;
+        let name = p.manifest_file.file_name().context("manifest name")?;
+        std::fs::copy(&p.manifest_file, dest.join(name))?;
+        for (f, _) in &p.articles {
+            std::fs::copy(f, dest.join(f.file_name().context("file name")?))?;
+        }
+    }
+
+    let licenses = out.join("LICENSES.md");
+    std::fs::write(&licenses, licenses_md(&packs))?;
+
+    Ok(BuildReport {
+        index,
+        licenses,
+        packs: packs
+            .iter()
+            .zip(counts)
+            .map(|(p, n)| (p.manifest.id.clone(), p.articles.len(), n))
+            .collect(),
+    })
+}
+
+/// Write a fresh index at `path`. Returns the passage count per pack.
+pub fn write_index(packs: &[PackSource], path: &Path) -> Result<Vec<usize>> {
+    let mut conn =
+        Connection::open(path).with_context(|| format!("creating {}", path.display()))?;
+    conn.pragma_update(None, "journal_mode", "OFF")?;
+    conn.pragma_update(None, "synchronous", "OFF")?;
+    schema::create_library(&conn)?;
+    let tx = conn.transaction()?;
+    let mut counts = Vec::new();
+    for p in packs {
+        tx.execute(
+            "INSERT INTO packs (id, name, date, article_count) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![
+                p.manifest.id,
+                p.manifest.name,
+                p.manifest.date,
+                p.articles.len() as i64
+            ],
+        )?;
+        let mut n = 0;
+        for (_, a) in &p.articles {
+            let license = normalize_license(&a.license)?;
+            let passages = crate::chunk::chunk_text(&a.body);
+            n += passages.len();
+            schema::insert_article(
+                &tx,
+                &schema::ArticleRow {
+                    id: &a.id,
+                    pack: Some(&p.manifest.id),
+                    title: &a.title,
+                    source_url: Some(&a.source_url),
+                    license: Some(&license),
+                    credit: a.credit.as_deref(),
+                    origin: schema::ORIGIN_LIBRARY,
+                    weight: article_weight(a),
+                },
+                &passages,
+            )?;
+        }
+        counts.push(n);
+    }
+    tx.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('built_at', ?1)",
+        [chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)],
+    )?;
+    tx.commit()?;
+    conn.execute_batch("INSERT INTO passages_fts(passages_fts) VALUES ('optimize'); VACUUM;")?;
+    conn.pragma_update(None, "journal_mode", "DELETE")?;
+    drop(conn);
+    Ok(counts)
+}
+
+fn md_cell(s: &str) -> String {
+    s.replace('|', "\\|").replace('\n', " ")
+}
+
+/// `LICENSES.md`: notices, then every article with its license, credit, and URL.
+pub fn licenses_md(packs: &[PackSource]) -> String {
+    let all: Vec<&SourceArticle> = packs
+        .iter()
+        .flat_map(|p| p.articles.iter().map(|(_, a)| a))
+        .collect();
+    let licenses: Vec<String> = all
+        .iter()
+        .filter_map(|a| normalize_license(&a.license).ok())
+        .collect();
+    let any_sa = licenses.iter().any(|l| is_share_alike(l));
+    let any_by = licenses
+        .iter()
+        .any(|l| l.starts_with("CC-BY-") && !is_share_alike(l));
+    let any_pd = licenses
+        .iter()
+        .any(|l| l == "public-domain" || l == "CC0-1.0");
+    let any_medline = all
+        .iter()
+        .any(|a| host_is(&host_and_path(&a.source_url).0, "medlineplus.gov"));
+
+    let mut s = String::from(
+        "# Library licenses\n\n\
+         The Prep Stick library is a separate collection from the Prep Stick app. \
+         The app is proprietary software; the library content keeps the licenses listed here. \
+         Each article below lists its license, its required credit line, and its original source URL.\n\n\
+         Library articles were converted from their original web pages to markdown text and split into passages for search. \
+         Links, images, and page navigation were removed.\n\n## Notices\n\n",
+    );
+    if any_pd {
+        s.push_str(
+            "- **Public domain.** Works of the United States federal government are not subject to copyright in the United States (17 U.S.C. 105). \
+             Articles marked public-domain may be copied and shared freely. Images and third-party material on the original pages are not included.\n",
+        );
+    }
+    if any_medline {
+        s.push_str(
+            "- **MedlinePlus.** Articles from MedlinePlus carry the credit line \"Courtesy of MedlinePlus from the National Library of Medicine\". \
+             Their inclusion does not mean the National Library of Medicine endorses Prep Stick.\n",
+        );
+    }
+    if any_sa {
+        s.push_str(
+            "- **CC BY-SA.** Articles marked CC-BY-SA are licensed under the Creative Commons Attribution-ShareAlike license \
+             (https://creativecommons.org/licenses/by-sa/4.0/ for version 4.0, https://creativecommons.org/licenses/by-sa/3.0/ for version 3.0). \
+             You may copy, share, and adapt them, including for commercial use, as long as you credit the authors as shown below, \
+             link to the license, say what changed, and release any adapted version under the same license. \
+             This notice and the credit lines apply to the library pack only, not to the Prep Stick app.\n",
+        );
+    }
+    if any_by {
+        s.push_str(
+            "- **CC BY.** Articles marked CC-BY are licensed under the Creative Commons Attribution license \
+             (https://creativecommons.org/licenses/by/4.0/). Credit the authors as shown below when you share them.\n",
+        );
+    }
+    for p in packs {
+        s.push_str(&format!(
+            "\n## Pack: {} ({}, {})\n\n| Article | License | Credit | Source |\n|---|---|---|---|\n",
+            p.manifest.name, p.manifest.id, p.manifest.date
+        ));
+        for (_, a) in &p.articles {
+            let lic = normalize_license(&a.license).unwrap_or_else(|_| a.license.clone());
+            s.push_str(&format!(
+                "| {} | {} | {} | {} |\n",
+                md_cell(&a.title),
+                md_cell(&lic),
+                md_cell(a.credit.as_deref().unwrap_or("")),
+                md_cell(&a.source_url)
+            ));
+        }
+    }
+    s
+}
+
+/// Real fetchers for each upstream source come in a later wave. This module only
+/// documents what each will do; nothing here touches the network.
+///
+/// Planned fetchers (each writes one pack folder in the input format above):
+/// - FEMA and US military manuals (FM 21-76, first aid, FEMA guides): PDF to text.
+/// - Ready.gov, CDC, EPA, USDA canning guide: HTML main content to markdown.
+/// - MedlinePlus health topic summaries and test information (with credit line),
+///   skipping `/ency/` (A.D.A.M.) and `/druginfo/meds/` (ASHP).
+/// - DailyMed and FDA drug labels, trimmed to common drugs.
+/// - WikiMed and the Wikipedia top articles from Kiwix ZIM files (CC BY-SA, credit
+///   "Wikipedia contributors"), never Kiwix "zimgit" collections.
+pub mod fetchers {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn article(url: &str, license: &str, credit: Option<&str>) -> SourceArticle {
+        SourceArticle {
+            id: "x".into(),
+            title: "X".into(),
+            source_url: url.into(),
+            license: license.into(),
+            credit: credit.map(Into::into),
+            pack: None,
+            weight: None,
+            body: "Text.".into(),
+        }
+    }
+
+    #[test]
+    fn excluded_sources_are_refused() {
+        for url in [
+            "https://medlineplus.gov/ency/article/000001.htm",
+            "https://medlineplus.gov/druginfo/meds/a682878.html",
+            "https://www.ashp.org/drug",
+            "https://www.wikihow.com/Purify-Water",
+            "https://es.wikihow.com/x",
+            "https://www.ifixit.com/Guide/1",
+            "https://www.appropedia.org/Solar",
+            "https://library.kiwix.org/zimgit-water",
+        ] {
+            let a = article(url, "public-domain", Some("MedlinePlus"));
+            assert!(validate_article(&a).is_err(), "{url}");
+            assert!(
+                check_exclusions(&a)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("excluded"),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn nc_licenses_are_refused() {
+        for lic in [
+            "CC-BY-NC-SA-4.0",
+            "cc by-nc 3.0",
+            "CC-BY-NC-ND-4.0",
+            "NonCommercial",
+        ] {
+            assert!(is_non_commercial(lic), "{lic}");
+            let a = article("https://example.org/a", lic, Some("x"));
+            assert!(check_exclusions(&a).is_err(), "{lic}");
+        }
+        assert!(!is_non_commercial("public-domain"));
+        assert!(!is_non_commercial("CC-BY-SA-4.0"));
+        assert!(!is_non_commercial("Defence"));
+    }
+
+    #[test]
+    fn allowed_sources_pass() {
+        validate_article(&article(
+            "https://www.ready.gov/water",
+            "public-domain",
+            None,
+        ))
+        .unwrap();
+        validate_article(&article(
+            "https://medlineplus.gov/carbonmonoxidepoisoning.html",
+            "public-domain",
+            Some("Courtesy of MedlinePlus from the National Library of Medicine"),
+        ))
+        .unwrap();
+        validate_article(&article(
+            "https://en.wikipedia.org/wiki/Water",
+            "CC-BY-SA-4.0",
+            Some("Wikipedia contributors"),
+        ))
+        .unwrap();
+    }
+
+    #[test]
+    fn credit_rules() {
+        assert!(
+            validate_article(&article(
+                "https://medlineplus.gov/x.html",
+                "public-domain",
+                None
+            ))
+            .is_err()
+        );
+        assert!(
+            validate_article(&article(
+                "https://en.wikipedia.org/wiki/W",
+                "CC-BY-SA-4.0",
+                None
+            ))
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn license_normalization() {
+        assert_eq!(normalize_license("Public Domain").unwrap(), "public-domain");
+        assert_eq!(normalize_license("cc-by-sa-4.0").unwrap(), "CC-BY-SA-4.0");
+        assert_eq!(normalize_license("CC BY 4.0").unwrap(), "CC-BY-4.0");
+        assert!(normalize_license("CC-BY-ND-4.0").is_err());
+        assert!(normalize_license("All rights reserved").is_err());
+    }
+
+    #[test]
+    fn weights_default_by_source() {
+        let gov = article("https://www.cdc.gov/x", "public-domain", None);
+        let wiki = article("https://en.wikipedia.org/wiki/W", "CC-BY-SA-4.0", Some("c"));
+        assert_eq!(article_weight(&gov), schema::WEIGHT_OFFICIAL);
+        assert_eq!(article_weight(&wiki), schema::WEIGHT_DEFAULT);
+        let mut w = wiki.clone();
+        w.weight = Some(2.0);
+        assert_eq!(article_weight(&w), 2.0);
+    }
+
+    #[test]
+    fn parses_front_matter() {
+        let a = parse_article(
+            "---\nid: ready-gov-water\ntitle: \"Water: storage\"\nsource_url: https://www.ready.gov/water\nlicense: public-domain\nweight: 1.5\n---\n\n# Water\n\nBody.\n",
+        )
+        .unwrap();
+        assert_eq!(a.id, "ready-gov-water");
+        assert_eq!(a.title, "Water: storage");
+        assert_eq!(a.weight, Some(1.5));
+        assert_eq!(a.credit, None);
+        assert_eq!(a.body, "# Water\n\nBody.\n");
+        assert!(parse_article("# no front matter").is_err());
+        assert!(parse_article("---\nid: a\n").is_err());
+        assert!(
+            parse_article("---\nid: a\ntitle: b\n---\nx")
+                .unwrap_err()
+                .to_string()
+                .contains("source_url")
+        );
+    }
+
+    #[test]
+    fn parses_pack_toml() {
+        let p = parse_pack_toml("# c\nid = \"seed\"\nname = \"Seed\"\ndate = \"2026-11-05\"\n")
+            .unwrap();
+        assert_eq!(p.id, "seed");
+        assert!(parse_pack_toml("id = seed").is_err());
+    }
+
+    #[test]
+    fn slugs_and_reserved_prefix() {
+        let mut a = article("https://www.ready.gov/water", "public-domain", None);
+        a.id = "Bad Id".into();
+        assert!(validate_article(&a).is_err());
+        a.id = "doc-123".into();
+        assert!(validate_article(&a).is_err());
+    }
+}

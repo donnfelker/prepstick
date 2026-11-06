@@ -1,7 +1,7 @@
 # Both Large tier candidates in the dev stick manifest
 
 - Date: 2026-11-05
-- Status: accepted (dev stick only; the release manifest gets one Large model after the pick)
+- Status: superseded by 2026-11-06-large-tier-qwen-9b-drop-gemma.md
 
 ## Decision
 

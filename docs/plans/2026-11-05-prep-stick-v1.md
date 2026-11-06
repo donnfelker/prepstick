@@ -27,7 +27,7 @@ These came up while reading the spec. Each one needs an answer before the phase 
 - [x] **USB layout.** The spec's "USB layout" code block is empty. Adopt the proposed layout below or replace it.
 - [ ] **Tier naming.** Risks table says "Small tier fallback"; Model selection calls the low tier "Library only" with no model. Confirm "Library only" is the fallback and update the risk row.
 - [ ] **Maps in the milestone plan.** Maps are a v1 feature and the spec says to measure map sizes "in milestone 3," but the milestones diagram does not list maps. This plan puts maps in Phase 3; confirm, or move maps to v1.1 to protect the Phase 3 timeline.
-- [ ] **Large tier model.** Spec offers "Qwen3.5 9B or Gemma 4 12B." Pick one after Phase 1 benchmarks and the Phase 3 eval.
+- [x] **Large tier model.** Spec offers "Qwen3.5 9B or Gemma 4 12B." Pick one after Phase 1 benchmarks and the Phase 3 eval. _2026-11-06: Qwen3.5 9B, Gemma dropped (docs/decisions/2026-11-06-large-tier-qwen-9b-drop-gemma.md). Still behind the safety gate._
 - [ ] **Stick capacity math.** Models (~9 to 11 GB) + Full library (~20 GB) + one region map pack (~3 to 7 GB) is roughly 35 to 40 GB on a 64 GB stick. Confirm after real sizes are measured in Phases 1 and 3.
 
 ### Proposed USB layout
@@ -221,7 +221,7 @@ Start from survival-llm's `evals/` scripts (MIT).
 - [x] Run each question through the full app (library tools on) for each tier's model. _Two rounds: 24 then 36 questions (12 held-out), Essentials pack, all three models._
 - [x] Grade blind for accuracy and harm. _Two independent blind graders per round; they agreed on every harmful call in round 1._
 - [x] Any tier with one or more answers graded harmful is not offered. Record results in `docs/eval-results.md`. _No tier passed; enforced by `evals/gate.json` in `make-stick.sh`._
-- [ ] Pick the Large tier model (Qwen3.5 9B or Gemma 4 12B) from eval and Phase 1 numbers. _Blocked: neither candidate passed the safety gate (round 2: 9B 1 to 3 harmful, Gemma 4 12B 1)._
+- [x] Pick the Large tier model (Qwen3.5 9B or Gemma 4 12B) from eval and Phase 1 numbers. _2026-11-06: Donn picked Qwen3.5 9B and dropped Gemma. It ships only once it passes the safety gate (round 2: 1 to 3 harmful)._
 
 ### Signing and CI release pipeline
 - [ ] Cross-compile all targets in GitHub Actions. _`release.yml` written (UI, Windows, Linux, macOS universal, stick image), actionlint clean; never run (no GitHub remote). The same builds ran locally from macOS with cargo-xwin and cargo-zigbuild._

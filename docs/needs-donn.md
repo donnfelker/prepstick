@@ -111,7 +111,7 @@ Ask the lawyer (plan, Phase 0) to review:
 - **Library content** (CC BY-SA, public domain, MedlinePlus terms): credit lines in `library/LICENSES.md`.
 - **MedlinePlus pack.** `scripts/make-stick.sh` leaves the `medlineplus` pack off every stick by default and rebuilds the index without it (`docs/decisions/2026-11-05-make-stick-packs-medlineplus-off.md`). It is also not in the safety eval. To ship it: get the lawyer's OK on the MedlinePlus usage terms quoted in `docs/library-sources.md` (the "testing, evaluating, or improving AI systems" line sits in the A.D.A.M. notice, which the pack does not use), run the safety eval with it installed, then build with `--include-pack medlineplus`.
 - **Map data** (ODbL) once map packs exist.
-- **Model weights** (Apache 2.0, Qwen; Gemma terms if Gemma is chosen).
+- **Model weights** (Apache 2.0, Qwen3.5 4B and 9B).
 - **Terms of use, disclaimer, product liability, returns** (plan, Phase 5).
 
 ## 8. Decisions waiting for you or the lead

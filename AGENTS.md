@@ -15,7 +15,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 |---|---|
 | Launcher | Rust (`prepstick` binary): hardware detection (sysinfo), model and engine choice, process supervision (tokio) |
 | Inference engine | llama.cpp `llama-server` sidecar, one build per OS and backend (Metal, Vulkan, CUDA, CPU-AVX2, CPU-baseline), OpenAI-compatible API on 127.0.0.1 |
-| Models | Apache 2.0 GGUF, Q4_K_M: Qwen3.5 4B (Standard tier), Qwen3.5 9B or Gemma 4 12B (Large tier) |
+| Models | Apache 2.0 GGUF, Q4_K_M: Qwen3.5 4B (Standard tier), Qwen3.5 9B (Large tier) |
 | App server | Rust, axum, SSE streaming, reqwest (no TLS, loopback only) to the engine |
 | Storage | SQLite via rusqlite (bundled, WAL) for chats; `data/settings.json` for settings |
 | Search | SQLite FTS5 with BM25 over ~1,500-character passages; model tools `search_library`, `read_article`, `show_article` |

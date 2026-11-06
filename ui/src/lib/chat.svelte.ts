@@ -132,7 +132,7 @@ export class ChatSession {
 function describeError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.code === 'engine_not_ready') return 'The model is still loading. Try again in a moment.';
-    if (e.code === 'no_model') return 'This computer cannot run the chat model. You can still search the library.';
+    if (e.code === 'no_model') return 'Chat is not available here. You can still browse and search the library.';
     return e.message;
   }
   if (e instanceof TypeError) return 'Lost contact with Prep Stick. Check that the stick is still plugged in.';

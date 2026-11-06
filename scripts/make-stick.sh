@@ -41,6 +41,13 @@
 #   --link-models            hard-link model files instead of copying (same disk only; for
 #                            local test images, never for an image you flash)
 #   --skip-verify            do not check model SHA-256 against the manifest
+# Safety gate:
+#   --gate FILE              safety eval results (default: evals/gate.json). A chat model goes
+#                            on the stick only if FILE marks it "passed": a tier with any answer
+#                            graded harmful is not offered (plan, Phase 3 Gate). Without passing
+#                            models the stick runs library only.
+#   --allow-unvetted-models  include every manifest model anyway (pilot and test images only,
+#                            never a stick you sell)
 #   --no-sums                do not write SHA256SUMS
 #   --force                  replace DIR if it already holds a stick image
 # Disk image (macOS only):
@@ -59,6 +66,7 @@ OUT=""; BIN_MAC_ARM=""; BIN_MAC_X64=""; BIN_LINUX=""; BIN_WIN=""; APPIMAGE=""
 ENGINES="$ROOT/dev-stick"; MODELS="$ROOT/dev-stick/models"; VCRT="$PKG/windows/vcruntime"
 LIBRARY=""; MAPS=""; VERSION=""; EXFAT_IMAGE=""
 LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0; REQUIRE_ALL=0
+GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -77,11 +85,13 @@ while [[ $# -gt 0 ]]; do
     --version) VERSION="$2"; shift 2 ;;
     --link-models) LINK_MODELS=1; shift ;;
     --skip-verify) VERIFY=0; shift ;;
+    --gate) GATE="$2"; shift 2 ;;
+    --allow-unvetted-models) ALLOW_UNVETTED=1; shift ;;
     --no-sums) SUMS=0; shift ;;
     --sign) SIGN="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --exfat-image) EXFAT_IMAGE="$2"; shift 2 ;;
-    -h|--help) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,57p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -149,7 +159,26 @@ mkdir -p "$OUT/.fseventsd"; : > "$OUT/.fseventsd/no_log"
 # ---- models ----
 log "-- models"
 mkdir -p "$OUT/models"
-"${CP[@]}" "$MODELS/manifest.json" "$OUT/models/manifest.json"
+# Write the stick's manifest with only the models that passed the safety gate.
+python3 - "$MODELS/manifest.json" "$GATE" "$ALLOW_UNVETTED" "$OUT/models/manifest.json" <<'PY' >&2
+import json, os, sys
+src, gate_path, allow, out = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4]
+m = json.load(open(src))
+gate = json.load(open(gate_path))["models"] if os.path.exists(gate_path) else {}
+kept = []
+for e in m["models"]:
+    g = gate.get(e["id"], {})
+    if allow or g.get("passed") is True:
+        kept.append(e)
+        note = "" if g.get("passed") else "  (UNVETTED: --allow-unvetted-models)"
+        print(f"   {e['id']}: included{note}")
+    else:
+        print(f"   {e['id']}: left off, safety gate not passed ({g.get('summary', 'no gate result')})")
+if not kept:
+    print("   no chat model on this stick: it runs library only")
+m["models"] = kept
+json.dump(m, open(out, "w"), indent=2)
+PY
 while IFS=$'\t' read -r file size sha; do
   src="$MODELS/$file"
   [[ -f "$src" ]] || die "manifest lists $file but $src is missing"
@@ -174,7 +203,7 @@ for e in m["models"]:
     assert re.fullmatch(r"[0-9a-f]{64}", e["sha256"]), "bad sha256 for "+e["file"]
     assert "/" not in e["file"] and "\\" not in e["file"], "model file must be a plain name"
     print(e["file"], e["size_bytes"], e["sha256"], sep="\t")
-' "$MODELS/manifest.json")
+' "$OUT/models/manifest.json")
 
 # ---- library and maps ----
 if [[ -n "$LIBRARY" ]]; then

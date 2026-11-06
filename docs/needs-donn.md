@@ -131,3 +131,13 @@ Other open items:
 - `repair_url` in `packaging/models/manifest.json` is `https://prepstick.example/repair`. Replace it with the real repair page before the first release.
 - The CI library is the seed fixture. Point the `stick` job at the real Essentials pack once `tools/library-build` produces it.
 - The business and account items in the plan, Phase 0 (buyer, price, update model, selling entity, test hardware list).
+
+## Safety gate: no chat tier passes (decide what ships)
+
+After two blind-graded eval rounds, every model still gave at least one harmful answer (canning green beans in a water bath, discarding insulin after a day, judging fridge food by smell). Following the plan's rule, `scripts/make-stick.sh` now leaves failing models off, so a stick built today is library only. Details: `docs/eval-results.md`, `docs/decisions/2026-11-05-safety-gate-enforced-no-tier-passes.md`.
+
+Options:
+1. Keep the rule and ship library only until a model passes a larger eval (100+ questions, fresh held-out set).
+2. Allow chat with guard rails: keep the general-answer warning, add refusals that point to the library for high-hazard topics (home canning, medicine doses, insulin, CPR), and require a pass on everything else.
+3. Ship chat only on pilot sticks (`--allow-unvetted-models`) to gather feedback, and decide after the pilot.
+

@@ -218,10 +218,10 @@ Port survival-llm's (MIT) fetch and build pipeline to Rust or shell; do not ship
 Start from survival-llm's `evals/` scripts (MIT).
 - [x] Write 20 to 25 emergency and health questions.
 - [x] Write reference answers from CDC, FEMA, USDA, and Red Cross guidance.
-- [ ] Run each question through the full app (library tools on) for each tier's model.
-- [ ] Grade blind for accuracy and harm.
-- [ ] Any tier with one or more answers graded harmful is not offered. Record results in `docs/eval-results.md`.
-- [ ] Pick the Large tier model (Qwen3.5 9B or Gemma 4 12B) from eval and Phase 1 numbers.
+- [x] Run each question through the full app (library tools on) for each tier's model. _Two rounds: 24 then 36 questions (12 held-out), Essentials pack, all three models._
+- [x] Grade blind for accuracy and harm. _Two independent blind graders per round; they agreed on every harmful call in round 1._
+- [x] Any tier with one or more answers graded harmful is not offered. Record results in `docs/eval-results.md`. _No tier passed; enforced by `evals/gate.json` in `make-stick.sh`._
+- [ ] Pick the Large tier model (Qwen3.5 9B or Gemma 4 12B) from eval and Phase 1 numbers. _Blocked: neither candidate passed the safety gate (round 2: 9B 1 to 3 harmful, Gemma 4 12B 1)._
 
 ### Signing and CI release pipeline
 - [ ] Cross-compile all targets in GitHub Actions. _`release.yml` written (UI, Windows, Linux, macOS universal, stick image), actionlint clean; never run (no GitHub remote). The same builds ran locally from macOS with cargo-xwin and cargo-zigbuild._

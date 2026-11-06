@@ -3,7 +3,7 @@
 Source spec: [Prep Stick: Product and Technical Spec](https://claude.ai/artifact/PuJGX69TDi27FsZni6pGdQ) (rev 50, 2026-10-27)
 Plan created: 2026-11-05
 
-Check items off as they land (`- [x]`). Each phase ends with a gate. Do not start the next phase until its gate passes or the gate is consciously waived and the waiver is written under "Decisions log" at the bottom.
+Check items off as they land (`- [x]`). Each phase ends with a gate. Do not start the next phase until its gate passes or the gate is consciously waived and the waiver is recorded in `docs/decisions/`.
 
 ## Phase overview
 
@@ -92,7 +92,7 @@ These came up while reading the spec. Each one needs an answer before the phase 
 - [ ] Evaluate cargo-dist for per-target builds and packaging; record the decision.
 - [ ] Write a `scripts/make-stick` outline that will assemble a stick image from build outputs (filled in over later phases).
 
-**Gate 0:** decisions above are written in the Decisions log, long-lead items are ordered, CI runs on all three OSes.
+**Gate 0:** decisions above are recorded in `docs/decisions/`, long-lead items are ordered, CI runs on all three OSes.
 
 ---
 
@@ -279,16 +279,4 @@ Booting the host into its own OS, auto-run on insert, image generation, voice, i
 
 ## Decisions log
 
-Record each decision with the date, what was chosen, and why.
-
-| Date | Decision | Reason |
-|---|---|---|
-| 2026-11-05 | **Gate 1 waived for software work.** Phase 2 code is built before the spike runs on the 8 GB, no-GPU baseline laptop. **Still owed:** run `scripts/spike` on that laptop and confirm 8+ tok/s and under 30 s load before Phase 4. | Donn's call. The gate tests model speed on weak hardware, not code shape; launcher, server, and UI survive a failed spike. |
-| 2026-11-05 | Binary and cache dir are named `prepstick` (not `pocketai`). | Matches the product name. |
-| 2026-11-05 | Adopted the proposed USB layout, with each engine build in its own folder: `bin/<platform>/engine-<backend>/llama-server[.exe]` plus its shared libraries. macOS uses `bin/macos/` in dev and `Prep Stick.app/Contents/MacOS/engine-metal/` on the stick. | llama.cpp builds ship DLLs and dylibs beside the server; separate folders keep backends from clobbering each other. |
-| 2026-11-05 | Rust pinned to 1.99.1 via `rust-toolchain.toml`. | Repeatable builds; does not change the global default toolchain. |
-| 2026-11-05 | Load progress shows in the browser (the server starts in under a second and serves a loading screen) instead of a native splash window. Tray icon stays optional. | One UI to build and test on three OSes; no GUI toolkit in the launcher. |
-| 2026-11-05 | Settings live in `data/settings.json` (atomic writes), not SQLite. | The launcher reads them before the server starts, to pick the model. |
-| 2026-11-05 | Tier RAM thresholds: Standard at 7.0 GiB+, Large at 14.5 GiB+. | "8 GB" laptops report 7.6 to 7.9 GiB after reserved memory. |
-| 2026-11-05 | UI is Svelte + Vite. | Smaller runtime than React; spec allows Svelte or plain TypeScript. |
-| 2026-11-05 | Engine HTTP client is reqwest with TLS features off. | Localhost only; the binary cannot make HTTPS calls. |
+Decisions are kept as dated records in [`docs/decisions/`](../decisions/README.md), one file per decision. Gate waivers go there too.

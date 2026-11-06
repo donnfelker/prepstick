@@ -797,8 +797,8 @@ struct RawHit {
     coverage: f64,
 }
 
-/// Top passages from one database. BM25 picks a candidate set (oversampled so the
-/// source weight can reorder it), then passages are ordered by `-bm25 * weight`.
+/// Top passages from one database. BM25 picks a candidate set (10x oversampled,
+/// at least 100, so the source weight can reorder it), then passages are ordered by `-bm25 * weight`.
 fn search_db(
     conn: &Connection,
     expr: &str,
@@ -820,30 +820,35 @@ fn search_db(
          JOIN articles a ON a.id = p.article_id
          ORDER BY rel * a.weight DESC LIMIT ?3"
     );
-    let candidates = (limit.saturating_mul(4)).max(20) as i64;
+    // FTS5 scores every match anyway, so a wide candidate pool is cheap. It lets
+    // the source weight lift official passages that BM25 ranks below the top few.
+    let candidates = (limit.saturating_mul(10)).max(100) as i64;
     let mut stmt = conn.prepare_cached(&sql)?;
     let hits = stmt
-        .query_map(params![expr, candidates, limit as i64], |r| {
-            let relevance: f64 = r.get(4)?;
-            let weight: f64 = r.get(5)?;
-            let title: String = r.get(2)?;
-            let full: String = r.get(8)?;
-            let coverage = query::coverage(terms, &title, &full);
-            Ok(RawHit {
-                hit: SearchHit {
-                    article_id: r.get(0)?,
-                    passage: r.get::<_, i64>(1)? as u32,
-                    title: r.get(2)?,
-                    text: r.get(3)?,
-                    score: relevance * weight,
-                    origin: r.get(6)?,
-                    pack: r.get(7)?,
-                },
-                relevance,
-                weight,
-                coverage,
-            })
-        })?
+        .query_map(
+            params![expr, candidates, (limit.saturating_mul(4)) as i64],
+            |r| {
+                let relevance: f64 = r.get(4)?;
+                let weight: f64 = r.get(5)?;
+                let title: String = r.get(2)?;
+                let full: String = r.get(8)?;
+                let coverage = query::coverage(terms, &title, &full);
+                Ok(RawHit {
+                    hit: SearchHit {
+                        article_id: r.get(0)?,
+                        passage: r.get::<_, i64>(1)? as u32,
+                        title: r.get(2)?,
+                        text: r.get(3)?,
+                        score: relevance * weight,
+                        origin: r.get(6)?,
+                        pack: r.get(7)?,
+                    },
+                    relevance,
+                    weight,
+                    coverage,
+                })
+            },
+        )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(hits)
 }
@@ -878,6 +883,8 @@ fn merge_hits(library: Vec<RawHit>, documents: Vec<RawHit>, limit: usize) -> Vec
     lib.sort_by(by_score);
     docs.sort_by(by_score);
 
+    let lib = diversify(lib, limit);
+    let mut docs = diversify(docs, limit);
     let share = limit.div_ceil(DOCUMENT_SHARE_DIVISOR).min(docs.len());
     let mut out: Vec<SearchHit> = docs.drain(..share).collect();
     let mut rest: Vec<SearchHit> = lib.into_iter().chain(docs).collect();
@@ -885,6 +892,28 @@ fn merge_hits(library: Vec<RawHit>, documents: Vec<RawHit>, limit: usize) -> Vec
     out.extend(rest.into_iter().take(limit.saturating_sub(out.len())));
     out.sort_by(by_score);
     out
+}
+
+/// Most passages one article may hold in a result list while other articles match.
+pub const MAX_PASSAGES_PER_ARTICLE: usize = 2;
+
+/// Keep at most [`MAX_PASSAGES_PER_ARTICLE`] passages per article, in score order;
+/// extra passages fill the list only when too few other articles matched.
+fn diversify(sorted: Vec<SearchHit>, limit: usize) -> Vec<SearchHit> {
+    let mut per: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let (mut keep, mut extra) = (Vec::new(), Vec::new());
+    for h in sorted {
+        let n = per.entry(h.article_id.clone()).or_insert(0);
+        *n += 1;
+        if *n <= MAX_PASSAGES_PER_ARTICLE {
+            keep.push(h);
+        } else {
+            extra.push(h);
+        }
+    }
+    let missing = limit.saturating_sub(keep.len());
+    keep.extend(extra.into_iter().take(missing));
+    keep
 }
 
 /// Open an index read-only and immutable. Falls back to a plain read-only open if
@@ -1214,6 +1243,33 @@ mod tests {
                 .count(),
             9
         );
+    }
+
+    #[test]
+    fn one_article_does_not_fill_the_list() {
+        let (_d, lib) = big_water_library(10);
+        let hits = lib.search("water", 6).unwrap();
+        assert_eq!(hits.len(), 6);
+        let mut ids: Vec<&str> = hits.iter().map(|h| h.article_id.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 6);
+        // Passages of a single matching article still fill the list when alone.
+        let h = diversify(
+            (0..5)
+                .map(|i| SearchHit {
+                    article_id: "a".into(),
+                    passage: i,
+                    title: "A".into(),
+                    text: String::new(),
+                    score: 1.0,
+                    origin: "library".into(),
+                    pack: None,
+                })
+                .collect(),
+            4,
+        );
+        assert_eq!(h.len(), 4);
     }
 
     #[test]

@@ -1,0 +1,516 @@
+//! JSON endpoints from docs/api.md (everything except the chat streams).
+
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::Json;
+use axum::extract::{Multipart, Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use prepstick_common::{ControlEvent, EngineState, Settings};
+use prepstick_library::{Article, DocumentInfo, PackInfo, SearchHit};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::db::{self, Chat, Message};
+use crate::error::{ApiError, ApiResult};
+use crate::library_backend::LibraryBackend;
+use crate::state::AppState;
+
+type S = State<Arc<AppState>>;
+
+pub const MAX_UPLOAD_BYTES: u64 = 50 * 1024 * 1024;
+const DOC_EXTENSIONS: &[&str] = &["pdf", "txt", "md"];
+
+/// Run a library call on a blocking thread. A panic inside the library becomes a 500.
+async fn lib_call<T, F>(state: &AppState, f: F) -> ApiResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(&dyn LibraryBackend) -> anyhow::Result<T> + Send + 'static,
+{
+    let Some(lib) = state.library.clone() else {
+        return Err(library_missing(state));
+    };
+    tokio::task::spawn_blocking(move || f(lib.as_ref()))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(ApiError::from)
+}
+
+fn library_missing(state: &AppState) -> ApiError {
+    ApiError::library_unavailable(format!(
+        "The library could not be opened{}.",
+        state
+            .library_error
+            .as_deref()
+            .map(|e| format!(": {e}"))
+            .unwrap_or_default()
+    ))
+}
+
+// ---------- status and lifecycle ----------
+
+pub async fn status(State(state): S) -> Json<Value> {
+    let engine = state.engine.borrow().clone();
+    let models: Vec<_> = state
+        .manifest
+        .as_ref()
+        .map(|m| {
+            m.runnable(state.host_tier)
+                .filter(|e| e.tier.has_chat_model())
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    let packs: Vec<PackInfo> = if state.library.is_some() {
+        lib_call(&state, |l| l.packs()).await.unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    Json(json!({
+        "product": prepstick_common::PRODUCT_NAME,
+        "version": env!("CARGO_PKG_VERSION"),
+        "offline": true,
+        "engine": engine,
+        "host": state.host,
+        "host_tier": state.host_tier,
+        "active_model": state.active_model(),
+        "models": models,
+        "library": {
+            "packs": packs,
+            "available": state.library.is_some(),
+            "error": state.library_error,
+        },
+        "profile_warning": state.profile_warning,
+    }))
+}
+
+pub async fn heartbeat(State(state): S) -> StatusCode {
+    if let Ok(mut h) = state.last_heartbeat.lock() {
+        *h = Some(Instant::now());
+    }
+    StatusCode::NO_CONTENT
+}
+
+pub async fn quit(State(state): S) -> StatusCode {
+    state.send_quit();
+    StatusCode::ACCEPTED
+}
+
+// ---------- chats ----------
+
+#[derive(Deserialize, Default)]
+pub struct NewChat {
+    pub title: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct Rename {
+    pub title: String,
+}
+
+pub async fn list_chats(State(state): S) -> ApiResult<Json<Vec<Chat>>> {
+    Ok(Json(state.db.call(db::list_chats).await?))
+}
+
+pub async fn create_chat(State(state): S, body: Option<Json<NewChat>>) -> ApiResult<Json<Chat>> {
+    let title = body
+        .and_then(|Json(b)| b.title)
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| db::DEFAULT_TITLE.to_string());
+    Ok(Json(
+        state.db.call(move |c| db::create_chat(c, &title)).await?,
+    ))
+}
+
+pub async fn rename_chat(
+    State(state): S,
+    Path(id): Path<String>,
+    Json(body): Json<Rename>,
+) -> ApiResult<Json<Chat>> {
+    let title = body.title.trim().to_string();
+    if title.is_empty() {
+        return Err(ApiError::bad_request("The title cannot be empty."));
+    }
+    state
+        .db
+        .call(move |c| db::rename_chat(c, &id, &title))
+        .await?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("No chat with that id."))
+}
+
+pub async fn delete_chat(State(state): S, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    if state.db.call(move |c| db::delete_chat(c, &id)).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found("No chat with that id."))
+    }
+}
+
+pub async fn list_messages(
+    State(state): S,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Vec<Message>>> {
+    let (chat, msgs) = state
+        .db
+        .call(move |c| Ok((db::get_chat(c, &id)?, db::list_messages(c, &id)?)))
+        .await?;
+    if chat.is_none() {
+        return Err(ApiError::not_found("No chat with that id."));
+    }
+    Ok(Json(msgs))
+}
+
+// ---------- settings and models ----------
+
+pub async fn get_settings(State(state): S) -> Json<Settings> {
+    Json(state.settings())
+}
+
+async fn save_settings(state: &Arc<AppState>, settings: Settings) -> ApiResult<()> {
+    let path = state.data.settings();
+    let to_save = settings.clone();
+    tokio::task::spawn_blocking(move || to_save.save(&path))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(ApiError::internal)?;
+    if let Ok(mut s) = state.settings.lock() {
+        *s = settings;
+    }
+    Ok(())
+}
+
+pub async fn put_settings(
+    State(state): S,
+    Json(settings): Json<Settings>,
+) -> ApiResult<Json<Settings>> {
+    if let Some(id) = &settings.model_id
+        && state.runnable_model(id).is_none()
+    {
+        return Err(ApiError::bad_request(
+            "This computer cannot run that model.",
+        ));
+    }
+    save_settings(&state, settings.clone()).await?;
+    Ok(Json(settings))
+}
+
+#[derive(Deserialize)]
+pub struct Switch {
+    pub model_id: String,
+}
+
+pub async fn switch_model(State(state): S, Json(body): Json<Switch>) -> ApiResult<StatusCode> {
+    if state.runnable_model(&body.model_id).is_none() {
+        return Err(ApiError::bad_request(
+            "Unknown model, or too large for this computer.",
+        ));
+    }
+    let mut settings = state.settings();
+    settings.model_id = Some(body.model_id.clone());
+    save_settings(&state, settings).await?;
+    state
+        .control
+        .send(ControlEvent::SwitchModel {
+            model_id: body.model_id,
+        })
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+// ---------- library ----------
+
+#[derive(Deserialize)]
+pub struct SearchQuery {
+    pub q: Option<String>,
+    pub limit: Option<usize>,
+}
+
+pub async fn search(
+    State(state): S,
+    Query(q): Query<SearchQuery>,
+) -> ApiResult<Json<Vec<SearchHit>>> {
+    let query = q.q.unwrap_or_default().trim().to_string();
+    if query.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+    let limit = q.limit.unwrap_or(20).clamp(1, 50);
+    Ok(Json(
+        lib_call(&state, move |l| l.search(&query, limit)).await?,
+    ))
+}
+
+pub async fn article(State(state): S, Path(id): Path<String>) -> ApiResult<Json<Article>> {
+    lib_call(&state, move |l| l.read_article(&id))
+        .await?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("No article with that id."))
+}
+
+pub async fn packs(State(state): S) -> ApiResult<Json<Vec<PackInfo>>> {
+    Ok(Json(lib_call(&state, |l| l.packs()).await?))
+}
+
+// ---------- documents ----------
+
+pub async fn list_documents(State(state): S) -> ApiResult<Json<Vec<DocumentInfo>>> {
+    Ok(Json(lib_call(&state, |l| l.list_documents()).await?))
+}
+
+/// Keep a plain, safe file name; never a path.
+fn clean_file_name(raw: &str) -> Option<String> {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim_start_matches('.').trim().to_string();
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
+fn extension(name: &str) -> Option<String> {
+    FsPath::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+}
+
+/// `name.pdf`, then `name (2).pdf`, ... until free.
+fn free_path(dir: &FsPath, name: &str) -> PathBuf {
+    let p = dir.join(name);
+    if !p.exists() {
+        return p;
+    }
+    let path = FsPath::new(name);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("document");
+    let ext = path.extension().and_then(|s| s.to_str());
+    (2..)
+        .map(|n| match ext {
+            Some(e) => dir.join(format!("{stem} ({n}).{e}")),
+            None => dir.join(format!("{stem} ({n})")),
+        })
+        .find(|p| !p.exists())
+        .expect("free file name")
+}
+
+fn too_large() -> ApiError {
+    ApiError::new(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "too_large",
+        "Files can be up to 50 MB.",
+    )
+}
+
+pub async fn upload_document(
+    State(state): S,
+    mut multipart: Multipart,
+) -> ApiResult<Json<DocumentInfo>> {
+    if state.library.is_none() {
+        return Err(library_missing(&state));
+    }
+    let mut field = loop {
+        match multipart.next_field().await {
+            Ok(Some(f)) if f.name() == Some("file") => break f,
+            Ok(Some(_)) => continue,
+            Ok(None) => return Err(ApiError::bad_request("Add a file in the \"file\" field.")),
+            Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => return Err(too_large()),
+            Err(e) => {
+                return Err(ApiError::bad_request(format!(
+                    "Could not read the upload: {e}"
+                )));
+            }
+        }
+    };
+    let name = field
+        .file_name()
+        .and_then(clean_file_name)
+        .ok_or_else(|| ApiError::bad_request("The file needs a name."))?;
+    if !extension(&name).is_some_and(|e| DOC_EXTENSIONS.contains(&e.as_str())) {
+        return Err(ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported_type",
+            "Prep Stick can add PDF, .txt, and .md files.",
+        ));
+    }
+
+    let _lock = state.documents_lock.lock().await;
+    let dir = state.data.documents();
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(ApiError::internal)?;
+    let tmp = dir.join(format!(".upload-{}", uuid::Uuid::new_v4().simple()));
+    let result = async {
+        use tokio::io::AsyncWriteExt;
+        let mut file = tokio::fs::File::create(&tmp)
+            .await
+            .map_err(ApiError::internal)?;
+        let mut total: u64 = 0;
+        loop {
+            match field.chunk().await {
+                Ok(Some(bytes)) => {
+                    total += bytes.len() as u64;
+                    if total > MAX_UPLOAD_BYTES {
+                        return Err(too_large());
+                    }
+                    file.write_all(&bytes).await.map_err(ApiError::internal)?;
+                }
+                Ok(None) => break,
+                Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => return Err(too_large()),
+                Err(e) => {
+                    return Err(ApiError::bad_request(format!(
+                        "Could not read the upload: {e}"
+                    )));
+                }
+            }
+        }
+        if total == 0 {
+            return Err(ApiError::bad_request("The file is empty."));
+        }
+        file.sync_all().await.map_err(ApiError::internal)?;
+        Ok(())
+    }
+    .await;
+    if let Err(e) = result {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(e);
+    }
+    let dest = free_path(&dir, &name);
+    tokio::fs::rename(&tmp, &dest)
+        .await
+        .map_err(ApiError::internal)?;
+    let indexed = dest.clone();
+    match lib_call(&state, move |l| l.add_document(&indexed)).await {
+        Ok(info) => Ok(Json(info)),
+        Err(e) => {
+            let _ = tokio::fs::remove_file(&dest).await;
+            Err(e)
+        }
+    }
+}
+
+pub async fn delete_document(State(state): S, Path(id): Path<String>) -> ApiResult<StatusCode> {
+    let _lock = state.documents_lock.lock().await;
+    let lookup = id.clone();
+    let doc = lib_call(&state, move |l| {
+        Ok(l.list_documents()?.into_iter().find(|d| d.id == lookup))
+    })
+    .await?
+    .ok_or_else(|| ApiError::not_found("No document with that id."))?;
+    lib_call(&state, move |l| l.remove_document(&id)).await?;
+    if let Some(name) = clean_file_name(&doc.file_name) {
+        let path = state.data.documents().join(name);
+        if let Err(e) = tokio::fs::remove_file(&path).await
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return Err(ApiError::internal(e));
+        }
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------- about ----------
+
+pub async fn about(State(state): S) -> ApiResult<Json<Value>> {
+    let licenses_dir = state.paths.licenses();
+    let library_md = state.paths.library_licenses();
+    let (licenses, md) = tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&licenses_dir) {
+            let mut files: Vec<_> = entries
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.is_file())
+                .collect();
+            files.sort();
+            for p in files {
+                let Ok(text) = std::fs::read_to_string(&p) else {
+                    continue;
+                };
+                let name = p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let license = text
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or_default()
+                    .to_string();
+                out.push(json!({ "name": name, "license": license, "text": text }));
+            }
+        }
+        let md = std::fs::read_to_string(&library_md).unwrap_or_default();
+        (out, md)
+    })
+    .await
+    .map_err(ApiError::internal)?;
+    Ok(Json(
+        json!({ "licenses": licenses, "library_licenses_md": md }),
+    ))
+}
+
+pub async fn not_found() -> Response {
+    ApiError::not_found("No such endpoint.").into_response()
+}
+
+/// True when the engine can take a chat request.
+pub fn engine_ready(state: &AppState) -> Result<(String, String), ApiError> {
+    if !state.host_tier.has_chat_model() {
+        return Err(no_model());
+    }
+    match &*state.engine.borrow() {
+        EngineState::Ready {
+            model_id, base_url, ..
+        } => Ok((model_id.clone(), base_url.clone())),
+        EngineState::NoModel => Err(no_model()),
+        _ => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "engine_not_ready",
+            "The model is not ready yet.",
+        )),
+    }
+}
+
+fn no_model() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "no_model",
+        "This computer runs Prep Stick in library-only mode, so chat is off.",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names_are_cleaned() {
+        assert_eq!(
+            clean_file_name("../../etc/passwd").as_deref(),
+            Some("passwd")
+        );
+        assert_eq!(
+            clean_file_name("C:\\x\\a:b.pdf").as_deref(),
+            Some("a_b.pdf")
+        );
+        assert_eq!(clean_file_name(".."), None);
+        assert_eq!(
+            clean_file_name(".hidden.txt").as_deref(),
+            Some("hidden.txt")
+        );
+    }
+}

@@ -7,7 +7,7 @@ The server agent implements this; the UI agent builds against it. Change it only
 - The server binds `127.0.0.1` on a random port.
 - The launcher opens `http://127.0.0.1:<port>/?token=<token>`. The server checks the token, sets cookie `prepstick_session=<token>` (`HttpOnly; SameSite=Strict; Path=/`), and redirects to `/`.
 - Every other request needs that cookie or header `X-Prepstick-Token: <token>`. Missing or wrong: `401` (API) or a plain "Open Prep Stick from its launcher" page (HTML).
-- Reject requests whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding guard).
+- Reject requests whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding guard) with `403 bad_host`. A missing or wrong token on an API path is `401 unauthorized`.
 - No CORS headers. No outbound network.
 
 ## Conventions
@@ -30,7 +30,7 @@ The server agent implements this; the UI agent builds against it. Change it only
   "host_tier": "standard",
   "active_model": { "id": "...", "display_name": "...", "tier": "standard", "small_model_notice": true, "license": "Apache-2.0", "size_bytes": 0, "file": "...", "sha256": "...", "context_length": 8192 },
   "models": [ /* ModelEntry for every model the host can run */ ],
-  "library": { "packs": [ { "id": "essentials", "name": "Essentials", "date": "2026-11-01", "article_count": 0 } ] },
+  "library": { "packs": [ { "id": "essentials", "name": "Essentials", "date": "2026-11-01", "article_count": 0 } ], "available": true, "error": null },
   "profile_warning": null
 }
 ```
@@ -72,17 +72,18 @@ When the engine is not ready: `409 { "error": { "code": "engine_not_ready" } }`.
 
 ### Settings and models
 - `GET /api/settings` → `Settings` from `prepstick-common` (`model_id`, `cache_model_locally`, `theme`).
-- `PUT /api/settings` body `Settings` → saved settings.
+- `PUT /api/settings` body `Settings` → saved settings. A `model_id` this host cannot run: `400`.
 - `POST /api/models/switch` body `{ "model_id" }` → `202`. Saves `model_id` in settings and sends `ControlEvent::SwitchModel`. The engine goes to `loading`; the UI shows progress from `/api/status`. Unknown or too-large model: `400`.
 
 ### Library
 - `GET /api/library/search?q=<query>&limit=<n>` → `[SearchHit]` (default limit 20, max 50).
 - `GET /api/library/articles/{id}` → `Article` (all passages, for the reader; the UI highlights `#<passage>`).
 - `GET /api/library/packs` → `[PackInfo]`.
+- When the library failed to open, library and document endpoints return `503 library_unavailable` (`/api/status` shows `library.available: false` and `library.error`). Chat still works, without tools.
 
 ### Documents (user files)
 - `GET /api/documents` → `[DocumentInfo]`.
-- `POST /api/documents` multipart, field `file` (PDF, .txt, .md; max 50 MB) → `DocumentInfo`. The server copies it into `data/documents/` and indexes it.
+- `POST /api/documents` multipart, field `file` (PDF, .txt, .md; max 50 MB) → `DocumentInfo`. The server copies it into `data/documents/` and indexes it. Over 50 MB: `413 too_large`. Other file types: `415 unsupported_type`. A name already in use is saved as `name (2).ext`.
 - `DELETE /api/documents/{id}` → `204` (removes file and index rows).
 
 ### About

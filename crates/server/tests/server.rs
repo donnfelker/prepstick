@@ -1,0 +1,1078 @@
+//! End-to-end tests against a running server, a mock OpenAI-compatible engine,
+//! and a fake library (behind `LibraryBackend`). No real engine or model needed.
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Json;
+use axum::extract::State;
+use axum::response::IntoResponse;
+use axum::response::sse::{Event, Sse};
+use futures::StreamExt;
+use prepstick_common::{
+    ControlEvent, EngineBackend, EngineState, HostInfo, Manifest, ModelEntry, StickPaths, Tier,
+};
+use prepstick_library::citations::Source;
+use prepstick_library::tools::ToolOutput;
+use prepstick_library::{Article, DocumentInfo, PackInfo, Passage, SearchHit};
+use prepstick_server::{AnswerTools, AppConfig, LibraryBackend, RunningServer, ServerOptions};
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, watch};
+
+const TOKEN: &str = "test-token-123";
+
+// ---------------- fake library ----------------
+
+struct FakeLib {
+    articles: Vec<Article>,
+    docs: Mutex<Vec<DocumentInfo>>,
+}
+
+impl FakeLib {
+    fn new() -> Self {
+        let art = |id: &str, title: &str| Article {
+            id: id.into(),
+            title: title.into(),
+            pack: Some("essentials".into()),
+            source_url: Some(format!("https://example.gov/{id}")),
+            license: Some("public-domain".into()),
+            credit: None,
+            passages: vec![Passage {
+                index: 0,
+                text: format!("{title} passage text."),
+            }],
+        };
+        Self {
+            articles: vec![art("a1", "Water purification"), art("a2", "Water storage")],
+            docs: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+struct FakeAnswer {
+    articles: Vec<Article>,
+    opened: Vec<(String, Option<u32>)>,
+}
+
+impl AnswerTools for FakeAnswer {
+    fn execute(&mut self, name: &str, arguments: &str) -> ToolOutput {
+        let args: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
+        match name {
+            "search_library" => ToolOutput {
+                content: self
+                    .articles
+                    .iter()
+                    .map(|a| format!("[{}] {}", a.id, a.title))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                show: None,
+            },
+            "read_article" | "show_article" => {
+                let id = args["id"].as_str().unwrap_or_default().to_string();
+                let passage = args["passage"].as_u64().map(|p| p as u32);
+                self.opened.push((id.clone(), passage));
+                ToolOutput {
+                    content: format!("Article {id}: boil clear water for one minute."),
+                    show: (name == "show_article").then_some((id, passage)),
+                }
+            }
+            _ => ToolOutput {
+                content: "Unknown tool.".into(),
+                show: None,
+            },
+        }
+    }
+    fn sources(&self) -> anyhow::Result<Vec<Source>> {
+        Ok(self
+            .opened
+            .iter()
+            .filter_map(|(id, p)| self.articles.iter().find(|a| &a.id == id).map(|a| (a, p)))
+            .map(|(a, p)| Source {
+                article_id: a.id.clone(),
+                passage: *p,
+                title: a.title.clone(),
+                local_link: format!("prep://library/{}#{}", a.id, p.unwrap_or(0)),
+                source_url: a.source_url.clone(),
+                license: a.license.clone(),
+                credit: None,
+            })
+            .collect())
+    }
+}
+
+impl LibraryBackend for FakeLib {
+    fn packs(&self) -> anyhow::Result<Vec<PackInfo>> {
+        Ok(vec![PackInfo {
+            id: "essentials".into(),
+            name: "Essentials".into(),
+            date: "2026-11-01".into(),
+            article_count: self.articles.len() as u64,
+        }])
+    }
+    fn search(&self, query: &str, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
+        Ok(self
+            .articles
+            .iter()
+            .filter(|a| a.title.to_lowercase().contains(&query.to_lowercase()))
+            .take(limit)
+            .map(|a| SearchHit {
+                article_id: a.id.clone(),
+                passage: 0,
+                title: a.title.clone(),
+                text: a.passages[0].text.clone(),
+                score: 1.0,
+                origin: "library".into(),
+                pack: a.pack.clone(),
+            })
+            .collect())
+    }
+    fn read_article(&self, id: &str) -> anyhow::Result<Option<Article>> {
+        Ok(self.articles.iter().find(|a| a.id == id).cloned())
+    }
+    fn add_document(&self, path: &Path) -> anyhow::Result<DocumentInfo> {
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let info = DocumentInfo {
+            id: format!("doc-{}", self.docs.lock().unwrap().len()),
+            file_name: name,
+            size_bytes: std::fs::metadata(path)?.len(),
+            passage_count: 1,
+            added_at: "2026-11-05T00:00:00Z".into(),
+        };
+        self.docs.lock().unwrap().push(info.clone());
+        Ok(info)
+    }
+    fn sync_documents(&self, _dir: &Path) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn list_documents(&self) -> anyhow::Result<Vec<DocumentInfo>> {
+        Ok(self.docs.lock().unwrap().clone())
+    }
+    fn remove_document(&self, id: &str) -> anyhow::Result<()> {
+        self.docs.lock().unwrap().retain(|d| d.id != id);
+        Ok(())
+    }
+    fn tool_definitions(&self) -> Value {
+        json!([{ "type": "function", "function": { "name": "read_article", "parameters": { "type": "object" } } }])
+    }
+    fn tools_system_prompt(&self) -> anyhow::Result<String> {
+        Ok("Installed packs: Essentials.".into())
+    }
+    fn strip_model_sources(&self, answer: &str) -> String {
+        // Identity, so the tests prove the server's own filtering.
+        answer.to_string()
+    }
+    fn new_answer(&self) -> Box<dyn AnswerTools> {
+        Box::new(FakeAnswer {
+            articles: self.articles.clone(),
+            opened: Vec::new(),
+        })
+    }
+}
+
+// ---------------- mock engine ----------------
+
+#[derive(Default)]
+struct Mock {
+    requests: Mutex<Vec<Value>>,
+    slow: AtomicBool,
+    /// Search, then read the first hit, then answer (for the real library).
+    real_flow: AtomicBool,
+    dropped: Arc<AtomicBool>,
+}
+
+struct DropFlag(Arc<AtomicBool>);
+impl Drop for DropFlag {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+fn chunk(delta: Value, finish: Option<&str>) -> String {
+    json!({ "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }] }).to_string()
+}
+
+async fn mock_completions(
+    State(mock): State<Arc<Mock>>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    // The launcher starts llama-server with LLAMA_API_KEY = session token.
+    assert_eq!(
+        headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok()),
+        Some(format!("Bearer {TOKEN}").as_str()),
+        "engine requests must carry the session token as a Bearer key"
+    );
+    mock.requests.lock().unwrap().push(body.clone());
+    let had_tool_result = body["messages"]
+        .as_array()
+        .is_some_and(|m| m.iter().any(|m| m["role"] == "tool"));
+    let mut events: Vec<String> = Vec::new();
+    let slow = mock.slow.load(Ordering::SeqCst);
+    let tool_msgs: Vec<&Value> = body["messages"]
+        .as_array()
+        .map(|m| m.iter().filter(|m| m["role"] == "tool").collect())
+        .unwrap_or_default();
+    if mock.real_flow.load(Ordering::SeqCst) && tool_msgs.len() < 2 {
+        let (name, args) = if tool_msgs.is_empty() {
+            (
+                "search_library",
+                json!({ "query": "boil water" }).to_string(),
+            )
+        } else {
+            let out = tool_msgs[0]["content"].as_str().unwrap_or_default();
+            let id = out
+                .split("id: ")
+                .nth(1)
+                .and_then(|r| r.split_whitespace().next())
+                .unwrap_or("missing")
+                .to_string();
+            ("read_article", json!({ "id": id }).to_string())
+        };
+        events.push(chunk(
+            json!({ "tool_calls": [{ "index": 0, "id": format!("call_{}", tool_msgs.len()), "type": "function",
+                "function": { "name": name, "arguments": args } }] }),
+            None,
+        ));
+        events.push(chunk(json!({}), Some("tool_calls")));
+    } else if slow {
+        for i in 0..400 {
+            events.push(chunk(json!({ "content": format!("word{i} ") }), None));
+        }
+        events.push(chunk(json!({}), Some("stop")));
+    } else if !had_tool_result && body.get("tools").is_some() {
+        events.push(chunk(
+            json!({ "reasoning_content": "I should read the article." }),
+            None,
+        ));
+        events.push(chunk(
+            json!({ "tool_calls": [{ "index": 0, "id": "call_a", "type": "function",
+                "function": { "name": "read_article", "arguments": "{\"id\":" } }] }),
+            None,
+        ));
+        events.push(chunk(
+            json!({ "tool_calls": [{ "index": 0, "function": { "arguments": "\"a1\"}" } }] }),
+            None,
+        ));
+        events.push(chunk(json!({}), Some("tool_calls")));
+    } else {
+        for piece in [
+            "Boil clear",
+            " water for one minute.",
+            "\n\n**Sour",
+            "ces:**\n- Water storage (a2), fire.txt",
+            "\n- Made up guide\n",
+        ] {
+            events.push(chunk(json!({ "content": piece }), None));
+        }
+        events.push(chunk(json!({}), Some("stop")));
+    }
+    events.push("[DONE]".into());
+    let flag = DropFlag(Arc::clone(&mock.dropped));
+    let stream = async_stream::stream! {
+        let _flag = flag;
+        for e in events {
+            if slow {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            yield Ok::<Event, std::convert::Infallible>(Event::default().data(e));
+        }
+    };
+    Sse::new(stream)
+}
+
+async fn start_mock() -> (String, Arc<Mock>) {
+    let mock = Arc::new(Mock::default());
+    let app = axum::Router::new()
+        .route(
+            "/v1/chat/completions",
+            axum::routing::post(mock_completions),
+        )
+        .with_state(Arc::clone(&mock));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, mock)
+}
+
+// ---------------- harness ----------------
+
+struct H {
+    server: Option<RunningServer>,
+    base: String,
+    client: reqwest::Client,
+    control: mpsc::Receiver<ControlEvent>,
+    mock: Arc<Mock>,
+    dir: tempfile::TempDir,
+    _engine: watch::Sender<EngineState>,
+}
+
+impl H {
+    async fn new() -> Self {
+        Self::with(ServerOptions::default()).await
+    }
+
+    async fn with(options: ServerOptions) -> Self {
+        Self::with_engine(options, None).await
+    }
+
+    async fn with_engine(mut options: ServerOptions, engine: Option<String>) -> Self {
+        let (mock_url, mock) = start_mock().await;
+        let engine_url = engine.unwrap_or(mock_url);
+        let dir = tempfile::tempdir().unwrap();
+        let (etx, erx) = watch::channel(EngineState::Ready {
+            model_id: "test-model".into(),
+            backend: EngineBackend::CpuAvx2,
+            base_url: engine_url,
+        });
+        let (ctx, crx) = mpsc::channel(8);
+        if options.library.is_none() {
+            options.library = Some(Arc::new(FakeLib::new()));
+        }
+        let config = AppConfig {
+            paths: StickPaths::new(dir.path().join("stick")),
+            data_dir: dir.path().join("data"),
+            profile_warning: None,
+            session_token: TOKEN.into(),
+            host: HostInfo::default(),
+            host_tier: Tier::Standard,
+            manifest: Some(Manifest {
+                version: 1,
+                repair_url: String::new(),
+                models: vec![
+                    model("test-model", Tier::Standard),
+                    model("big-model", Tier::Large),
+                ],
+            }),
+            engine: erx,
+            control: ctx,
+            port: 0,
+        };
+        let server = prepstick_server::start_with(config, options).await.unwrap();
+        let base = format!("http://{}", server.addr);
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+        Self {
+            server: Some(server),
+            base,
+            client,
+            control: crx,
+            mock,
+            dir,
+            _engine: etx,
+        }
+    }
+
+    fn req(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .request(method, format!("{}{path}", self.base))
+            .header("X-Prepstick-Token", TOKEN)
+    }
+
+    async fn json(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> (u16, Value) {
+        let mut r = self.req(method, path);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        let resp = r.send().await.unwrap();
+        let status = resp.status().as_u16();
+        let text = resp.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    async fn new_chat(&self) -> String {
+        let (s, chat) = self
+            .json(reqwest::Method::POST, "/api/chats", Some(json!({})))
+            .await;
+        assert_eq!(s, 200);
+        chat["id"].as_str().unwrap().to_string()
+    }
+}
+
+fn model(id: &str, tier: Tier) -> ModelEntry {
+    ModelEntry {
+        id: id.into(),
+        display_name: id.into(),
+        file: format!("{id}.gguf"),
+        tier,
+        sha256: String::new(),
+        size_bytes: 1,
+        license: "Apache-2.0".into(),
+        context_length: 8192,
+        small_model_notice: true,
+    }
+}
+
+fn parse_sse(text: &str) -> Vec<(String, Value)> {
+    text.split("\n\n")
+        .filter_map(|block| {
+            let mut name = None;
+            let mut data = String::new();
+            for line in block.lines() {
+                if let Some(n) = line.strip_prefix("event:") {
+                    name = Some(n.trim().to_string());
+                } else if let Some(d) = line.strip_prefix("data:") {
+                    data.push_str(d.trim_start());
+                }
+            }
+            Some((name?, serde_json::from_str(&data).unwrap_or(Value::Null)))
+        })
+        .collect()
+}
+
+fn streamed_text(events: &[(String, Value)]) -> String {
+    events
+        .iter()
+        .filter(|(n, _)| n == "delta")
+        .map(|(_, d)| d["text"].as_str().unwrap().to_string())
+        .collect()
+}
+
+// ---------------- tests ----------------
+
+#[tokio::test]
+async fn auth_token_cookie_and_host_guard() {
+    let h = H::new().await;
+    // No token.
+    let r = h
+        .client
+        .get(format!("{}/api/chats", h.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+    let r = h.client.get(format!("{}/", h.base)).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+    assert!(
+        r.text()
+            .await
+            .unwrap()
+            .contains("Open Prep Stick from its launcher")
+    );
+    // Wrong token.
+    let r = h
+        .client
+        .get(format!("{}/?token=nope", h.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+    // Launcher URL sets the cookie and redirects.
+    let url = h.server.as_ref().unwrap().browser_url();
+    assert_eq!(url, format!("{}/?token={TOKEN}", h.base));
+    let r = h.client.get(&url).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 303);
+    assert_eq!(r.headers()["location"], "/");
+    let cookie = r.headers()["set-cookie"].to_str().unwrap().to_string();
+    assert!(cookie.starts_with(&format!("prepstick_session={TOKEN}")));
+    assert!(
+        cookie.contains("HttpOnly")
+            && cookie.contains("SameSite=Strict")
+            && cookie.contains("Path=/")
+    );
+    // Cookie works for API and UI.
+    let r = h
+        .client
+        .get(format!("{}/api/chats", h.base))
+        .header("cookie", format!("prepstick_session={TOKEN}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert!(r.headers().get("access-control-allow-origin").is_none());
+    let r = h
+        .client
+        .get(format!("{}/", h.base))
+        .header("cookie", format!("prepstick_session={TOKEN}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert!(
+        r.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/html")
+    );
+    assert_eq!(r.headers()["cache-control"], "no-cache");
+
+    // Bad Host header (DNS rebinding), sent over a raw socket.
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut s = tokio::net::TcpStream::connect(h.server.as_ref().unwrap().addr)
+        .await
+        .unwrap();
+    s.write_all(
+        format!("GET /api/chats HTTP/1.1\r\nHost: evil.example:80\r\nX-Prepstick-Token: {TOKEN}\r\nConnection: close\r\n\r\n")
+            .as_bytes(),
+    )
+    .await
+    .unwrap();
+    let mut buf = String::new();
+    s.read_to_string(&mut buf).await.unwrap();
+    assert!(buf.starts_with("HTTP/1.1 403"), "{buf}");
+}
+
+#[tokio::test]
+async fn chat_crud() {
+    let h = H::new().await;
+    let id = h.new_chat().await;
+    let (s, list) = h.json(reqwest::Method::GET, "/api/chats", None).await;
+    assert_eq!(s, 200);
+    assert_eq!(list[0]["title"], "New chat");
+    let (s, c) = h
+        .json(
+            reqwest::Method::PATCH,
+            &format!("/api/chats/{id}"),
+            Some(json!({ "title": "Water" })),
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(c["title"], "Water");
+    let (s, msgs) = h
+        .json(
+            reqwest::Method::GET,
+            &format!("/api/chats/{id}/messages"),
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(msgs, json!([]));
+    let (s, _) = h
+        .json(reqwest::Method::DELETE, &format!("/api/chats/{id}"), None)
+        .await;
+    assert_eq!(s, 204);
+    let (s, e) = h
+        .json(
+            reqwest::Method::GET,
+            &format!("/api/chats/{id}/messages"),
+            None,
+        )
+        .await;
+    assert_eq!(s, 404);
+    assert_eq!(e["error"]["code"], "not_found");
+}
+
+#[tokio::test]
+async fn send_runs_tools_and_builds_sources() {
+    let mut h = H::new().await;
+    let id = h.new_chat().await;
+    let resp = h
+        .req(reqwest::Method::POST, &format!("/api/chats/{id}/messages"))
+        .json(&json!({ "content": "How do I make water safe to drink?" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+    assert!(
+        resp.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/event-stream")
+    );
+    let events = parse_sse(&resp.text().await.unwrap());
+    let names: Vec<&str> = events.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names.first(), Some(&"message"));
+    assert!(names.contains(&"tool"));
+    assert_eq!(&names[names.len() - 2..], &["sources", "done"]);
+
+    let text = streamed_text(&events);
+    assert_eq!(text.trim_end(), "Boil clear water for one minute.");
+    assert!(!text.to_lowercase().contains("sources"));
+    assert!(!text.contains("thinking") && !text.contains("I should read"));
+
+    let sources = &events.iter().find(|(n, _)| n == "sources").unwrap().1["sources"];
+    let ids: Vec<&str> = sources
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["article_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        vec!["a1"],
+        "only the article the model read, not a2 it named"
+    );
+
+    // Engine got tools, a system prompt with the library section, then the tool result.
+    let reqs = h.mock.requests.lock().unwrap().clone();
+    assert_eq!(reqs.len(), 2);
+    assert!(reqs[0]["tools"].is_array());
+    assert_eq!(reqs[0]["stream"], true);
+    let sys = reqs[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(sys.contains("Prep Stick") && sys.contains("Installed packs: Essentials."));
+    let m = reqs[1]["messages"].as_array().unwrap();
+    assert_eq!(
+        m[m.len() - 2]["tool_calls"][0]["function"]["arguments"],
+        "{\"id\":\"a1\"}"
+    );
+    assert_eq!(m[m.len() - 1]["role"], "tool");
+    assert_eq!(m[m.len() - 1]["tool_call_id"], "call_a");
+
+    // Stored: user + assistant, complete, sources kept, title from the question.
+    let (_, msgs) = h
+        .json(
+            reqwest::Method::GET,
+            &format!("/api/chats/{id}/messages"),
+            None,
+        )
+        .await;
+    let msgs = msgs.as_array().unwrap();
+    assert_eq!(msgs.len(), 2);
+    assert_eq!(msgs[1]["status"], "complete");
+    assert_eq!(msgs[1]["content"], "Boil clear water for one minute.");
+    assert_eq!(msgs[1]["sources"][0]["article_id"], "a1");
+    let (_, chats) = h.json(reqwest::Method::GET, "/api/chats", None).await;
+    assert_eq!(chats[0]["title"], "How do I make water safe to drink?");
+
+    // Clean shutdown checkpoints the WAL.
+    let server = h.server.take().unwrap();
+    server.shutdown().await.unwrap();
+    let wal = h.dir.path().join("data/prepstick.sqlite-wal");
+    assert!(!wal.exists() || std::fs::metadata(&wal).unwrap().len() == 0);
+    assert!(h.control.try_recv().is_err(), "no Quit without a reason");
+}
+
+#[tokio::test]
+async fn regenerate_replaces_last_answer() {
+    let h = H::new().await;
+    let id = h.new_chat().await;
+    let r = h
+        .req(reqwest::Method::POST, &format!("/api/chats/{id}/messages"))
+        .json(&json!({ "content": "Water?" }))
+        .send()
+        .await
+        .unwrap();
+    let first = parse_sse(&r.text().await.unwrap());
+    let first_id = first[0].1["assistant_message_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = h
+        .req(
+            reqwest::Method::POST,
+            &format!("/api/chats/{id}/regenerate"),
+        )
+        .send()
+        .await
+        .unwrap();
+    let second = parse_sse(&r.text().await.unwrap());
+    let second_id = second[0].1["assistant_message_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_ne!(first_id, second_id);
+    assert_eq!(second.last().unwrap().0, "done");
+    let (_, msgs) = h
+        .json(
+            reqwest::Method::GET,
+            &format!("/api/chats/{id}/messages"),
+            None,
+        )
+        .await;
+    let msgs = msgs.as_array().unwrap();
+    assert_eq!(msgs.len(), 2);
+    assert_eq!(msgs[0]["role"], "user");
+    assert_eq!(msgs[1]["id"], second_id.as_str());
+}
+
+#[tokio::test]
+async fn disconnect_saves_stopped_message_and_cancels_engine() {
+    let h = H::new().await;
+    h.mock.slow.store(true, Ordering::SeqCst);
+    let id = h.new_chat().await;
+    let resp = h
+        .req(reqwest::Method::POST, &format!("/api/chats/{id}/messages"))
+        .json(&json!({ "content": "Tell me a long story" }))
+        .send()
+        .await
+        .unwrap();
+    let mut body = resp.bytes_stream();
+    let mut seen = String::new();
+    while let Some(b) = body.next().await {
+        seen.push_str(&String::from_utf8_lossy(&b.unwrap()));
+        if seen.matches("event: delta").count() >= 3 {
+            break;
+        }
+    }
+    drop(body); // the stop button
+    let mut stopped = None;
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let (_, msgs) = h
+            .json(
+                reqwest::Method::GET,
+                &format!("/api/chats/{id}/messages"),
+                None,
+            )
+            .await;
+        let a = &msgs[1];
+        if a["status"] == "stopped"
+            && h.mock.dropped.load(Ordering::SeqCst)
+            && !a["content"].as_str().unwrap().is_empty()
+        {
+            stopped = Some(a.clone());
+            break;
+        }
+    }
+    let a = stopped.expect("partial answer saved as stopped and engine request dropped");
+    assert!(a["content"].as_str().unwrap().starts_with("word0 "));
+    assert!(!a["content"].as_str().unwrap().contains("word399"));
+}
+
+#[tokio::test]
+async fn heartbeat_timeout_sends_quit() {
+    let mut h = H::with(ServerOptions {
+        library: None,
+        heartbeat_timeout: Duration::from_millis(300),
+    })
+    .await;
+    // No Quit before the first heartbeat.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(h.control.try_recv().is_err());
+    let r = h
+        .req(reqwest::Method::POST, "/api/heartbeat")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 204);
+    let ev = tokio::time::timeout(Duration::from_secs(3), h.control.recv())
+        .await
+        .unwrap();
+    assert_eq!(ev, Some(ControlEvent::Quit));
+}
+
+#[tokio::test]
+async fn quit_and_model_switch() {
+    let mut h = H::new().await;
+    let (s, _) = h
+        .json(
+            reqwest::Method::POST,
+            "/api/models/switch",
+            Some(json!({ "model_id": "big-model" })),
+        )
+        .await;
+    assert_eq!(s, 400, "Large model on a Standard host");
+    let (s, _) = h
+        .json(
+            reqwest::Method::POST,
+            "/api/models/switch",
+            Some(json!({ "model_id": "nope" })),
+        )
+        .await;
+    assert_eq!(s, 400);
+    let (s, _) = h
+        .json(
+            reqwest::Method::POST,
+            "/api/models/switch",
+            Some(json!({ "model_id": "test-model" })),
+        )
+        .await;
+    assert_eq!(s, 202);
+    assert_eq!(
+        h.control.recv().await,
+        Some(ControlEvent::SwitchModel {
+            model_id: "test-model".into()
+        })
+    );
+    let (_, settings) = h.json(reqwest::Method::GET, "/api/settings", None).await;
+    assert_eq!(settings["model_id"], "test-model");
+    let (s, _) = h.json(reqwest::Method::POST, "/api/quit", None).await;
+    assert_eq!(s, 202);
+    assert_eq!(h.control.recv().await, Some(ControlEvent::Quit));
+}
+
+#[tokio::test]
+async fn status_settings_library_about() {
+    let h = H::new().await;
+    let (s, st) = h.json(reqwest::Method::GET, "/api/status", None).await;
+    assert_eq!(s, 200);
+    assert_eq!(st["product"], "Prep Stick");
+    assert_eq!(st["offline"], true);
+    assert_eq!(st["engine"]["state"], "ready");
+    assert_eq!(st["host_tier"], "standard");
+    assert_eq!(st["active_model"]["id"], "test-model");
+    assert_eq!(st["models"].as_array().unwrap().len(), 1);
+    assert_eq!(st["library"]["packs"][0]["id"], "essentials");
+
+    let (s, saved) = h
+        .json(
+            reqwest::Method::PUT,
+            "/api/settings",
+            Some(json!({ "model_id": null, "cache_model_locally": true, "theme": "dark" })),
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(saved["theme"], "dark");
+    let on_disk = std::fs::read_to_string(h.dir.path().join("data/settings.json")).unwrap();
+    assert!(on_disk.contains("dark"));
+
+    let (s, hits) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/library/search?q=storage&limit=5",
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(hits[0]["article_id"], "a2");
+    let (s, a) = h
+        .json(reqwest::Method::GET, "/api/library/articles/a1", None)
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(a["title"], "Water purification");
+    let (s, _) = h
+        .json(reqwest::Method::GET, "/api/library/articles/zzz", None)
+        .await;
+    assert_eq!(s, 404);
+    let (s, p) = h
+        .json(reqwest::Method::GET, "/api/library/packs", None)
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(p[0]["name"], "Essentials");
+    let (s, about) = h.json(reqwest::Method::GET, "/api/about", None).await;
+    assert_eq!(s, 200);
+    assert_eq!(about, json!({ "licenses": [], "library_licenses_md": "" }));
+}
+
+#[tokio::test]
+async fn engine_not_ready_is_409() {
+    let h = H::new().await;
+    h._engine.send_replace(EngineState::Loading {
+        model_id: "test-model".into(),
+        progress: Some(0.5),
+        message: "Loading".into(),
+    });
+    let id = h.new_chat().await;
+    let (s, e) = h
+        .json(
+            reqwest::Method::POST,
+            &format!("/api/chats/{id}/messages"),
+            Some(json!({ "content": "hi" })),
+        )
+        .await;
+    assert_eq!(s, 409);
+    assert_eq!(e["error"]["code"], "engine_not_ready");
+    h._engine.send_replace(EngineState::NoModel);
+    let (s, e) = h
+        .json(
+            reqwest::Method::POST,
+            &format!("/api/chats/{id}/messages"),
+            Some(json!({ "content": "hi" })),
+        )
+        .await;
+    assert_eq!(s, 409);
+    assert_eq!(e["error"]["code"], "no_model");
+}
+
+fn multipart(name: &str, data: &[u8]) -> (String, Vec<u8>) {
+    let boundary = "XprepstickBoundaryX";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(data);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+#[tokio::test]
+async fn documents_upload_list_delete_and_size_cap() {
+    let h = H::new().await;
+    let (ct, body) = multipart("notes.txt", b"Keep water in a cool, dark place.");
+    let r = h
+        .req(reqwest::Method::POST, "/api/documents")
+        .header("content-type", ct)
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let info: Value = r.json().await.unwrap();
+    assert_eq!(info["file_name"], "notes.txt");
+    assert!(h.dir.path().join("data/documents/notes.txt").is_file());
+    let (_, list) = h.json(reqwest::Method::GET, "/api/documents", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    let (ct, body) = multipart("bad.exe", b"MZ");
+    let r = h
+        .req(reqwest::Method::POST, "/api/documents")
+        .header("content-type", ct)
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 415);
+
+    let big = vec![b'a'; 50 * 1024 * 1024 + 1];
+    let (ct, body) = multipart("big.txt", &big);
+    let r = h
+        .req(reqwest::Method::POST, "/api/documents")
+        .header("content-type", ct)
+        .body(body)
+        .send()
+        .await;
+    match r {
+        Ok(r) => assert_eq!(r.status().as_u16(), 413),
+        Err(e) => panic!("upload failed: {e}"),
+    }
+    assert!(!h.dir.path().join("data/documents/big.txt").exists());
+    let leftovers: Vec<_> = std::fs::read_dir(h.dir.path().join("data/documents"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with(".upload-"))
+        .collect();
+    assert!(leftovers.is_empty());
+
+    let doc_id = info["id"].as_str().unwrap();
+    let (s, _) = h
+        .json(
+            reqwest::Method::DELETE,
+            &format!("/api/documents/{doc_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(s, 204);
+    assert!(!h.dir.path().join("data/documents/notes.txt").exists());
+}
+
+#[tokio::test]
+async fn real_library_sources_only_list_articles_read() {
+    let libdir = tempfile::tempdir().unwrap();
+    let lib = prepstick_server::RealLibrary::open(
+        &libdir.path().join("missing/library.sqlite"),
+        &libdir.path().join("documents.sqlite"),
+    )
+    .unwrap();
+    let h = H::with(ServerOptions {
+        library: Some(Arc::new(lib)),
+        ..Default::default()
+    })
+    .await;
+    h.mock.real_flow.store(true, Ordering::SeqCst);
+    let mut ids = Vec::new();
+    for (name, text) in [
+        (
+            "water.txt",
+            "To make water safe, bring clear water to a rolling boil for one minute. Let it cool before drinking.",
+        ),
+        (
+            "fire.txt",
+            "Keep a fire extinguisher near the kitchen. Check the gauge once a month.",
+        ),
+    ] {
+        let (ct, body) = multipart(name, text.as_bytes());
+        let r = h
+            .req(reqwest::Method::POST, "/api/documents")
+            .header("content-type", ct)
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        let info: Value = r.json().await.unwrap();
+        ids.push(info["id"].as_str().unwrap().to_string());
+    }
+    let id = h.new_chat().await;
+    let resp = h
+        .req(reqwest::Method::POST, &format!("/api/chats/{id}/messages"))
+        .json(&json!({ "content": "How do I make water safe?" }))
+        .send()
+        .await
+        .unwrap();
+    let events = parse_sse(&resp.text().await.unwrap());
+    let tools: Vec<&str> = events
+        .iter()
+        .filter(|(n, _)| n == "tool")
+        .map(|(_, d)| d["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        tools,
+        vec![
+            "Searching the library for \u{201c}boil water\u{201d}",
+            "Reading an article"
+        ]
+    );
+    let text = streamed_text(&events);
+    assert!(!text.to_lowercase().contains("sources"), "{text}");
+    let sources = &events.iter().find(|(n, _)| n == "sources").unwrap().1["sources"];
+    let got: Vec<&str> = sources
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["article_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        got,
+        vec![ids[0].as_str()],
+        "only water.txt was read; fire.txt was only named by the model"
+    );
+    assert!(
+        sources[0]["local_link"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("prep://library/{}", ids[0]))
+    );
+}
+
+/// Manual check against a real llama-server:
+/// `PREPSTICK_TEST_ENGINE_URL=http://127.0.0.1:39931 cargo test -p prepstick-server --test server real_engine -- --ignored --nocapture`
+#[tokio::test]
+#[ignore]
+async fn real_engine_smoke() {
+    let url = std::env::var("PREPSTICK_TEST_ENGINE_URL").expect("PREPSTICK_TEST_ENGINE_URL");
+    let libdir = tempfile::tempdir().unwrap();
+    let lib = prepstick_server::RealLibrary::open(
+        &libdir.path().join("missing/library.sqlite"),
+        &libdir.path().join("documents.sqlite"),
+    )
+    .unwrap();
+    let h = H::with_engine(
+        ServerOptions {
+            library: Some(Arc::new(lib)),
+            ..Default::default()
+        },
+        Some(url),
+    )
+    .await;
+    let (ct, body) = multipart(
+        "water.txt",
+        b"Emergency water treatment. If you have no bottled water, boil water to make it safe. Bring clear water to a rolling boil for one minute. At elevations above 6,500 feet, boil for three minutes. Let the water cool before drinking. If the water is cloudy, let it settle and filter it through a clean cloth first.",
+    );
+    let r = h
+        .req(reqwest::Method::POST, "/api/documents")
+        .header("content-type", ct)
+        .body(body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let id = h.new_chat().await;
+    let started = std::time::Instant::now();
+    let resp = h
+        .req(reqwest::Method::POST, &format!("/api/chats/{id}/messages"))
+        .json(&json!({ "content": "How long should I boil water to make it safe? Cite your sources." }))
+        .send()
+        .await
+        .unwrap();
+    let events = parse_sse(&resp.text().await.unwrap());
+    for (n, d) in &events {
+        if n != "delta" {
+            println!("event {n}: {d}");
+        }
+    }
+    let text = streamed_text(&events);
+    println!(
+        "--- streamed answer ({:?}) ---\n{text}\n---",
+        started.elapsed()
+    );
+    for (i, r) in h.mock.requests.lock().unwrap().iter().enumerate() {
+        println!("mock request {i} (should be none): {r}");
+    }
+    assert_eq!(events.last().unwrap().0, "done");
+}

@@ -2,11 +2,38 @@
 //!
 //! CONTRACT (owned by the server agent; the launcher builds against these signatures).
 
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use prepstick_common::{ControlEvent, EngineState, HostInfo, Manifest, StickPaths, Tier};
+use anyhow::Context;
+use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{delete, get, patch, post};
+use prepstick_common::{
+    ControlEvent, DataPaths, EngineState, HostInfo, Manifest, Settings, StickPaths, Tier,
+};
 use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+mod answer_filter;
+mod api;
+mod assets;
+mod auth;
+mod chat;
+mod db;
+mod engine;
+mod error;
+pub mod library_backend;
+mod state;
+
+pub use library_backend::{AnswerTools, LibraryBackend, RealLibrary};
+
+use state::AppState;
 
 pub struct AppConfig {
     pub paths: StickPaths,
@@ -29,22 +56,235 @@ pub struct AppConfig {
     pub port: u16,
 }
 
+/// Extra knobs, mostly for tests. `start` uses the defaults.
+pub struct ServerOptions {
+    /// Use this library instead of opening `library/index/library.sqlite`.
+    pub library: Option<Arc<dyn LibraryBackend>>,
+    /// Quit when heartbeats stop for this long (after the first one). Default 30 s.
+    pub heartbeat_timeout: Duration,
+}
+
+impl Default for ServerOptions {
+    fn default() -> Self {
+        Self {
+            library: None,
+            heartbeat_timeout: Duration::from_secs(30),
+        }
+    }
+}
+
 pub struct RunningServer {
     pub addr: SocketAddr,
+    token: String,
+    state: Arc<AppState>,
+    serve: JoinHandle<()>,
+    stop_serving: CancellationToken,
+    background: Vec<JoinHandle<()>>,
 }
 
 impl RunningServer {
     /// `http://127.0.0.1:<port>/?token=<token>`: what the launcher opens in the browser.
     pub fn browser_url(&self) -> String {
-        todo!("server agent")
+        format!(
+            "http://127.0.0.1:{}/?token={}",
+            self.addr.port(),
+            self.token
+        )
     }
+
     /// Stop accepting requests, finish in-flight writes, close SQLite cleanly.
     pub async fn shutdown(self) -> anyhow::Result<()> {
-        todo!("server agent")
+        // End chat streams first: each saves its partial answer as "stopped".
+        self.state.shutdown.cancel();
+        self.state.tasks.close();
+        if tokio::time::timeout(Duration::from_secs(5), self.state.tasks.wait())
+            .await
+            .is_err()
+        {
+            tracing::warn!("chat answers did not finish saving in time");
+        }
+        self.stop_serving.cancel();
+        let mut serve = self.serve;
+        if tokio::time::timeout(Duration::from_secs(3), &mut serve)
+            .await
+            .is_err()
+        {
+            tracing::warn!("open requests did not finish in time; closing them");
+            serve.abort();
+        }
+        for task in self.background {
+            task.abort();
+        }
+        let db = Arc::clone(&self.state.db);
+        tokio::task::spawn_blocking(move || db.close()).await??;
+        Ok(())
     }
 }
 
 /// Bind and start serving in the background. Returns once the socket is bound.
-pub async fn start(_config: AppConfig) -> anyhow::Result<RunningServer> {
-    todo!("server agent")
+pub async fn start(config: AppConfig) -> anyhow::Result<RunningServer> {
+    start_with(config, ServerOptions::default()).await
+}
+
+/// [`start`] with options.
+pub async fn start_with(
+    config: AppConfig,
+    options: ServerOptions,
+) -> anyhow::Result<RunningServer> {
+    let data = DataPaths::new(&config.data_dir);
+    std::fs::create_dir_all(&data.dir)
+        .with_context(|| format!("create data folder {}", data.dir.display()))?;
+    std::fs::create_dir_all(data.documents())
+        .with_context(|| format!("create {}", data.documents().display()))?;
+
+    let db_path = data.app_db();
+    let db = tokio::task::spawn_blocking(move || db::Db::open(&db_path)).await??;
+    let settings = Settings::load(&data.settings());
+
+    let (library, library_error) = match options.library {
+        Some(lib) => (Some(lib), None),
+        None => {
+            let index = config.paths.library_index();
+            let docs = data.documents_index();
+            match tokio::task::spawn_blocking(move || RealLibrary::open(&index, &docs)).await {
+                Ok(Ok(lib)) => (Some(Arc::new(lib) as Arc<dyn LibraryBackend>), None),
+                Ok(Err(e)) => {
+                    tracing::error!("library failed to open: {e:#}");
+                    (None, Some(format!("{e:#}")))
+                }
+                Err(e) => {
+                    tracing::error!("library failed to open: {e}");
+                    (
+                        None,
+                        Some("the library code stopped unexpectedly".to_string()),
+                    )
+                }
+            }
+        }
+    };
+
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, config.port))
+        .await
+        .with_context(|| format!("bind 127.0.0.1:{}", config.port))?;
+    let addr = listener.local_addr()?;
+
+    let state = Arc::new(AppState {
+        token: config.session_token.clone(),
+        port: addr.port(),
+        paths: config.paths,
+        data: data.clone(),
+        profile_warning: config.profile_warning,
+        host: config.host,
+        host_tier: config.host_tier,
+        manifest: config.manifest,
+        engine: config.engine,
+        control: config.control,
+        db: Arc::new(db),
+        settings: Mutex::new(settings),
+        library,
+        library_error,
+        http: engine::http_client(&config.session_token)?,
+        shutdown: CancellationToken::new(),
+        tasks: TaskTracker::new(),
+        last_heartbeat: Mutex::new(None),
+        heartbeat_timeout: options.heartbeat_timeout,
+        quit_sent: AtomicBool::new(false),
+        documents_lock: tokio::sync::Mutex::new(()),
+    });
+
+    let app = router(Arc::clone(&state));
+    let stop_serving = CancellationToken::new();
+    let stop = stop_serving.clone();
+    let serve = tokio::spawn(async move {
+        if let Err(e) = axum::serve(listener, app)
+            .with_graceful_shutdown(async move { stop.cancelled().await })
+            .await
+        {
+            tracing::error!("app server stopped: {e}");
+        }
+    });
+
+    let mut background = vec![tokio::spawn(watch_heartbeats(Arc::clone(&state)))];
+    if let Some(lib) = state.library.clone() {
+        let dir = data.documents();
+        background.push(tokio::spawn(async move {
+            match tokio::task::spawn_blocking(move || lib.sync_documents(&dir)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!("indexing documents failed: {e:#}"),
+                Err(e) => tracing::warn!("indexing documents failed: {e}"),
+            }
+        }));
+    }
+
+    tracing::info!("app server listening on http://{addr}");
+    Ok(RunningServer {
+        addr,
+        token: config.session_token,
+        state,
+        serve,
+        stop_serving,
+        background,
+    })
+}
+
+fn router(state: Arc<AppState>) -> Router {
+    let upload_limit = api::MAX_UPLOAD_BYTES as usize + 1024 * 1024;
+    Router::new()
+        .route("/api/status", get(api::status))
+        .route("/api/heartbeat", post(api::heartbeat))
+        .route("/api/quit", post(api::quit))
+        .route("/api/chats", get(api::list_chats).post(api::create_chat))
+        .route(
+            "/api/chats/{id}",
+            patch(api::rename_chat).delete(api::delete_chat),
+        )
+        .route(
+            "/api/chats/{id}/messages",
+            get(api::list_messages).post(chat::send),
+        )
+        .route("/api/chats/{id}/regenerate", post(chat::regenerate))
+        .route(
+            "/api/settings",
+            get(api::get_settings).put(api::put_settings),
+        )
+        .route("/api/models/switch", post(api::switch_model))
+        .route("/api/library/search", get(api::search))
+        .route("/api/library/articles/{id}", get(api::article))
+        .route("/api/library/packs", get(api::packs))
+        .route(
+            "/api/documents",
+            get(api::list_documents)
+                .post(api::upload_document)
+                .layer(DefaultBodyLimit::max(upload_limit)),
+        )
+        .route("/api/documents/{id}", delete(api::delete_document))
+        .route("/api/about", get(api::about))
+        .route("/api/{*rest}", axum::routing::any(api::not_found))
+        .fallback(assets::serve)
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::clone(&state),
+            auth::guard,
+        ))
+        .with_state(state)
+}
+
+/// Send Quit when heartbeats stop for `heartbeat_timeout` after the first one.
+async fn watch_heartbeats(state: Arc<AppState>) {
+    let tick =
+        (state.heartbeat_timeout / 4).clamp(Duration::from_millis(50), Duration::from_secs(1));
+    let mut interval = tokio::time::interval(tick);
+    loop {
+        interval.tick().await;
+        let stale = state
+            .last_heartbeat
+            .lock()
+            .ok()
+            .and_then(|h| *h)
+            .is_some_and(|t| t.elapsed() >= state.heartbeat_timeout);
+        if stale {
+            tracing::info!("no heartbeat for {:?}; quitting", state.heartbeat_timeout);
+            state.send_quit();
+            return;
+        }
+    }
 }

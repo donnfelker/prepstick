@@ -12,6 +12,12 @@ LLVM-OpenMP-LICENSE.txt           libomp.dll in the Windows engine folders (Apac
 libgomp-GCC-RUNTIME-LICENSE.txt   libgomp.so.1 in the Linux engine folders (GPL 3 with the
                                   GCC Runtime Library Exception). From Ubuntu 22.04 libgomp1
                                   12.3.0.
+Microsoft-Visual-C++-Runtime.txt  MSVCP140.dll, VCRUNTIME140.dll, VCRUNTIME140_1.dll in the
+                                  Windows engine folders (Microsoft Distributable Code).
+OpenSSL-3-Apache-2.0.txt          libssl.so.3 and libcrypto.so.3 in the Linux engine folders
+                                  (Apache 2.0). From Ubuntu 22.04 libssl3 3.0.2.
+AppImage-runtime-MIT.txt          The AppImage runtime at the start of
+                                  bin/linux-x64/Prep_Stick.AppImage, MIT License.
 
 The reference library's sources and licenses are listed in library/LICENSES.md.
 Map data licenses (OpenStreetMap, ODbL) will be added with the map packs.

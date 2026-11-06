@@ -1,0 +1,133 @@
+# Needs Donn: steps only a person can do
+
+Everything the agents could not do from a Mac with no accounts, certificates, or test hardware. Each item says what to do, where it plugs in, and what to check. Order is roughly the order to start them (the accounts take weeks).
+
+## 1. Accounts and signing secrets
+
+### GitHub
+
+1. Create a private GitHub repo, add it as `origin`, push `main` and the build branch.
+2. Settings, Actions, General: allow Actions. Settings, Secrets and variables, Actions: add the secrets below as **repository secrets**.
+3. Run Actions, Release, Run workflow once with no secrets. It should build an unsigned test image; fix anything the first run trips on (paths, runner tools).
+
+### Apple (macOS signing and notarization)
+
+1. Enroll in the Apple Developer Program ($99 a year) at https://developer.apple.com/programs/enroll/. For a company you need a D-U-N-S number first (free, takes up to 2 weeks).
+2. As the Account Holder, Certificates, Identifiers & Profiles, Certificates, +, **Developer ID Application**. Create the CSR in Keychain Access (Certificate Assistant, Request a Certificate from a Certificate Authority, saved to disk), upload it, download the certificate, and double-click it.
+3. In Keychain Access, export the certificate with its private key as a `.p12` with a strong password.
+4. App Store Connect, Users and Access, Integrations, App Store Connect API, Team Keys, +, role **Developer**. Download the `.p8` (only once), note the Key ID and the Issuer ID.
+5. Add these secrets:
+
+| Secret | Value |
+|---|---|
+| `APPLE_CERT_P12` | `base64 -i DeveloperID.p12 \| pbcopy` |
+| `APPLE_CERT_PASSWORD` | the `.p12` password |
+| `APPLE_SIGN_IDENTITY` | the full name, for example `Developer ID Application: Example LLC (ABCDE12345)` (`security find-identity -v -p codesigning`) |
+| `APPLE_API_KEY_P8` | `base64 -i AuthKey_XXXXXXXXXX.p8 \| pbcopy` |
+| `APPLE_API_KEY_ID` | the Key ID |
+| `APPLE_API_ISSUER_ID` | the Issuer ID |
+
+### Windows (Authenticode)
+
+The workflow supports Azure Trusted Signing (preferred) or a certificate file.
+
+**Azure Trusted Signing** (Microsoft may show it as "Artifact Signing"):
+1. Create an Azure subscription. Register the resource provider `Microsoft.CodeSigning`.
+2. Create a Trusted Signing account (pick a region, for example East US; its endpoint is like `https://eus.codesigning.azure.net/`).
+3. Identity validation, **Public Trust**, as the selling entity (plan, Phase 0). Organizations need verifiable business records; validation can take days.
+4. Create a certificate profile of type **Public Trust** tied to that identity.
+5. Microsoft Entra ID, App registrations, New registration (for example `prepstick-ci`). Create a client secret. On the Trusted Signing account, Access control (IAM), add role **Trusted Signing Certificate Profile Signer** for that app.
+6. Add these secrets:
+
+| Secret | Value |
+|---|---|
+| `AZURE_TENANT_ID` | Entra tenant ID |
+| `AZURE_CLIENT_ID` | the app registration's Application (client) ID |
+| `AZURE_CLIENT_SECRET` | the client secret value |
+| `AZURE_SIGNING_ENDPOINT` | the account's endpoint URL |
+| `AZURE_SIGNING_ACCOUNT` | the Trusted Signing account name |
+| `AZURE_SIGNING_PROFILE` | the certificate profile name |
+
+**Certificate file instead** (only if Trusted Signing is not available to the entity): buy an OV code signing certificate. Since 2023 the private key must live on a hardware token or cloud HSM, so most vendors cannot give you a `.pfx`. If yours can, set `WINDOWS_CERT_PFX` (base64 of the `.pfx`) and `WINDOWS_CERT_PASSWORD`. If the key is in a vendor's cloud HSM, the signtool step in `release.yml` must be replaced with that vendor's signing tool.
+
+### After the secrets exist
+
+Push a tag (`docs/release.md`). Check in the run summary: "Windows signed: yes", "macOS Developer ID + notarized: yes", and the notarization log shows `"status": "Accepted"` with no issues.
+
+## 2. Microsoft malware submission (every release)
+
+Steps are in `docs/release.md`, step 6 (https://www.microsoft.com/wdsi/filesubmission, "Software developer"). Keep the submission IDs. A newly signed exe can still get a SmartScreen warning until it builds reputation; Trusted Signing certificates gain it faster, but early sticks may still see it. If testers report "Windows protected your PC", submit again and note the date.
+
+## 3. Gate 1: the spike on the 8 GB baseline laptop
+
+Hardware: a 2020-era Intel i5 laptop, 8 GB RAM, no discrete GPU, Windows 10 or 11, plus a sample stick.
+
+1. Build a stick (`docs/packaging.md`) and copy it onto an exFAT sample stick.
+2. Replug the stick (cold cache), then in PowerShell: `scripts\spike\bench.ps1 -StickRoot E:\ -Label baseline`. This script has never run; fix it if it fails.
+3. Paste the table row into `docs/spike-results.md`.
+4. Pass: load (spawn to `/health` 200) under 30 s, chat 8+ tok/s. Also time plug-in to first answer by hand (goal under 60 s).
+5. Repeat on the Apple Silicon Mac, the Intel Mac, a Windows machine with a Vulkan GPU, and Linux (`scripts/spike/bench.sh /media/$USER/PREPSTICK`).
+6. Check the engine log (`data/logs/engine.log`) names the CPU backend it loaded (for example `ggml-cpu-haswell`), and on a pre-AVX2 machine if you have one, that a lower variant loads.
+
+## 4. Gate 2: one double-click start on each OS
+
+For each machine below: plug in a stick flashed from a release image, double-click the launcher, wait for Ready, ask one question, get an answer, click Quit. Then move the stick to a second machine and confirm the chat is still there.
+
+| Machine | Launcher | Also check |
+|---|---|---|
+| Windows 10 22H2 (clean, Defender on) | `Start Prep Stick.exe` | no UAC prompt, no console window, no SmartScreen warning, no Defender alert; Task Manager shows `llama-server.exe` exits after Quit |
+| Windows 11 (clean) | same | same; also try with the VC++ redistributable uninstalled (Apps, search "Visual C++") |
+| Mac, Apple Silicon, latest macOS | `Prep Stick` in Finder | no Gatekeeper dialog; whether a "removable volume" prompt appears and what it says; the engine log says `metal` |
+| Mac, Intel, macOS 13.3 or newer | same | starts on the CPU; note load time and tok/s |
+| Ubuntu 22.04 or 24.04 desktop | `start-linux.sh` | GNOME Files may open the script in a text editor: right-click, Run as a Program; if that menu item is missing, use the terminal line in README.txt; note what a normal user would see |
+| Fedora desktop | same | `mount \| grep PREPSTICK` shows whether the stick is noexec; the copy to `~/.cache/prepstick/` happens once |
+| Debian 12 desktop | same | same |
+| Any Linux, exec mount | `bin/linux-x64/Prep_Stick.AppImage` | starts with a double-click; without FUSE, `--appimage-extract-and-run` works |
+
+Write the results into the plan (Phase 2, Gate 2) and `docs/spike-results.md`.
+
+## 5. Gate 3: no warnings on clean machines
+
+1. Fresh Windows 10 and Windows 11 installs (VMs are fine; snapshot before each run). Windows Defender and SmartScreen on, fully updated.
+2. Install one third-party antivirus per VM snapshot, with default settings: suggest **Bitdefender Total Security**, **Norton 360**, and **Avast Free** (or Kaspersky, McAfee). Two or three are enough.
+3. For each: copy the stick image onto a real stick, plug it in, let the AV scan the stick, double-click `Start Prep Stick.exe`, wait for Ready, ask a question. Also download the Windows bundle zip in a browser and run it from Downloads (that adds the Mark of the Web, the stricter SmartScreen path).
+4. Pass: no SmartScreen dialog, no AV detection, quarantine, or "suspicious behavior" prompt (watch for the AV blocking `llama-server.exe` opening a localhost port).
+5. On a clean Mac (new user account is fine): run `spctl -a -vv "/Volumes/PREPSTICK/Prep Stick.app"` (expect `accepted, source=Notarized Developer ID`) and `xcrun stapler validate`. Open it with the network off.
+6. Optional: upload the signed exe to VirusTotal. It shares files with AV vendors, which is fine for a public release.
+
+## 6. Sample sticks
+
+1. Order 64 GB, USB 3.2 Gen 1 or better, 300 MB/s+ sustained read, USB-A plus USB-C or dual-head, from 2 to 3 suppliers.
+2. On each: check real capacity (h2testw on Windows or `f3write`/`f3read` on Linux or Mac), sequential and random read (CrystalDiskMark or `fio`), formatted exFAT.
+3. Time a cold model load from each with the bench scripts. Record in `docs/spike-results.md` and pick a supplier (plan, Phase 4).
+
+## 7. Legal review
+
+Ask the lawyer (plan, Phase 0) to review:
+
+- **Visual C++ runtime redistribution.** Microsoft grants it to licensed Visual Studio users. Confirm which license Prep Stick relies on (Visual Studio Community has limits for companies over 250 PCs or $1M revenue; Build Tools need a Visual Studio license). Notice: `licenses/Microsoft-Visual-C++-Runtime.txt`.
+- **GPL runtime libraries.** `libgomp.so.1` (GPL 3 with the GCC Runtime Library Exception). We ship the unmodified binary; confirm the exception covers it and whether a source offer is needed.
+- **OpenSSL 3** (Apache 2.0) in the Linux engine, and whether shipping crypto code needs any export filing (it is publicly available open source, but ask).
+- **Library content** (CC BY-SA, public domain, MedlinePlus terms): credit lines in `library/LICENSES.md`.
+- **Map data** (ODbL) once map packs exist.
+- **Model weights** (Apache 2.0, Qwen; Gemma terms if Gemma is chosen).
+- **Terms of use, disclaimer, product liability, returns** (plan, Phase 5).
+
+## 8. Decisions waiting for you or the lead
+
+Proposed records from the packaging work (accept, or supersede with a new record):
+
+- `docs/decisions/2026-11-05-linux-engine-openssl.md`: ship OpenSSL 3 in the Linux engine folder for v1, or build our own Linux engine without it.
+- `docs/decisions/2026-11-05-windows-launcher-static-crt.md`
+- `docs/decisions/2026-11-05-windows-icon-version-res.md` (the icon is the UI favicon; a designed icon is still owed)
+- `docs/decisions/2026-11-05-vcruntime-from-vs-package.md`
+- `docs/decisions/2026-11-05-appimage-launcher-only.md`
+- `docs/decisions/2026-11-05-release-signing-gates.md`
+- `docs/decisions/2026-11-05-release-model-manifest.md` (Large tier model still to pick)
+- `docs/decisions/2026-11-05-stick-no-spotlight.md`
+
+Other open items:
+
+- `repair_url` in `packaging/models/manifest.json` is `https://prepstick.example/repair`. Replace it with the real repair page before the first release.
+- The CI library is the seed fixture. Point the `stick` job at the real Essentials pack once `tools/library-build` produces it.
+- The business and account items in the plan, Phase 0 (buyer, price, update model, selling entity, test hardware list).

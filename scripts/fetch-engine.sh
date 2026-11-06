@@ -4,25 +4,31 @@
 # no symlinks). Dev and build-machine tool; the shipped product never downloads anything.
 #
 # Usage:
-#   scripts/fetch-engine.sh [--out DIR] [--tag TAG] [--libgomp FILE] TARGET...
+#   scripts/fetch-engine.sh [--out DIR] [--tag TAG] [--libgomp FILE] [--linux-lib FILE]... TARGET...
 #
 # TARGET is one of:
 #   macos-arm64     -> bin/macos/engine-metal/          (Metal)
 #   macos-x64       -> bin/macos-x64/engine-metal/      (Intel, CPU + Accelerate; staging for lipo)
-#   windows-cpu     -> bin/windows-x64/engine-cpu-avx2/ and engine-cpu-baseline/
+#   windows-cpu     -> bin/windows-x64/engine-cpu/
 #   windows-vulkan  -> bin/windows-x64/engine-vulkan/
-#   linux-cpu       -> bin/linux-x64/engine-cpu-avx2/ and engine-cpu-baseline/
+#   linux-cpu       -> bin/linux-x64/engine-cpu/
 #   linux-vulkan    -> bin/linux-x64/engine-vulkan/
 #   all             -> every target above
 #
 # The CPU archives load the best ggml-cpu-<microarch> library at runtime, so one build serves
-# AVX2 and baseline hosts. It is copied to both folder names until the EngineBackend contract
-# has a single CPU entry (see docs/decisions/2026-11-05-single-cpu-engine-folder.md).
+# AVX2 and baseline hosts. It goes in one engine-cpu/ folder, which the launcher accepts for
+# both CPU backends (crates/launcher/src/backend.rs, SHARED_CPU_FOLDER; see
+# docs/decisions/2026-11-05-single-cpu-engine-folder.md).
 #
 # --libgomp FILE copies FILE (libgomp.so.1, GCC OpenMP runtime) into each Linux engine folder.
 # The Linux archives need it and minimal installs lack it; RUNPATH=$ORIGIN finds it there.
 # One way to get it: `docker run --rm -v "$PWD:/o" ubuntu:22.04 sh -c 'apt-get update && \
 #   apt-get install -y libgomp1 && cp -L /usr/lib/x86_64-linux-gnu/libgomp.so.1 /o/'`
+#
+# --linux-lib FILE (repeatable) copies any other library into each Linux engine folder under
+# its own name. Used for libssl.so.3 and libcrypto.so.3 (OpenSSL 3, from Ubuntu 22.04
+# libssl3), which the official build links and minimal Debian 12 installs lack
+# (docs/decisions/2026-11-05-linux-engine-openssl.md).
 #
 # Defaults: --out dev-stick, --tag from scripts/engine-version.txt.
 # Archives are cached in spike/downloads/ and checked against scripts/engine-assets.sha256.
@@ -36,13 +42,15 @@ TAG="$(tr -d '[:space:]' < "$HERE/engine-version.txt")"
 CACHE="$REPO_ROOT/spike/downloads"
 TARGETS=()
 LIBGOMP=""
+LINUX_LIBS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --out) OUT="$2"; shift 2 ;;
     --tag) TAG="$2"; shift 2 ;;
     --libgomp) LIBGOMP="$2"; shift 2 ;;
-    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --linux-lib) LINUX_LIBS+=("$2"); shift 2 ;;
+    -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     all) TARGETS+=(macos-arm64 macos-x64 windows-cpu windows-vulkan linux-cpu linux-vulkan); shift ;;
     *) TARGETS+=("$1"); shift ;;
   esac
@@ -115,9 +123,9 @@ for t in "${TARGETS[@]}"; do
   case "$t" in
     macos-arm64)    a="llama-$TAG-bin-macos-arm64.tar.gz";        dests=("bin/macos/engine-metal") ;;
     macos-x64)      a="llama-$TAG-bin-macos-x64.tar.gz";          dests=("bin/macos-x64/engine-metal") ;;
-    windows-cpu)    a="llama-$TAG-bin-win-cpu-x64.zip";           dests=("bin/windows-x64/engine-cpu-avx2" "bin/windows-x64/engine-cpu-baseline") ;;
+    windows-cpu)    a="llama-$TAG-bin-win-cpu-x64.zip";           dests=("bin/windows-x64/engine-cpu") ;;
     windows-vulkan) a="llama-$TAG-bin-win-vulkan-x64.zip";        dests=("bin/windows-x64/engine-vulkan") ;;
-    linux-cpu)      a="llama-$TAG-bin-ubuntu-x64.tar.gz";         dests=("bin/linux-x64/engine-cpu-avx2" "bin/linux-x64/engine-cpu-baseline") ;;
+    linux-cpu)      a="llama-$TAG-bin-ubuntu-x64.tar.gz";         dests=("bin/linux-x64/engine-cpu") ;;
     linux-vulkan)   a="llama-$TAG-bin-ubuntu-vulkan-x64.tar.gz";  dests=("bin/linux-x64/engine-vulkan") ;;
     *) echo "unknown target: $t" >&2; exit 2 ;;
   esac
@@ -128,6 +136,7 @@ for t in "${TARGETS[@]}"; do
     if [[ "$t" == linux-* ]]; then
       if [[ -n "$LIBGOMP" ]]; then cp -L "$LIBGOMP" "$OUT/$d/libgomp.so.1"
       else echo "   warning: no --libgomp given; $d needs libgomp.so.1 from the host" >&2; fi
+      for lib in ${LINUX_LIBS[@]+"${LINUX_LIBS[@]}"}; do cp -L "$lib" "$OUT/$d/$(basename "$lib")"; done
     fi
   done
   case "$EXTRACT_TMP" in */prepstick-engine.*) rm -rf "$EXTRACT_TMP" ;; esac

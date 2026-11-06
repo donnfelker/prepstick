@@ -43,7 +43,7 @@ Keep the stick plugged in while you use it.
 
       bash /media/$USER/PREPSTICK/start-linux.sh
 
-  The first start copies the program (about 100 MB) to
+  The first start copies the program (about 140 MB) to
   ~/.cache/prepstick/ because many systems block programs from
   running straight off a USB stick. Your chats stay on the stick.
 

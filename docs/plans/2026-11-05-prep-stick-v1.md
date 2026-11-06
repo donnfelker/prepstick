@@ -118,8 +118,8 @@ Goal: prove the hardware promise before writing product code.
 - [ ] Measure time from plug-in to first answer on the baseline laptop (goal: under 60 s).
 - [ ] Test mmap loading vs copying the model to local disk on the slowest stick.
 - [ ] Benchmark mistral.rs on the same machines only if it takes under a day; note GPU backend coverage (Vulkan especially).
-- [ ] Confirm the macOS app bundle runs from exFAT and check for `._` sidecar file issues.
-- [ ] Confirm Linux noexec mount behavior on Ubuntu, Fedora, Debian and that copy-to-`~/.cache` works.
+- [x] Confirm the macOS app bundle runs from exFAT and check for `._` sidecar file issues. _On an exFAT disk image (`make-stick.sh --exfat-image`): runs, signature intact, no `._` files outside `data/`. A real stick is still owed._
+- [x] Confirm Linux noexec mount behavior on Ubuntu, Fedora, Debian and that copy-to-`~/.cache` works. _In x86_64 containers with a noexec bind mount; real desktops owed (Gate 2)._
 
 ### Output
 - [ ] Write `docs/spike-results.md` with numbers per machine, chosen stick supplier shortlist, and engine decision. _Written with M3 Max numbers (Metal 81 tok/s, load 0.95 s). Baseline laptop rows still empty._
@@ -164,11 +164,11 @@ Goal: prove the hardware promise before writing product code.
 - [x] About screen listing licenses (models, llama.cpp, library, maps). _Maps entry is an OpenStreetMap placeholder._
 
 ### Per-OS launchers
-- [ ] Windows: `Start Prep Stick.exe` runs the launcher, which starts `bin/windows-x64/llama-server.exe`. No admin prompt.
-- [ ] macOS: universal (arm64 + x86_64) `Prep Stick.app` with the engine inside `Contents/MacOS`. Handle the one-time prompt to open localhost in the browser. _`packaging/macos/make-app.sh` builds the bundle; universal build and exFAT not tested._
-- [ ] Linux: `start-linux.sh` copies binaries to `~/.cache/prepstick/` and runs them. Build an AppImage as a second option. Document `bash /media/.../start-linux.sh` for terminal users. _Script done and container-tested; AppImage still TODO._
+- [x] Windows: `Start Prep Stick.exe` runs the launcher, which starts `bin/windows-x64/engine-*/llama-server.exe`. No admin prompt. _Cross-built with cargo-xwin; asInvoker manifest, GUI subsystem, icon, static CRT verified in the PE; engines in `bin/windows-x64/engine-{cpu,vulkan}/` with app-local VC++ DLLs. Not run on Windows yet (Gate 2)._
+- [x] macOS: universal (arm64 + x86_64) `Prep Stick.app` with the engine inside `Contents/MacOS`. Handle the one-time prompt to open localhost in the browser. _Universal launcher and engine (lipo); ran both slices to engine Ready from an exFAT disk image, including via `open`. First-run prompts in `docs/packaging.md` ("macOS first run"); real-stick prompt check owed (Gate 2)._
+- [x] Linux: `start-linux.sh` copies binaries to `~/.cache/prepstick/` and runs them. Build an AppImage as a second option. Document `bash /media/.../start-linux.sh` for terminal users. _Reached engine Ready with Qwen3.5 4B from a noexec stick in Ubuntu 22.04, Ubuntu 24.04, Debian 12, Fedora 41 x86_64 containers; `bin/linux-x64/Prep_Stick.AppImage` built and reached Ready. Real desktops owed (Gate 2)._
 - [x] `README.txt` at the stick root with per-OS steps.
-- [x] First version of `scripts/make-stick` that builds a working stick image. _macOS only; other platforms are placeholders._
+- [x] First version of `scripts/make-stick` that builds a working stick image. _All three platforms since 2026-11-05 (see Phase 3 item)._
 
 **Gate 2:** one double-click start on Windows 10, Windows 11, macOS (Apple Silicon and Intel), Ubuntu, Fedora, and Debian test machines, with chat history surviving a move between two machines.
 
@@ -197,8 +197,8 @@ Port survival-llm's (MIT) fetch and build pipeline to Rust or shell; do not ship
 - [x] Discard the model's own "Sources:" line; build Sources from the articles the model actually opened.
 - [x] Each source entry links to `prep://library/<id>#<passage>` (opens in UI with the passage highlighted) plus the original source URL and license.
 - [x] Article reader view in the UI.
-- [ ] Browse index (added 2026-11-05 at Donn's request): every pack, category, and article A to Z plus the user's documents, reachable in one click and usable with no chat model; quick-topic buttons; reader with table of contents, find in article, and print view. Browse and search under 100 ms server time.
-- [ ] User documents verified end to end: upload PDF and text, find by browse and by search, open in the reader.
+- [x] Browse index (added 2026-11-05 at Donn's request): every pack, category, and article A to Z plus the user's documents, reachable in one click and usable with no chat model; quick-topic buttons; reader with table of contents, find in article, and print view. Browse and search under 100 ms server time. _See `docs/library-browse.md` (timings on a 50,000 article synthetic index; re-measure on the Essentials pack)._
+- [ ] User documents verified end to end: upload PDF and text, find by browse and by search, open in the reader. _Verified 2026-11-05 against dev-stick (browse, search, reader all work). Two library crate fixes owed before ticking: documents rank below every library hit, and PDF ligatures ("ﬁ") break search; see `docs/library-browse.md`._
 - [x] Tests: a source the model did not open never appears in Sources.
 
 ### Offline maps (`tools/map-build`, `crates/server`, `ui/`)
@@ -224,13 +224,13 @@ Start from survival-llm's `evals/` scripts (MIT).
 - [ ] Pick the Large tier model (Qwen3.5 9B or Gemma 4 12B) from eval and Phase 1 numbers.
 
 ### Signing and CI release pipeline
-- [ ] Cross-compile all targets in GitHub Actions.
-- [ ] Authenticode-sign every Windows exe (launcher, llama-server builds).
-- [ ] Submit Windows builds to Microsoft for malware review.
-- [ ] macOS: hardened runtime, Developer ID signing, notarization, stapling.
-- [ ] No packed or obfuscated binaries.
+- [ ] Cross-compile all targets in GitHub Actions. _`release.yml` written (UI, Windows, Linux, macOS universal, stick image), actionlint clean; never run (no GitHub remote). The same builds ran locally from macOS with cargo-xwin and cargo-zigbuild._
+- [ ] Authenticode-sign every Windows exe (launcher, llama-server builds). _Trusted Signing and signtool steps in `release.yml`, gated on secrets; needs the signing account (`docs/needs-donn.md`)._
+- [ ] Submit Windows builds to Microsoft for malware review. _Manual step written in `docs/release.md`._
+- [ ] macOS: hardened runtime, Developer ID signing, notarization, stapling. _Steps in `make-app.sh` and `release.yml`, gated on secrets; needs the Developer ID enrollment._
+- [x] No packed or obfuscated binaries. _No UPX anywhere; `make-stick.sh` and `release.yml` fail on a `UPX!` signature._
 - [ ] Test on clean machines: no SmartScreen, Gatekeeper, or antivirus warnings (Windows Defender plus 2 to 3 common third-party AV products).
-- [ ] `make-stick` produces a full image with `models/manifest.json` SHA-256 values, licenses, library, and maps.
+- [ ] `make-stick` produces a full image with `models/manifest.json` SHA-256 values, licenses, library, and maps. _Full three-platform image with models, licenses, library, `SHA256SUMS`, and an exFAT image option works; maps/ is an empty placeholder and the library is the seed pack until those land._
 
 **Gate 3:** zero harmful answers in the eval for every tier offered; no SmartScreen, Gatekeeper, or antivirus warnings on clean test machines.
 

@@ -31,6 +31,10 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Prep Stick. Third-party licenses are in the licenses folder on the stick.</string>
-	<!-- TODO(icon): add CFBundleIconFile once there is an AppIcon.icns in packaging/macos/. -->
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<!-- Shown if macOS asks before the app reads its own stick (removable volume access). -->
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Prep Stick reads its AI model, library, and your saved chats from this USB stick.</string>
 </dict>
 </plist>

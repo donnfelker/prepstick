@@ -1,0 +1,41 @@
+# Cutting a release
+
+The release pipeline is `.github/workflows/release.yml`. It has not run on GitHub yet (no remote); expect small fixes on the first run. Human-only steps (accounts, secrets, test machines) are in `docs/needs-donn.md`.
+
+## What the workflow does
+
+| Job | Runner | Output |
+|---|---|---|
+| `ui` | ubuntu-latest | `ui/dist` (every cargo build embeds it, so it is built first) |
+| `windows` | windows-latest | `prepstick.exe` checked for the asInvoker manifest, GUI subsystem, static CRT, no UPX; Windows engines (`engine-cpu`, `engine-vulkan`); every `.exe` and `.dll` Authenticode-signed and verified; VC++ runtime DLLs (Microsoft-signed, not re-signed) |
+| `linux` | ubuntu-22.04 | `prepstick` (glibc floor of the runner), engines with `libgomp.so.1`, `libssl.so.3`, `libcrypto.so.3`; `Prep_Stick.AppImage`; smoke test in Ubuntu 22.04, Debian 12, Fedora 41 containers (libraries resolve, binaries start) |
+| `stick` | macos-latest | universal `Prep Stick.app` (Developer ID, hardened runtime), library built from `fixtures/library/seed` (TODO: the Essentials pack), models from `packaging/models/`, `scripts/make-stick.sh --require-all`, notarization, stapling, `spctl` check, fresh `SHA256SUMS`; uploads the stick image as the `prepstick-stick-image` artifact (14 days) |
+
+Signing steps run only when their secrets exist. A `v*` tag push fails if Windows or Apple signing secrets are missing. A manual run (Actions, Release, Run workflow) builds unsigned test images; tick `include_models` to download the models (about 3 GB), otherwise the image has an empty model list.
+
+## Steps
+
+1. **Version.** Bump `[workspace.package] version` in `Cargo.toml`. On a Mac run `packaging/icons/make-icons.sh` (rewrites `packaging/windows/prepstick.rc` and `.res` with the new version) and commit both. The `windows` job fails if they disagree.
+2. **Pins.** Check `scripts/engine-version.txt` (llama.cpp), `scripts/engine-assets.sha256`, the VC++ package in `scripts/fetch-vcruntime.sh`, the AppImage tools in `packaging/linux/make-appimage.sh`, and `packaging/models/manifest.json` plus `sources.txt`. If the engine pin moved, rerun the checks in `docs/engine.md`.
+3. **Local check (optional, a Mac).** Build a full image as in `docs/packaging.md` ("Building a full image on a Mac") with `--exfat-image`, attach it, and start the app from it.
+4. **Tag.** `git tag v0.1.0 && git push origin v0.1.0`. Wait for the four jobs.
+5. **Read the run summary.** It states whether Windows was signed, whether macOS was signed and notarized, how many models are in the image, and the size. The notarization log is printed in the `stick` job.
+6. **Microsoft malware submission (manual).** Download the `windows-bundle` artifact. At https://www.microsoft.com/wdsi/filesubmission, sign in, choose "Software developer", and submit `prepstick.exe` (renamed `Start Prep Stick.exe` on the stick) and `engine-cpu/llama-server.exe` plus `llama-server-impl.dll` as "Incorrectly detected as malware" prevention, or as a new-software submission if nothing is detected yet. Zip them first if the form asks. Note the submission IDs in the release notes. Results take hours to days. Do this for every release whose binaries changed.
+7. **Clean-machine checks.** Run the Gate 2 and Gate 3 checks in `docs/needs-donn.md` on a stick flashed from this image.
+8. **Flash.** Download `prepstick-stick-image`, then per stick: format exFAT, label `PREPSTICK`, copy (`cp -RX image/. /Volumes/PREPSTICK/ && dot_clean -m /Volumes/PREPSTICK` on a Mac), and run `scripts/stick-sums.sh --check /Volumes/PREPSTICK`. A raw disk image for duplicators: `scripts/make-stick.sh ... --exfat-image out.dmg`, then `hdiutil convert out.dmg -format UDTO -o out` gives `out.cdr`, a raw MBR image a duplicator or `dd` can write; the partition is the image size, not the stick size, so file copy is the better default.
+
+## What signing covers
+
+| File | Signed by | How |
+|---|---|---|
+| `Start Prep Stick.exe` | us | Azure Trusted Signing or signtool, SHA-256, RFC 3161 timestamp |
+| `bin/windows-x64/engine-*/*.exe`, `*.dll` from llama.cpp, `libomp.dll` | us | same; MIT and Apache-2.0 with LLVM exception allow it |
+| `MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll` | Microsoft | already signed; never re-signed |
+| `Prep Stick.app` and every Mach-O inside (`prepstick`, `llama-server`, `llama-bench`, all dylibs) | us | Developer ID Application, `--options runtime --timestamp`, inside out, then notarized and stapled |
+| Linux files, AppImage | not signed | Linux has no OS-level check; `SHA256SUMS` covers integrity |
+
+Nothing is packed or obfuscated: no UPX, no self-extracting archives. `make-stick.sh` and the `windows` and `linux` jobs fail on a `UPX!` signature.
+
+## Hardened runtime and entitlements
+
+The app needs no entitlements. Every dylib the engine loads is in the same bundle and signed with the same Team ID, so library validation passes without `disable-library-validation`. Metal shaders compile through the Metal API at runtime, which needs no JIT entitlement. If notarization or a run on a clean Mac shows a library-validation error, add an entitlements file to `make-app.sh` and record why.

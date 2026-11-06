@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Assemble a Prep Stick image folder from build outputs. Copy the result onto an exFAT stick
-# (volume label PREPSTICK), or image it for flashing.
+# (volume label PREPSTICK), or let --exfat-image write a disk image of it.
 #
 # Layout (see docs/plans/2026-11-05-prep-stick-v1.md, "Proposed USB layout"):
-#   Start Prep Stick.exe        Windows launcher (prepstick.exe, renamed)
+#   Start Prep Stick.exe        Windows launcher (prepstick.exe, renamed; static CRT)
 #   Prep Stick.app/             macOS bundle (launcher + engine-metal inside Contents/MacOS)
-#   start-linux.sh              Linux launcher
+#   start-linux.sh              Linux launcher (copies to ~/.cache/prepstick/, then runs)
 #   README.txt
-#   bin/windows-x64/engine-*/   bin/linux-x64/{prepstick,VERSION,engine-*/}
+#   bin/windows-x64/engine-*/   llama-server.exe + DLLs + VC++ runtime DLLs (app-local)
+#   bin/linux-x64/              prepstick, VERSION, Prep_Stick.AppImage, engine-*/ (+ libgomp)
 #   models/manifest.json + *.gguf
 #   library/  maps/  licenses/  data/
-#   SHA256SUMS                  every file above, for checking a flashed stick
+#   SHA256SUMS                  every file above except data/, for checking a flashed stick
 #
 # The UI is embedded in the prepstick binary (rust-embed), so ui/dist is not copied.
 #
@@ -21,20 +22,32 @@
 #   --bin-macos-arm64 PATH   default on Apple Silicon: target/release/prepstick
 #   --bin-macos-x64 PATH     with both macOS binaries the app is universal (lipo)
 #   --bin-linux PATH         default on Linux x86_64: target/release/prepstick
-#   --bin-windows PATH       prepstick.exe (built on Windows or cross-compiled)
+#   --bin-windows PATH       prepstick.exe (x86_64-pc-windows-msvc, cargo-xwin or Windows)
+#   --appimage PATH          Prep_Stick.AppImage (packaging/linux/make-appimage.sh)
+#   --require-all            fail unless Windows, macOS (universal), Linux, and the AppImage
+#                            are all included (release builds)
 # Sources:
 #   --engines DIR            folder holding bin/<platform>/engine-*/   (default: dev-stick)
+#   --vcruntime DIR          MSVCP140.dll, VCRUNTIME140.dll, VCRUNTIME140_1.dll
+#                            (default: packaging/windows/vcruntime; scripts/fetch-vcruntime.sh)
 #   --models DIR             folder holding manifest.json and the GGUFs (default: dev-stick/models)
 #   --library DIR            default: dev-stick/library if it exists
-#   --maps DIR               default: dev-stick/maps if it exists
+#   --maps DIR               default: dev-stick/maps if it exists, else an empty maps/ folder
 #   --version X.Y.Z          default: [workspace.package] version in Cargo.toml
+# Signing:
+#   --sign IDENTITY          macOS codesign identity (default "-", ad hoc). Windows files are
+#                            signed before this script runs (release.yml, job "windows").
 # Speed and checks:
 #   --link-models            hard-link model files instead of copying (same disk only; for
 #                            local test images, never for an image you flash)
 #   --skip-verify            do not check model SHA-256 against the manifest
 #   --no-sums                do not write SHA256SUMS
-#   --sign IDENTITY          macOS codesign identity (default "-", ad hoc)
 #   --force                  replace DIR if it already holds a stick image
+# Disk image (macOS only):
+#   --exfat-image FILE       also write FILE (.dmg, read/write UDIF, MBR, one exFAT partition
+#                            labeled PREPSTICK) holding the image, copied with cp -X and
+#                            dot_clean, then checked against SHA256SUMS. Attach it with
+#                            `hdiutil attach FILE` to test; see docs/release.md for flashing.
 
 set -euo pipefail
 
@@ -42,10 +55,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 PKG="$ROOT/packaging"
 
-OUT=""; BIN_MAC_ARM=""; BIN_MAC_X64=""; BIN_LINUX=""; BIN_WIN=""
-ENGINES="$ROOT/dev-stick"; MODELS="$ROOT/dev-stick/models"
-LIBRARY=""; MAPS=""; VERSION=""
-LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0
+OUT=""; BIN_MAC_ARM=""; BIN_MAC_X64=""; BIN_LINUX=""; BIN_WIN=""; APPIMAGE=""
+ENGINES="$ROOT/dev-stick"; MODELS="$ROOT/dev-stick/models"; VCRT="$PKG/windows/vcruntime"
+LIBRARY=""; MAPS=""; VERSION=""; EXFAT_IMAGE=""
+LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0; REQUIRE_ALL=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -54,7 +67,10 @@ while [[ $# -gt 0 ]]; do
     --bin-macos-x64) BIN_MAC_X64="$2"; shift 2 ;;
     --bin-linux) BIN_LINUX="$2"; shift 2 ;;
     --bin-windows) BIN_WIN="$2"; shift 2 ;;
+    --appimage) APPIMAGE="$2"; shift 2 ;;
+    --require-all) REQUIRE_ALL=1; shift ;;
     --engines) ENGINES="$2"; shift 2 ;;
+    --vcruntime) VCRT="$2"; shift 2 ;;
     --models) MODELS="$2"; shift 2 ;;
     --library) LIBRARY="$2"; shift 2 ;;
     --maps) MAPS="$2"; shift 2 ;;
@@ -64,7 +80,8 @@ while [[ $# -gt 0 ]]; do
     --no-sums) SUMS=0; shift ;;
     --sign) SIGN="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
-    -h|--help) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --exfat-image) EXFAT_IMAGE="$2"; shift 2 ;;
+    -h|--help) sed -n '2,50p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -74,6 +91,7 @@ command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 
 log() { echo "$*" >&2; }
 die() { echo "error: $*" >&2; exit 1; }
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
 HOST_OS="$(uname -s)"; HOST_ARCH="$(uname -m)"
 
@@ -83,9 +101,19 @@ if [[ "$HOST_OS" == Darwin && "$HOST_ARCH" == arm64 && -z "$BIN_MAC_ARM" && -f "
 if [[ "$HOST_OS" == Darwin && "$HOST_ARCH" == x86_64 && -z "$BIN_MAC_X64" && -f "$DEFAULT_BIN" ]]; then BIN_MAC_X64="$DEFAULT_BIN"; fi
 if [[ "$HOST_OS" == Linux && "$HOST_ARCH" == x86_64 && -z "$BIN_LINUX" && -f "$DEFAULT_BIN" ]]; then BIN_LINUX="$DEFAULT_BIN"; fi
 [[ -n "$BIN_MAC_ARM$BIN_MAC_X64$BIN_LINUX$BIN_WIN" ]] || die "no launcher binary given or found at $DEFAULT_BIN. Build it: cargo build --release -p prepstick-launcher"
-for b in "$BIN_MAC_ARM" "$BIN_MAC_X64" "$BIN_LINUX" "$BIN_WIN"; do
-  [[ -z "$b" || -f "$b" ]] || die "binary not found: $b"
+for b in "$BIN_MAC_ARM" "$BIN_MAC_X64" "$BIN_LINUX" "$BIN_WIN" "$APPIMAGE"; do
+  [[ -z "$b" || -f "$b" ]] || die "file not found: $b"
 done
+[[ -z "$APPIMAGE" || -n "$BIN_LINUX" ]] || die "--appimage needs --bin-linux (the AppImage uses the Linux engines)"
+if [[ "$REQUIRE_ALL" == 1 ]]; then
+  [[ -n "$BIN_MAC_ARM" && -n "$BIN_MAC_X64" ]] || die "--require-all: need both --bin-macos-arm64 and --bin-macos-x64"
+  [[ -n "$BIN_LINUX" && -n "$APPIMAGE" ]] || die "--require-all: need --bin-linux and --appimage"
+  [[ -n "$BIN_WIN" ]] || die "--require-all: need --bin-windows"
+fi
+if [[ -n "$EXFAT_IMAGE" ]]; then
+  [[ "$HOST_OS" == Darwin ]] || die "--exfat-image needs macOS (hdiutil)"
+  [[ ! -e "$EXFAT_IMAGE" || "$FORCE" == 1 ]] || die "$EXFAT_IMAGE exists (use --force to replace it)"
+fi
 
 [[ -n "$VERSION" ]] || VERSION="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p;}' "$ROOT/Cargo.toml" | head -1)"
 [[ -n "$VERSION" ]] || die "could not read the version from Cargo.toml; pass --version"
@@ -113,6 +141,10 @@ copy_dir() { mkdir -p "$2"; "${CP[@]}" -R "$1/." "$2/"; }
 "${CP[@]}" "$PKG/README.txt" "$OUT/README.txt"
 copy_dir "$PKG/licenses" "$OUT/licenses"
 mkdir -p "$OUT/data"
+# Ask macOS not to index the stick with Spotlight or log file events on it: both write to
+# the stick on every Mac it is plugged into. Hidden, empty, harmless on other systems.
+: > "$OUT/.metadata_never_index"
+mkdir -p "$OUT/.fseventsd"; : > "$OUT/.fseventsd/no_log"
 
 # ---- models ----
 log "-- models"
@@ -125,7 +157,7 @@ while IFS=$'\t' read -r file size sha; do
   [[ "$actual_size" == "$size" ]] || die "$file is $actual_size bytes, manifest says $size"
   if [[ "$VERIFY" == 1 ]]; then
     log "   checking SHA-256 of $file"
-    if command -v sha256sum >/dev/null; then got="$(sha256sum "$src" | cut -d' ' -f1)"; else got="$(shasum -a 256 "$src" | cut -d' ' -f1)"; fi
+    got="$(sha256 "$src")"
     [[ "$got" == "$sha" ]] || die "$file SHA-256 is $got, manifest says $sha"
   fi
   if [[ "$LINK_MODELS" == 1 ]]; then
@@ -135,18 +167,29 @@ while IFS=$'\t' read -r file size sha; do
   fi
   log "   $file ($size bytes)"
 done < <(python3 -c '
-import json,sys
+import json,sys,re
 m=json.load(open(sys.argv[1]))
 assert m.get("version")==1, "manifest version must be 1"
 for e in m["models"]:
+    assert re.fullmatch(r"[0-9a-f]{64}", e["sha256"]), "bad sha256 for "+e["file"]
+    assert "/" not in e["file"] and "\\" not in e["file"], "model file must be a plain name"
     print(e["file"], e["size_bytes"], e["sha256"], sep="\t")
 ' "$MODELS/manifest.json")
 
 # ---- library and maps ----
-if [[ -n "$LIBRARY" ]]; then log "-- library from $LIBRARY"; copy_dir "$LIBRARY" "$OUT/library"
-else log "-- library: none yet (TODO: tools/library-build output)"; fi
-if [[ -n "$MAPS" ]]; then log "-- maps from $MAPS"; copy_dir "$MAPS" "$OUT/maps"
-else log "-- maps: none yet (Phase 3)"; fi
+if [[ -n "$LIBRARY" ]]; then
+  log "-- library from $LIBRARY"; copy_dir "$LIBRARY" "$OUT/library"
+  [[ -f "$OUT/library/LICENSES.md" ]] || die "library has no LICENSES.md (per-source license and credit lines are required)"
+else
+  log "-- library: none (pass --library; tools/library-build makes it)"
+fi
+if [[ -n "$MAPS" ]]; then log "-- maps from $MAPS"; copy_dir "$MAPS" "$OUT/maps"; fi
+if [[ -z "$(ls -A "$OUT/maps" 2>/dev/null)" ]]; then
+  log "-- maps: no map packs yet, writing an empty maps/ folder"
+  mkdir -p "$OUT/maps"
+  printf '%s\n' "Map packs (*.pmtiles, gazetteer-*.sqlite) go in this folder." \
+    "This stick has none yet." > "$OUT/maps/README.txt"
+fi
 
 INCLUDED=()
 
@@ -166,7 +209,7 @@ if [[ -n "$BIN_MAC_ARM$BIN_MAC_X64" ]]; then
     args+=(--bin-x64 "$BIN_MAC_X64" --engine-x64 "$ENG_X64")
   fi
   "$PKG/macos/make-app.sh" "${args[@]}"
-  INCLUDED+=(macos)
+  if [[ -n "$BIN_MAC_ARM" && -n "$BIN_MAC_X64" ]]; then INCLUDED+=(macos-universal); else INCLUDED+=(macos-single-arch); fi
 else
   log "-- macOS: skipped (no --bin-macos-arm64 / --bin-macos-x64)"
 fi
@@ -181,42 +224,56 @@ if [[ -n "$BIN_LINUX" ]]; then
   found=0
   for d in "$ENGINES"/bin/linux-x64/engine-*; do
     [[ -d "$d" ]] || continue
+    # The official Linux build needs libgomp.so.1, which minimal installs lack
+    # (docs/decisions/2026-11-05-linux-engine-libgomp.md).
+    [[ -f "$d/libgomp.so.1" ]] || die "$(basename "$d") has no libgomp.so.1 (scripts/fetch-engine.sh --libgomp FILE)"
     copy_dir "$d" "$L/$(basename "$d")"; found=1
-    [[ -f "$d/libgomp.so.1" ]] || log "   warning: $(basename "$d") has no libgomp.so.1 (scripts/fetch-engine.sh --libgomp)"
   done
   [[ "$found" == 1 ]] || die "no Linux engines under $ENGINES/bin/linux-x64 (scripts/fetch-engine.sh linux-cpu linux-vulkan)"
+  chmod 755 "$L"/engine-*/llama-server "$L"/engine-*/llama-bench 2>/dev/null || true
   "${CP[@]}" "$PKG/linux/start-linux.sh" "$OUT/start-linux.sh"; chmod 755 "$OUT/start-linux.sh"
-  # TODO(appimage): add Prep_Stick.AppImage as the second Linux option (docs/packaging.md).
-  INCLUDED+=(linux)
+  if [[ -n "$APPIMAGE" ]]; then
+    "${CP[@]}" "$APPIMAGE" "$L/Prep_Stick.AppImage"; chmod 755 "$L/Prep_Stick.AppImage"
+    INCLUDED+=(linux+appimage)
+  else
+    log "   no --appimage given; the stick has start-linux.sh only"
+    INCLUDED+=(linux)
+  fi
 else
-  log "-- Linux: skipped (no --bin-linux). TODO: build in CI (x86_64-unknown-linux-gnu) and pass it here."
+  log "-- Linux: skipped (no --bin-linux)"
 fi
 
 # ---- Windows ----
 if [[ -n "$BIN_WIN" ]]; then
   log "-- Windows"
   file -b "$BIN_WIN" | grep -q 'PE32+' || die "$BIN_WIN is not a 64-bit Windows executable"
+  for n in MSVCP140.dll VCRUNTIME140.dll VCRUNTIME140_1.dll; do
+    [[ -f "$VCRT/$n" ]] || die "no $n in $VCRT. Run scripts/fetch-vcruntime.sh (docs/decisions/2026-11-05-windows-vcruntime-app-local.md)"
+  done
   W="$OUT/bin/windows-x64"; mkdir -p "$W"
-  # The launcher sits at the root under a friendly name; paths.rs finds the stick from there.
+  # The launcher sits at the root under a friendly name; StickPaths::discover finds the
+  # stick from there. It links the C runtime statically (.cargo/config.toml).
   "${CP[@]}" "$BIN_WIN" "$OUT/Start Prep Stick.exe"
   found=0
   for d in "$ENGINES"/bin/windows-x64/engine-*; do
     [[ -d "$d" ]] || continue
     copy_dir "$d" "$W/$(basename "$d")"; found=1
-    # llama-server needs the Visual C++ runtime, which the llama.cpp zips do not include.
-    # TODO(vcruntime): fill packaging/windows/vcruntime/ from the VC++ redistributable
-    # (app-local deployment) and confirm on a clean Windows 10 machine.
-    if compgen -G "$PKG/windows/vcruntime/*.dll" >/dev/null; then
-      "${CP[@]}" "$PKG"/windows/vcruntime/*.dll "$W/$(basename "$d")/"
-    else
-      log "   warning: no packaging/windows/vcruntime/*.dll; $(basename "$d") needs MSVCP140.dll and VCRUNTIME140*.dll on the host"
-    fi
+    # llama-server imports the Visual C++ runtime, which the llama.cpp zips do not include.
+    for n in MSVCP140.dll VCRUNTIME140.dll VCRUNTIME140_1.dll; do
+      "${CP[@]}" "$VCRT/$n" "$W/$(basename "$d")/$n"
+    done
   done
   [[ "$found" == 1 ]] || die "no Windows engines under $ENGINES/bin/windows-x64 (scripts/fetch-engine.sh windows-cpu windows-vulkan)"
-  # TODO(signing): Authenticode-sign "Start Prep Stick.exe" and every engine .exe/.dll (release.yml).
   INCLUDED+=(windows)
 else
-  log "-- Windows: skipped (no --bin-windows). TODO: build on windows-latest in CI and pass it here."
+  log "-- Windows: skipped (no --bin-windows)"
+fi
+
+# ---- no packed binaries ----
+# Packed or self-extracting executables look like malware to antivirus scanners. Nothing
+# in the pipeline packs (no UPX); this check makes sure nothing slips in.
+if grep -rl --include='*.exe' --include='*.dll' --include='prepstick' --include='llama-server' -e 'UPX!' "$OUT" 2>/dev/null | grep -q .; then
+  die "a UPX-packed binary is in the image: $(grep -rl -e 'UPX!' "$OUT" | head -3)"
 fi
 
 # ---- clean up and checksums ----
@@ -228,11 +285,32 @@ fi
 
 if [[ "$SUMS" == 1 ]]; then
   log "-- SHA256SUMS"
-  ( cd "$OUT"
-    find . -type f ! -name SHA256SUMS ! -path './data/*' -print0 | LC_ALL=C sort -z | \
-      if command -v sha256sum >/dev/null; then xargs -0 sha256sum; else xargs -0 shasum -a 256; fi
-  ) > "$OUT/SHA256SUMS"
+  "$HERE/stick-sums.sh" "$OUT"
+  "$HERE/stick-sums.sh" --check "$OUT"
 fi
 
 log "== done: $(du -sh "$OUT" | cut -f1) in $OUT (platforms: ${INCLUDED[*]})"
-log "   Copy to the stick with: cp -RX \"$OUT/.\" /Volumes/PREPSTICK/ && dot_clean -m /Volumes/PREPSTICK   (macOS)"
+
+# ---- exFAT disk image ----
+if [[ -n "$EXFAT_IMAGE" ]]; then
+  log "-- exFAT image -> $EXFAT_IMAGE"
+  # Image size: content plus 5% and 256 MB for exFAT overhead and the data/ folder.
+  kb="$(du -sk "$OUT" | cut -f1)"
+  mb=$(( kb / 1024 * 105 / 100 + 256 ))
+  base="${EXFAT_IMAGE%.dmg}"
+  [[ ! -e "$base.dmg" ]] || rm -f -- "$base.dmg"
+  hdiutil create -size "${mb}m" -fs ExFAT -volname PREPSTICK -layout MBRSPUD -type UDIF "$base.dmg" >/dev/null
+  mnt="$(mktemp -d "${TMPDIR:-/tmp}/prepstick-exfat.XXXXXX")"
+  hdiutil attach -nobrowse -mountpoint "$mnt" "$base.dmg" >/dev/null
+  detach() { hdiutil detach "$mnt" >/dev/null 2>&1 || hdiutil detach -force "$mnt" >/dev/null 2>&1 || true; }
+  trap detach EXIT
+  cp -RX "$OUT/." "$mnt/"
+  dot_clean -m "$mnt"
+  if [[ "$SUMS" == 1 ]]; then "$HERE/stick-sums.sh" --check "$mnt"; fi
+  stray="$(find "$mnt" -name '._*' | head -3)"
+  [[ -z "$stray" ]] || die "AppleDouble files on the exFAT image: $stray"
+  detach; trap - EXIT
+  log "   $base.dmg ($(du -h "$base.dmg" | cut -f1)); hdiutil attach \"$base.dmg\" to use it"
+fi
+
+log "   Copy to a stick with: cp -RX \"$OUT/.\" /Volumes/PREPSTICK/ && dot_clean -m /Volumes/PREPSTICK   (macOS)"

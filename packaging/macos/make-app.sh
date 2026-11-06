@@ -5,6 +5,7 @@
 #   Prep Stick.app/Contents/MacOS/prepstick              launcher (CFBundleExecutable)
 #   Prep Stick.app/Contents/MacOS/engine-metal/          llama-server, llama-bench, dylibs
 #   Prep Stick.app/Contents/Resources/engine/            engine LICENSE (non-code files)
+#   Prep Stick.app/Contents/Resources/AppIcon.icns       icon
 #
 # Give one architecture, or both to get a universal (arm64 + x86_64) bundle. With both,
 # every Mach-O file present in both engine folders is merged with `lipo -create`; files that
@@ -89,6 +90,9 @@ while IFS= read -r n; do
     merge "$a" "$b" "$RES/$n"
   fi
 done <<<"$names"
+
+# Icon (packaging/icons/make-icons.sh makes it from the SVG)
+if [[ -f "$HERE/AppIcon.icns" ]]; then cp -X "$HERE/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"; fi
 
 # Info.plist
 sed "s/@VERSION@/$VERSION/g" "$HERE/Info.plist" > "$APP/Contents/Info.plist"

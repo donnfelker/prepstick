@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Prep Stick
+Comment=Private, offline AI chat and reference library
+Exec=prepstick
+Icon=prepstick
+Categories=Education;Utility;
+Terminal=false

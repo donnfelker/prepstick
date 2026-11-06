@@ -56,7 +56,7 @@ stamp() {
 WANT="$(stamp)"
 
 if [ ! -f "$DEST/.stamp" ] || [ "$(cat "$DEST/.stamp")" != "$WANT" ]; then
-  echo "Copying Prep Stick to $DEST (first start on this computer, about 100 MB)..." >&2
+  echo "Copying Prep Stick to $DEST (first start on this computer, about 140 MB)..." >&2
   TMP="$(mktemp -d "$CACHE_ROOT/.copy.XXXXXX")" || fail "cannot write to $CACHE_ROOT"
   cp "$SRC/prepstick" "$TMP/" || fail "copy failed (is the disk full?)"
   for d in "$SRC"/engine-*; do

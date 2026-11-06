@@ -1,0 +1,6 @@
+# Where scripts/fetch-models.sh downloads each model file in packaging/models/manifest.json.
+# file  url   (the SHA-256 and size come from manifest.json, so a moved or changed file fails)
+Qwen3.5-4B-Q4_K_M.gguf https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
+# Large tier: add the chosen model here and in manifest.json after the Phase 3 eval.
+# Qwen3.5-9B-Q4_K_M.gguf https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf
+# gemma-4-12b-it-Q4_K_M.gguf https://huggingface.co/unsloth/gemma-4-12b-it-GGUF/resolve/main/gemma-4-12b-it-Q4_K_M.gguf

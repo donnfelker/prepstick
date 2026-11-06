@@ -1,0 +1,16 @@
+Microsoft Visual C++ runtime (MSVCP140.dll, VCRUNTIME140.dll, VCRUNTIME140_1.dll)
+
+These three files sit in each bin/windows-x64/engine-* folder. The AI engine
+(llama.cpp's llama-server.exe) needs them, and copying them next to it means
+nothing has to be installed on the computer.
+
+Version: 14.44.35112 (Visual Studio 2022, x64)
+Source:  Microsoft's Visual Studio package Microsoft.VC.14.44.17.14.CRT.Redist.X64.base,
+         folder VC\Redist\MSVC\14.44.35112\x64\Microsoft.VC143.CRT
+         (fetched by scripts/fetch-vcruntime.sh, checked by SHA-256)
+
+The files are Copyright (c) Microsoft Corporation and are signed by Microsoft.
+They are "Distributable Code" under the Microsoft Visual Studio license terms,
+which allow copying them with an application (app-local deployment). See:
+  https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
+  https://visualstudio.microsoft.com/license-terms/

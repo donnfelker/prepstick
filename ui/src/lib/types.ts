@@ -83,12 +83,34 @@ export interface Message {
   places?: ShowPlace[];
   created_at: string;
   status: MessageStatus;
+  /** Answer self-check result. Null for user messages, unfinished answers, and older answers. */
+  verification?: Verification | null;
+  /** The question or answer matched a danger-list topic. Older servers omit it. */
+  high_risk?: boolean;
+}
+
+export type VerificationStatus = 'verified' | 'unverified' | 'off';
+
+export interface Verification {
+  status: VerificationStatus;
+  /** Answers written in the turn, 1 to 3. */
+  attempts: number;
+}
+
+/** Data of the `verification` stream event. */
+export interface VerificationEvent extends Verification {
+  high_risk: boolean;
+  topics: string[];
+  judge_ms: number;
+  added_ms: number;
 }
 
 export interface Settings {
   model_id: string | null;
   cache_model_locally: boolean;
   theme: Theme;
+  /** Answer self-check (judge loop). On by default; older servers omit it. */
+  self_check?: boolean;
 }
 
 export interface SearchHit {
@@ -141,6 +163,9 @@ export type StreamEvent =
   | { event: 'show_article'; data: { article_id: string; passage: number | null } }
   | { event: 'show_place'; data: ShowPlace }
   | { event: 'delta'; data: { text: string } }
+  | { event: 'verifying'; data: { attempt: number; max: number } }
+  | { event: 'retry'; data: { attempt: number; max: number } }
+  | { event: 'verification'; data: VerificationEvent }
   | { event: 'sources'; data: { sources: Source[] } }
   | { event: 'done'; data: { status: MessageStatus } }
   | { event: 'error'; data: { message: string } };

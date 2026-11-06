@@ -3,12 +3,17 @@
 
 import { api, ApiError, isAbort } from './api';
 import { app } from './app.svelte';
+import { applyCheckEvent, type CheckStage } from './answer';
 import type { Message, MessageStatus, Source } from './types';
 
 export interface UiMessage extends Message {
   streaming?: boolean;
   toolLabel?: string | null;
   errorMessage?: string | null;
+  /** Self-check stage while it runs (see `checkStageText`). */
+  check?: CheckStage | null;
+  /** A revision is coming: the shown text is the old attempt, faded. */
+  replacing?: boolean;
 }
 
 let tempId = 0;
@@ -90,8 +95,10 @@ export class ChatSession {
             }
             break;
           case 'delta':
-            m.toolLabel = null;
-            m.content += ev.data.text;
+          case 'verifying':
+          case 'retry':
+          case 'verification':
+            applyCheckEvent(m, ev);
             break;
           case 'sources':
             m.sources = ev.data.sources as Source[];
@@ -122,6 +129,8 @@ export class ChatSession {
       m.status = finalStatus ?? 'error';
       m.streaming = false;
       m.toolLabel = null;
+      m.check = null;
+      m.replacing = false;
       this.streaming = false;
       this.controller = null;
       void app.refreshChats();

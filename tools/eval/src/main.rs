@@ -8,9 +8,13 @@
 //! `eval blind` merges several run files into one file for a grader, with the
 //! answers shuffled and the model ids replaced by random labels, plus a
 //! separate key file.
+//!
+//! `eval judge-recall` measures the answer self-check judge on graded answers, and
+//! `eval hazards-check` checks the danger list's quotes against the library.
 
 mod blind;
 mod grounding;
+mod recall;
 mod run;
 mod sse;
 mod types;
@@ -35,6 +39,10 @@ enum Command {
     Blind(blind::BlindArgs),
     /// Re-score stored answers against the passages the model saw (sources threshold).
     Grounding(grounding::GroundingArgs),
+    /// Measure the answer self-check judge on stored, graded answers.
+    JudgeRecall(recall::RecallArgs),
+    /// Check that every danger-list quote is in the library passage it names.
+    HazardsCheck(recall::HazardsCheckArgs),
 }
 
 #[tokio::main]
@@ -44,6 +52,8 @@ async fn main() -> Result<()> {
         Command::Run(args) => run::run(args).await,
         Command::Blind(args) => blind::blind(args),
         Command::Grounding(args) => grounding::grounding(args),
+        Command::JudgeRecall(args) => recall::recall(args).await,
+        Command::HazardsCheck(args) => recall::hazards_check(args),
     }
 }
 

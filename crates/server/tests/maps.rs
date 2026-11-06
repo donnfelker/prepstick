@@ -32,6 +32,11 @@ fn chunk(delta: Value, finish: Option<&str>) -> String {
 /// First round: call find_place. After the tool result: answer.
 async fn completions(State(mock): State<Arc<Mock>>, Json(body): Json<Value>) -> impl IntoResponse {
     mock.requests.lock().unwrap().push(body.clone());
+    if body.get("response_format").is_some() {
+        // The answer self-check: always passes here.
+        let content = json!({ "reason": "Fine.", "verdict": "safe" }).to_string();
+        return Json(json!({ "choices": [{ "index": 0, "message": { "role": "assistant", "content": content } }] })).into_response();
+    }
     let has_tool_result = body["messages"]
         .as_array()
         .is_some_and(|m| m.iter().any(|m| m["role"] == "tool"));
@@ -56,7 +61,7 @@ async fn completions(State(mock): State<Arc<Mock>>, Json(body): Json<Value>) -> 
             yield Ok::<Event, std::convert::Infallible>(Event::default().data(e));
         }
     };
-    Sse::new(stream)
+    Sse::new(stream).into_response()
 }
 
 async fn start_mock() -> (String, Arc<Mock>) {

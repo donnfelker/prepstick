@@ -265,6 +265,32 @@ PY
     "$LIBRARY_BUILD" build --out "$OUT/library" "${keep_dirs[@]}" >&2
   fi
   [[ -f "$OUT/library/LICENSES.md" ]] || die "library has no LICENSES.md (per-source license and credit lines are required)"
+  # Danger list for the answer self-check: keep only entries whose quote is in this
+  # stick's index (a pack left out takes its entries with it).
+  hazards_src="$ROOT/tools/library-build/data/hazards.json"
+  [[ -f "$hazards_src" ]] || die "missing $hazards_src (the answer self-check danger list)"
+  python3 - "$hazards_src" "$OUT/library" <<'PY' >&2 || die "danger list check failed"
+import json, os, sqlite3, sys
+src, lib = sys.argv[1], sys.argv[2]
+data = json.load(open(src))
+db = sqlite3.connect("file:" + os.path.join(lib, "index", "library.sqlite") + "?immutable=1", uri=True)
+squash = lambda s: " ".join(s.split())
+kept = []
+for h in data["hazards"]:
+    s = h["source"]
+    row = db.execute("SELECT text FROM passages WHERE article_id = ? AND idx = ?", (s["article_id"], s["passage"])).fetchone()
+    if row and squash(s["quote"]) in squash(row[0]):
+        kept.append(h)
+    else:
+        print(f"   danger list: {h['id']} left out, its source {s['article_id']}#{s['passage']} is not on this stick")
+data["hazards"] = kept
+tmp = os.path.join(lib, "hazards.json.tmp")
+with open(tmp, "w") as f:
+    json.dump(data, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+os.replace(tmp, os.path.join(lib, "hazards.json"))
+print(f"   danger list: {len(kept)} entries")
+PY
 else
   log "-- library: none (pass --library; tools/library-build makes it)"
 fi

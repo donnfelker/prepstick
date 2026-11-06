@@ -29,6 +29,7 @@ mod chat;
 mod db;
 mod engine;
 mod error;
+pub mod judge;
 pub mod library_backend;
 mod maps_api;
 mod state;
@@ -63,6 +64,8 @@ pub struct AppConfig {
 pub struct ServerOptions {
     /// Use this library instead of opening `library/index/library.sqlite`.
     pub library: Option<Arc<dyn LibraryBackend>>,
+    /// Use this danger list instead of reading `library/hazards.json`.
+    pub hazards: Option<prepstick_library::hazards::HazardList>,
     /// Quit when heartbeats stop for this long (after the first one), when the last
     /// heartbeat said the page was visible or closing. Default 30 s.
     pub heartbeat_timeout: Duration,
@@ -75,6 +78,7 @@ impl Default for ServerOptions {
     fn default() -> Self {
         Self {
             library: None,
+            hazards: None,
             heartbeat_timeout: Duration::from_secs(30),
             hidden_heartbeat_timeout: Duration::from_secs(60 * 60),
         }
@@ -171,6 +175,35 @@ pub async fn start_with(
         }
     };
 
+    let hazards = match options.hazards {
+        Some(h) => h,
+        None => {
+            let path = config.paths.library_hazards();
+            match tokio::task::spawn_blocking(move || {
+                prepstick_library::hazards::HazardList::load(&path)
+            })
+            .await
+            {
+                Ok(Ok(h)) => {
+                    if h.is_empty() {
+                        tracing::warn!(
+                            "no danger list (library/hazards.json); the self-check runs without one"
+                        );
+                    }
+                    h
+                }
+                Ok(Err(e)) => {
+                    tracing::error!("danger list failed to load: {e:#}");
+                    Default::default()
+                }
+                Err(e) => {
+                    tracing::error!("danger list failed to load: {e}");
+                    Default::default()
+                }
+            }
+        }
+    };
+
     let maps_paths = config.paths.clone();
     let (maps, maps_error) = tokio::task::spawn_blocking(move || maps_api::open(&maps_paths))
         .await
@@ -201,6 +234,7 @@ pub async fn start_with(
         settings: Mutex::new(settings),
         library,
         library_error,
+        hazards: Arc::new(hazards),
         maps,
         maps_error,
         http: engine::http_client(&config.session_token)?,

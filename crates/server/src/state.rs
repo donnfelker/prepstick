@@ -30,6 +30,8 @@ pub struct AppState {
     pub settings: Mutex<Settings>,
     pub library: Option<Arc<dyn LibraryBackend>>,
     pub library_error: Option<String>,
+    /// Danger list for the answer self-check (empty when the stick has none).
+    pub hazards: Arc<prepstick_library::hazards::HazardList>,
     /// `None` when `maps/` could not be read (a missing folder is an empty `Maps`).
     pub maps: Option<Arc<prepstick_maps::Maps>>,
     pub maps_error: Option<String>,

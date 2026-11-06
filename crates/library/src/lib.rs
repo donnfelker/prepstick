@@ -31,6 +31,7 @@ pub mod build;
 pub mod chunk;
 pub mod citations;
 pub mod extract;
+pub mod hazards;
 pub mod query;
 pub mod schema;
 pub mod tools;

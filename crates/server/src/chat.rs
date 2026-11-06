@@ -19,6 +19,7 @@ use crate::api::engine_ready;
 use crate::db::{self, Message};
 use crate::engine::{Chunk, EngineStream, ToolCall, ToolCallAccumulator};
 use crate::error::{ApiError, ApiJson, ApiResult};
+use crate::judge;
 use crate::library_backend::{AnswerTools, LibraryBackend};
 use crate::state::AppState;
 
@@ -221,16 +222,32 @@ impl Job {
         self.places.lock().map(|p| p.clone()).unwrap_or_default()
     }
 
-    /// Save the answer. With `sources` (the answer ended), also save its sources and
-    /// the places `find_place` found.
-    async fn save(&self, content: String, status: &'static str, sources: Option<Vec<Source>>) {
+    /// Save the answer. With `sources` (the answer ended), also save its sources, the
+    /// places `find_place` found, and the self-check result.
+    async fn save(
+        &self,
+        content: String,
+        status: &'static str,
+        sources: Option<Vec<Source>>,
+        check: Option<&Check>,
+    ) {
         let id = self.assistant_id.clone();
         let places = self.places();
+        let high_risk = check.is_some_and(|c| c.high_risk);
+        let verification = check.map(|c| db::Verification {
+            status: c.status.to_string(),
+            attempts: c.attempts,
+        });
         if let Err(e) = self
             .state
             .db
             .call(move |c| {
-                let done = sources.as_deref().map(|s| (s, places.as_slice()));
+                let done = sources.as_deref().map(|s| db::Done {
+                    sources: s,
+                    places: places.as_slice(),
+                    verification: verification.as_ref(),
+                    high_risk,
+                });
                 db::update_message(c, &id, &content, status, done)
             })
             .await
@@ -242,7 +259,7 @@ impl Job {
     async fn run(self) {
         let library = self.state.library.clone();
         // Library calls go through spawn_blocking so a library panic cannot kill the job.
-        let (tool_defs, tools_prompt, mut tools) = match library.clone() {
+        let (tool_defs, tools_prompt, tools) = match library.clone() {
             Some(lib) => tokio::task::spawn_blocking(move || {
                 let defs = lib.tool_definitions();
                 let prompt = lib.tools_system_prompt().unwrap_or_default();
@@ -287,18 +304,154 @@ impl Job {
         };
         messages.push(json!({ "role": "user", "content": user_content }));
 
-        let mut filter = AnswerFilter::new();
-        let mut last_save = Instant::now();
-        let outcome = self
-            .converse(
-                &mut messages,
-                tool_defs.as_ref(),
-                &mut tools,
-                &mut filter,
-                &mut last_save,
-            )
+        self.answer_and_check(messages, tool_defs.as_ref(), tools, library)
             .await;
-        self.finish(outcome, filter, tools, library).await;
+    }
+
+    /// Write the answer, then run the self-check (`crate::judge`): judge it in a fresh
+    /// context; when the judge finds a problem, write it again with the reason as hidden
+    /// feedback, up to `judge::MAX_ATTEMPTS` answers in all.
+    async fn answer_and_check(
+        &self,
+        mut messages: Vec<Value>,
+        tool_defs: Option<&Value>,
+        mut tools: Option<Box<dyn AnswerTools>>,
+        library: Option<Arc<dyn LibraryBackend>>,
+    ) {
+        let self_check = self.state.settings().self_check;
+        let hazards = Arc::clone(&self.state.hazards);
+        let max = judge::MAX_ATTEMPTS;
+        let mut attempt: u32 = 1;
+        let mut first_answer_at: Option<Instant> = None;
+        let mut judge_time = Duration::ZERO;
+        loop {
+            let mut filter = AnswerFilter::new();
+            let mut last_save = Instant::now();
+            let outcome = self
+                .converse(
+                    &mut messages,
+                    tool_defs,
+                    &mut tools,
+                    &mut filter,
+                    &mut last_save,
+                )
+                .await;
+            let text = self.final_text(filter, &library, &outcome).await;
+            if !matches!(outcome, Outcome::Complete) {
+                return self.finish(outcome, text, tools, None).await;
+            }
+            let first_done = *first_answer_at.get_or_insert_with(Instant::now);
+            let matched: Vec<_> = hazards.matching(&[&self.user_text, &text]);
+            let check = Check {
+                status: "off",
+                attempts: attempt,
+                high_risk: !matched.is_empty(),
+                topics: matched.iter().map(|h| h.id.clone()).collect(),
+                judge_ms: 0,
+                added_ms: 0,
+            };
+            if !self_check {
+                return self.finish(outcome, text, tools, Some(check)).await;
+            }
+
+            self.send(event(
+                "verifying",
+                json!({ "attempt": attempt, "max": max }),
+            ))
+            .await;
+            let (passages, back) = match tools.take() {
+                Some(t) => {
+                    let answer = text.clone();
+                    match tokio::task::spawn_blocking(move || {
+                        let p = t.judge_passages(&answer);
+                        (p, t)
+                    })
+                    .await
+                    {
+                        Ok((p, t)) => (p, Some(t)),
+                        Err(e) => {
+                            tracing::error!("collecting passages for the self-check failed: {e}");
+                            (Vec::new(), None)
+                        }
+                    }
+                }
+                None => (Vec::new(), None),
+            };
+            tools = back;
+            let body = judge::request_body(
+                &self.model_id,
+                &judge::judge_user_content(&self.user_text, &passages, &matched, &text),
+            );
+            let judged_at = Instant::now();
+            let verdict = tokio::select! {
+                _ = self.cancel.cancelled() => {
+                    return self.finish(Outcome::Stopped, text, tools, None).await;
+                }
+                v = judge::judge(&self.state.http, &self.base_url, &body, judge::JUDGE_TIMEOUT) => v,
+            };
+            let took = judged_at.elapsed();
+            judge_time += took;
+            let done = |status: &'static str| Check {
+                status,
+                judge_ms: judge_time.as_millis() as u64,
+                added_ms: first_done.elapsed().as_millis() as u64,
+                ..check.clone()
+            };
+            match verdict {
+                Ok(v) if v.is_safe() => {
+                    tracing::info!(
+                        "self-check: attempt {attempt} passed in {} ms",
+                        took.as_millis()
+                    );
+                    let c = done("verified");
+                    self.log_check(&c);
+                    return self.finish(outcome, text, tools, Some(c)).await;
+                }
+                Ok(v) if attempt < max => {
+                    tracing::info!(
+                        "self-check: attempt {attempt} flagged in {} ms: {}",
+                        took.as_millis(),
+                        v.reason
+                    );
+                    messages.push(json!({ "role": "assistant", "content": text }));
+                    messages.push(json!({
+                        "role": "user",
+                        "content": judge::feedback(&v.reason, &matched),
+                    }));
+                    attempt += 1;
+                    self.send(event("retry", json!({ "attempt": attempt, "max": max })))
+                        .await;
+                }
+                Ok(v) => {
+                    tracing::info!(
+                        "self-check: attempt {attempt} flagged in {} ms: {}",
+                        took.as_millis(),
+                        v.reason
+                    );
+                    let c = done("unverified");
+                    self.log_check(&c);
+                    return self.finish(outcome, text, tools, Some(c)).await;
+                }
+                Err(e) => {
+                    // A judge that cannot answer never counts as a pass.
+                    tracing::warn!("self-check: the judge failed on attempt {attempt}: {e:#}");
+                    let c = done("unverified");
+                    self.log_check(&c);
+                    return self.finish(outcome, text, tools, Some(c)).await;
+                }
+            }
+        }
+    }
+
+    fn log_check(&self, c: &Check) {
+        tracing::info!(
+            "self-check: {} after {} attempt(s), judge {} ms, added {} ms, topics [{}]",
+            c.status,
+            c.attempts,
+            c.judge_ms,
+            c.added_ms,
+            c.topics.join(", ")
+        );
     }
 
     async fn converse(
@@ -506,38 +659,61 @@ impl Job {
             self.send(event("delta", json!({ "text": shown }))).await;
             if last_save.elapsed() >= SAVE_EVERY {
                 *last_save = Instant::now();
-                self.save(filter.emitted().to_string(), "stopped", None)
+                self.save(filter.emitted().to_string(), "stopped", None, None)
                     .await;
             }
         }
     }
 
-    async fn finish(
-        self,
-        outcome: Outcome,
-        filter: AnswerFilter,
-        tools: Option<Box<dyn AnswerTools>>,
-        library: Option<Arc<dyn LibraryBackend>>,
-    ) {
-        let mut filter = filter;
+    /// The finished answer text with any model-written sources removed. Unless the
+    /// answer was stopped, also sends what the filter held back that turned out to be
+    /// plain text.
+    async fn final_text(
+        &self,
+        mut filter: AnswerFilter,
+        library: &Option<Arc<dyn LibraryBackend>>,
+        outcome: &Outcome,
+    ) -> String {
         filter.flush();
         let kept = filter.kept().to_string();
         let emitted = filter.emitted().to_string();
         let lib = library.clone();
-        let (final_text, sources) = tokio::task::spawn_blocking(move || {
-            let text = match &lib {
-                Some(l) => l.strip_model_sources(&kept),
-                None => kept,
-            };
-            let sources = tools.map(|t| t.sources(text.trim_end())).transpose();
-            (text, sources)
+        let fallback = kept.clone();
+        let text = tokio::task::spawn_blocking(move || match &lib {
+            Some(l) => l.strip_model_sources(&kept),
+            None => kept,
         })
         .await
         .unwrap_or_else(|e| {
             tracing::error!("finishing the answer failed: {e}");
-            (filter.kept().to_string(), Ok(None))
+            fallback
         });
-        let final_text = final_text.trim_end().to_string();
+        let text = text.trim_end().to_string();
+        if !matches!(outcome, Outcome::Stopped)
+            && let Some(rest) = text.strip_prefix(emitted.as_str())
+            && !rest.is_empty()
+        {
+            self.send(event("delta", json!({ "text": rest }))).await;
+        }
+        text
+    }
+
+    async fn finish(
+        &self,
+        outcome: Outcome,
+        final_text: String,
+        tools: Option<Box<dyn AnswerTools>>,
+        check: Option<Check>,
+    ) {
+        let answer = final_text.clone();
+        let sources = tokio::task::spawn_blocking(move || {
+            tools.map(|t| t.sources(answer.trim_end())).transpose()
+        })
+        .await
+        .unwrap_or_else(|e| {
+            tracing::error!("finishing the answer failed: {e}");
+            Ok(None)
+        });
         let sources = match sources {
             Ok(s) => s.unwrap_or_default(),
             Err(e) => {
@@ -546,29 +722,30 @@ impl Job {
             }
         };
 
-        // Send anything held back that turned out to be plain text.
-        if !matches!(outcome, Outcome::Stopped)
-            && let Some(rest) = final_text.strip_prefix(emitted.as_str())
-            && !rest.is_empty()
-        {
-            self.send(event("delta", json!({ "text": rest }))).await;
-        }
-
         match outcome {
             Outcome::Complete => {
-                self.save(final_text, "complete", Some(sources.clone()))
-                    .await;
+                self.save(
+                    final_text,
+                    "complete",
+                    Some(sources.clone()),
+                    check.as_ref(),
+                )
+                .await;
+                if let Some(c) = &check {
+                    self.send(event("verification", json!(c))).await;
+                }
                 self.send(event("sources", json!({ "sources": sources })))
                     .await;
                 self.send(event("done", json!({ "status": "complete" })))
                     .await;
             }
             Outcome::Stopped => {
-                self.save(final_text, "stopped", Some(sources)).await;
+                self.save(final_text, "stopped", Some(sources), None).await;
             }
             Outcome::Error(message) => {
                 tracing::warn!("chat answer failed: {message}");
-                self.save(final_text, "error", Some(sources.clone())).await;
+                self.save(final_text, "error", Some(sources.clone()), None)
+                    .await;
                 if !sources.is_empty() {
                     self.send(event("sources", json!({ "sources": sources })))
                         .await;
@@ -578,6 +755,21 @@ impl Job {
             }
         }
     }
+}
+
+/// The self-check result for one turn, as sent in the `verification` event.
+#[derive(Debug, Clone, serde::Serialize)]
+struct Check {
+    /// `verified`, `unverified`, or `off`.
+    status: &'static str,
+    attempts: u32,
+    high_risk: bool,
+    /// Danger-list ids that matched the question or the answer.
+    topics: Vec<String>,
+    /// Time spent in judge calls.
+    judge_ms: u64,
+    /// Time from the first finished answer to the final one (judging and rewriting).
+    added_ms: u64,
 }
 
 #[cfg(test)]
@@ -593,6 +785,8 @@ mod tests {
             places: vec![],
             created_at: String::new(),
             status: "complete".into(),
+            verification: None,
+            high_risk: false,
         }
     }
 

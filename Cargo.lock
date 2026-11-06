@@ -601,6 +601,7 @@ dependencies = [
  "clap",
  "futures",
  "prepstick-library",
+ "prepstick-server",
  "reqwest",
  "serde",
  "serde_json",

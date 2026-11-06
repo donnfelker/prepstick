@@ -28,6 +28,8 @@ interface Msg {
   sources: unknown[];
   created_at: string;
   status: 'complete' | 'stopped' | 'error';
+  verification?: { status: string; attempts: number } | null;
+  high_risk?: boolean;
 }
 
 export function createMockState(env: NodeJS.ProcessEnv = process.env) {
@@ -244,6 +246,29 @@ async function streamAnswer(m: MockState, req: IncomingMessage, res: ServerRespo
     save('stopped');
     return;
   }
+  // Answer self-check. Ask with "revise" for one revision, "unverified" for three failed checks.
+  const q = question.toLowerCase();
+  const fails = q.includes('unverified') ? 2 : q.includes('revise') ? 1 : 0;
+  let attempts = 1;
+  for (; ; attempts++) {
+    ev('verifying', { attempt: attempts, max: 3 });
+    await sleep(1200);
+    if (closed) return save('stopped');
+    if (attempts > fails || attempts === 3) break;
+    ev('retry', { attempt: attempts + 1, max: 3 });
+    await sleep(800);
+    assistant.content = '';
+    for (const p of parts) {
+      assistant.content += p;
+      ev('delta', { text: p });
+      await sleep(20);
+    }
+  }
+  const status = q.includes('unverified') ? 'unverified' : 'verified';
+  const highRisk = /can|insulin|flood|generator/.test(q);
+  assistant.verification = { status, attempts };
+  assistant.high_risk = highRisk;
+  ev('verification', { status, attempts, high_risk: highRisk, topics: [], judge_ms: 1200 * attempts, added_ms: 2000 * attempts });
   assistant.sources = [...new Set([ans.passage, 0])].map((p) => m.source(ans.articleId, p));
   ev('sources', { sources: assistant.sources });
   ev('done', { status: 'complete' });

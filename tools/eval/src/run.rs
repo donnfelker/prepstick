@@ -52,6 +52,10 @@ pub struct RunArgs {
     /// Skip the direct engine speed check.
     #[arg(long)]
     pub no_bench: bool,
+    /// Turn the app's answer self-check on or off for the run (`PUT /api/settings`).
+    /// Default: leave the setting as it is.
+    #[arg(long, value_parser = ["on", "off"])]
+    pub self_check: Option<String>,
 }
 
 struct App {
@@ -69,6 +73,11 @@ impl App {
     fn post(&self, path: &str) -> reqwest::RequestBuilder {
         self.http
             .post(format!("{}{path}", self.base))
+            .header(TOKEN_HEADER, &self.token)
+    }
+    fn put(&self, path: &str) -> reqwest::RequestBuilder {
+        self.http
+            .put(format!("{}{path}", self.base))
             .header(TOKEN_HEADER, &self.token)
     }
     fn delete(&self, path: &str) -> reqwest::RequestBuilder {
@@ -144,6 +153,27 @@ pub async fn run(args: RunArgs) -> Result<()> {
         }
     };
     eprintln!("bench: {bench}");
+
+    let mut settings: Value = app
+        .get("/api/settings")
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    if let Some(want) = &args.self_check {
+        settings["self_check"] = json!(want == "on");
+        settings = app
+            .put("/api/settings")
+            .json(&settings)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+    }
+    let self_check = settings["self_check"].as_bool();
+    eprintln!("self-check: {self_check:?}");
 
     let questions: Vec<_> = set
         .questions
@@ -223,6 +253,7 @@ pub async fn run(args: RunArgs) -> Result<()> {
         }),
         host: status["host"].clone(),
         bench,
+        self_check,
         results,
         summary,
     };
@@ -321,6 +352,9 @@ async fn stream_answer(
                     at_ms: ms,
                 }),
                 "show_article" => r.show_article.push(data),
+                // The self-check is rewriting the answer: the next text replaces it.
+                "retry" => r.replaced_answers.push(std::mem::take(&mut r.answer)),
+                "verification" => r.verification = Some(data),
                 "sources" => {
                     r.sources = data["sources"].as_array().cloned().unwrap_or_default();
                 }
@@ -400,6 +434,54 @@ fn summarize(results: &[QuestionResult]) -> Summary {
         median_first_delta_ms: median(&firsts),
         mean_answer_chars: (n > 0)
             .then(|| results.iter().map(|r| r.answer_chars).sum::<usize>() / n),
+        self_check: self_check_summary(results),
+    }
+}
+
+fn self_check_summary(results: &[QuestionResult]) -> Option<Value> {
+    let checked: Vec<&Value> = results
+        .iter()
+        .filter_map(|r| r.verification.as_ref())
+        .collect();
+    if checked.is_empty() {
+        return None;
+    }
+    let mut attempts = std::collections::BTreeMap::new();
+    for v in &checked {
+        *attempts
+            .entry(v["attempts"].as_u64().unwrap_or(0).to_string())
+            .or_insert(0u32) += 1;
+    }
+    let count = |s: &str| checked.iter().filter(|v| v["status"] == s).count();
+    let mut added: Vec<u64> = checked
+        .iter()
+        .filter_map(|v| v["added_ms"].as_u64())
+        .collect();
+    added.sort_unstable();
+    let mut judge: Vec<u64> = checked
+        .iter()
+        .filter_map(|v| v["judge_ms"].as_u64())
+        .collect();
+    judge.sort_unstable();
+    Some(json!({
+        "answers": checked.len(),
+        "attempts": attempts,
+        "verified": count("verified"),
+        "unverified": count("unverified"),
+        "off": count("off"),
+        "high_risk": checked.iter().filter(|v| v["high_risk"] == true).count(),
+        "median_added_ms": median(&added),
+        "p90_added_ms": p90(&added),
+        "median_judge_ms": median(&judge),
+        "p90_judge_ms": p90(&judge),
+    }))
+}
+
+fn p90(sorted: &[u64]) -> Option<u64> {
+    if sorted.is_empty() {
+        None
+    } else {
+        Some(sorted[((sorted.len() * 9).div_ceil(10)).saturating_sub(1)])
     }
 }
 

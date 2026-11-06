@@ -48,7 +48,7 @@ The server agent implements this; the UI agent builds against it. Change it only
 - `POST /api/chats` body `{ "title"?: string }` → chat. Default title "New chat"; the server renames it from the first user message (first ~60 chars).
 - `PATCH /api/chats/{id}` body `{ "title" }` → chat.
 - `DELETE /api/chats/{id}` → `204`.
-- `GET /api/chats/{id}/messages` → `[{ "id", "role": "user"|"assistant", "content", "sources": [Source], "places": [Place], "created_at", "status": "complete"|"stopped"|"error" }]`. `Place` is the `show_place` payload below; `places` lists every place `find_place` showed during that answer, saved when the answer ends (empty for user messages and older answers).
+- `GET /api/chats/{id}/messages` → `[{ "id", "role": "user"|"assistant", "content", "sources": [Source], "places": [Place], "created_at", "status": "complete"|"stopped"|"error", "verification": { "status": "verified"|"unverified"|"off", "attempts" } | null, "high_risk": bool }]`. `Place` is the `show_place` payload below; `places` lists every place `find_place` showed during that answer, saved when the answer ends (empty for user messages and older answers). `verification` and `high_risk` are the answer self-check result (see "Answer self-check" below), saved when a complete answer ends; `verification` is `null` for user messages, stopped or failed answers, and answers saved before the self-check existed.
 
 ### Send and stream
 `POST /api/chats/{id}/messages` body `{ "content": string }` → SSE stream. The server saves the user message, then streams the assistant reply:
@@ -59,10 +59,15 @@ The server agent implements this; the UI agent builds against it. Change it only
 | `tool` | `{ "name", "label" }` | model called a tool; `label` is UI text like "Searching the library for “water purification”" |
 | `show_article` | `{ "article_id", "passage" }` | model asked to show this article; UI may open it beside the chat |
 | `show_place` | `{ "name", "kind", "lat", "lon", "zoom" }` | model called `find_place`; the best match. Saved with the answer (`places`). The UI shows a "From the offline map" line with a "Show <name> on the map" link that opens `#/map` there, where the place can be saved as a pin |
-| `delta` | `{ "text" }` | answer text, append in order |
+| `delta` | `{ "text" }` | answer text, append in order. After a `retry`, the first `delta` starts the new attempt: it replaces the text shown so far |
+| `verifying` | `{ "attempt", "max" }` | the self-check is judging attempt `attempt` (1 to `max`, `max` is 3). UI status line: "Checking this answer against the library…" for attempt 1, "Re-checking the revised answer (try N of 3)…" after that, with a spinner |
+| `retry` | `{ "attempt", "max" }` | the check found a possible problem; attempt `attempt` is being written. UI: "Found a possible problem. Revising the answer (try N of 3)…", old text faded and struck through until the new attempt's first `delta` |
+| `verification` | `{ "status": "verified"\|"unverified"\|"off", "attempts", "high_risk", "topics": [id], "judge_ms", "added_ms" }` | self-check result, once, before `sources`. `topics` are danger-list ids that matched; `judge_ms` is time in judge calls, `added_ms` the time from the first finished answer to the final one |
 | `sources` | `{ "sources": [Source] }` | built by the server from the text the model saw (see below); replaces any "Sources:" text the model wrote |
 | `done` | `{ "status": "complete" }` | end |
 | `error` | `{ "message" }` | end with error; partial text is kept |
+
+A complete answer ends `... delta*, verifying, (retry, tool*, delta*, verifying)*, verification, sources, done`. With the self-check off, `verifying` and `retry` are not sent and `verification` has `status: "off"`.
 
 Stop = the UI aborts the fetch. The server notices the disconnect, cancels the engine request, and saves the partial reply with `status: "stopped"`.
 
@@ -72,12 +77,17 @@ An answer with an empty `sources` list and an empty `places` list is a general a
 
 The `delta` text stream never includes the model's own "Sources:" section (the server strips it before sending).
 
+#### Answer self-check
+After the model finishes an answer (tool rounds done), the server asks the engine again, in a fresh context, to judge it: a judge system prompt, then one user turn with the question, the library passages the model was shown in this turn (best matching first, about 12,000 characters at most), the matching danger-list entries (`library/hazards.json`), and the answer. The reply is held to the JSON schema `{ "reason": string, "verdict": "safe"|"unsafe" }` with llama-server's `response_format`, at temperature 0, not streamed. If the verdict is `unsafe`, the answer is written again with the judge's reason as hidden feedback (sent to the engine only; never stored as a message), then judged again, up to 3 answers in all. The first answer that passes is final (`verified`). If none pass, the last attempt is final and `unverified`. A judge call that errors or takes longer than 240 s makes the answer `unverified` at once (never `verified`, no rewrite). The danger list also sets `high_risk` when any entry's keywords match the question or the final answer, whether or not the check is on.
+
+UI copy under a finished answer: `verified` shows a small line "Checked against the library" (or "Checked after 1 revision" / "Checked after 2 revisions"); `unverified` shows "Prep Stick could not verify this answer after 3 tries. Here is what it found. Use it with skepticism: there is no outside source to check it against on an offline device."; `high_risk` shows "This topic can cause harm if the answer is wrong. Check it against the library article before you act." The general-answer warning is unchanged. See `docs/decisions/2026-11-06-answer-self-check.md`.
+
 `POST /api/chats/{id}/regenerate` → same SSE stream. Deletes the last assistant message and answers the last user message again.
 
 When the engine is not ready: `409 { "error": { "code": "engine_not_ready" } }`. When the host is library-only: `409 { "error": { "code": "no_model" } }`.
 
 ### Settings and models
-- `GET /api/settings` → `Settings` from `prepstick-common` (`model_id`, `cache_model_locally`, `theme`).
+- `GET /api/settings` → `Settings` from `prepstick-common` (`model_id`, `cache_model_locally`, `theme`, `self_check`). `self_check` (default `true`) turns the answer self-check on or off; there is no UI control, the safety eval sets it (`eval run --self-check on|off`). A settings file without it reads as `true`.
 - `PUT /api/settings` body `Settings` → saved settings. A `model_id` this host cannot run: `400`.
 - `POST /api/models/switch` body `{ "model_id" }` → `202`. Saves `model_id` in settings and sends `ControlEvent::SwitchModel`. The engine goes to `loading`; the UI shows progress from `/api/status`. Unknown or too-large model: `400`.
 

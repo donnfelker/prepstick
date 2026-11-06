@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// User settings, stored as `data/settings.json`. The launcher reads it at start
 /// (to pick a model before the server is up); the app server writes it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Model the user picked. `None` means use the tier default.
@@ -12,6 +12,20 @@ pub struct Settings {
     /// Copy the model to this computer for faster starts.
     pub cache_model_locally: bool,
     pub theme: Theme,
+    /// Check each answer with the answer self-check (judge loop) before it is final.
+    /// On by default; the safety eval turns it off to compare.
+    pub self_check: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            model_id: None,
+            cache_model_locally: false,
+            theme: Theme::default(),
+            self_check: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,8 +67,12 @@ mod tests {
             model_id: Some("x".into()),
             cache_model_locally: true,
             theme: Theme::Dark,
+            self_check: false,
         };
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path), s);
+        // Older settings files have no self_check: it is on.
+        std::fs::write(&path, r#"{"theme":"dark"}"#).unwrap();
+        assert!(Settings::load(&path).self_check);
     }
 }

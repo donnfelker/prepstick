@@ -1,7 +1,7 @@
 # Safety gate enforced at stick build: no chat tier passes yet
 
 - Date: 2026-11-05
-- Status: accepted (lead, applying the plan's own rule; Donn may revisit)
+- Status: accepted (lead, applying the plan's own rule; Donn may revisit); shipping rule partly superseded by 2026-11-06-answer-self-check.md (the gate is re-evaluated with the answer self-check on)
 
 ## Decision
 

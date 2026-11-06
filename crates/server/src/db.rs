@@ -36,6 +36,29 @@ pub struct Message {
     pub places: Vec<ShowPlace>,
     pub created_at: String,
     pub status: String,
+    /// The answer self-check result. `None` for user messages, answers that did not
+    /// finish, and answers saved before the self-check existed.
+    pub verification: Option<Verification>,
+    /// The question or answer matched a danger-list topic (`library/hazards.json`).
+    pub high_risk: bool,
+}
+
+/// How the answer self-check ended for one answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Verification {
+    /// `verified` (a check passed), `unverified` (no attempt passed, or the check
+    /// failed to run), or `off` (the self-check setting is off).
+    pub status: String,
+    /// Answers written in the turn, 1 to 3.
+    pub attempts: u32,
+}
+
+/// What is saved once, when an answer ends.
+pub struct Done<'a> {
+    pub sources: &'a [Source],
+    pub places: &'a [ShowPlace],
+    pub verification: Option<&'a Verification>,
+    pub high_risk: bool,
 }
 
 pub fn now() -> String {
@@ -68,6 +91,10 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX chats_updated ON chats(updated_at);",
     // 2: places an answer found on the map (find_place), kept like sources.
     "ALTER TABLE messages ADD COLUMN places TEXT NOT NULL DEFAULT '[]';",
+    // 3: answer self-check result and the danger-list match.
+    "ALTER TABLE messages ADD COLUMN verification TEXT;
+     ALTER TABLE messages ADD COLUMN attempts INTEGER;
+     ALTER TABLE messages ADD COLUMN high_risk INTEGER NOT NULL DEFAULT 0;",
 ];
 
 impl Db {
@@ -154,6 +181,8 @@ fn chat_row(r: &rusqlite::Row) -> rusqlite::Result<Chat> {
 fn message_row(r: &rusqlite::Row) -> rusqlite::Result<Message> {
     let sources: String = r.get(3)?;
     let places: String = r.get(6)?;
+    let verification: Option<String> = r.get(7)?;
+    let attempts: Option<u32> = r.get(8)?;
     Ok(Message {
         id: r.get(0)?,
         role: r.get(1)?,
@@ -162,6 +191,11 @@ fn message_row(r: &rusqlite::Row) -> rusqlite::Result<Message> {
         places: serde_json::from_str(&places).unwrap_or_default(),
         status: r.get(4)?,
         created_at: r.get(5)?,
+        verification: verification.map(|status| Verification {
+            status,
+            attempts: attempts.unwrap_or(1),
+        }),
+        high_risk: r.get::<_, i64>(9)? != 0,
     })
 }
 
@@ -210,7 +244,8 @@ pub fn delete_chat(c: &Connection, id: &str) -> rusqlite::Result<bool> {
 
 pub fn list_messages(c: &Connection, chat_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut st = c.prepare(
-        "SELECT id, role, content, sources, status, created_at, places FROM messages
+        "SELECT id, role, content, sources, status, created_at, places, verification, attempts,
+         high_risk FROM messages
          WHERE chat_id = ?1 ORDER BY seq",
     )?;
     st.query_map([chat_id], message_row)?.collect()
@@ -231,6 +266,8 @@ pub fn insert_message(
         places: Vec::new(),
         created_at: now(),
         status: status.to_string(),
+        verification: None,
+        high_risk: false,
     };
     c.execute(
         "INSERT INTO messages (id, chat_id, role, content, status, created_at)
@@ -244,23 +281,33 @@ pub fn insert_message(
     Ok(m)
 }
 
-/// Save an answer's text and status. With `done`, also its sources and map places
-/// (written once, when the answer ends).
+/// Save an answer's text and status. With `done`, also its sources, map places, and
+/// self-check result (written once, when the answer ends).
 pub fn update_message(
     c: &Connection,
     id: &str,
     content: &str,
     status: &str,
-    done: Option<(&[Source], &[ShowPlace])>,
+    done: Option<Done>,
 ) -> rusqlite::Result<()> {
     match done {
-        Some((sources, places)) => {
-            let sources = serde_json::to_string(sources).unwrap_or_else(|_| "[]".into());
-            let places = serde_json::to_string(places).unwrap_or_else(|_| "[]".into());
+        Some(d) => {
+            let sources = serde_json::to_string(d.sources).unwrap_or_else(|_| "[]".into());
+            let places = serde_json::to_string(d.places).unwrap_or_else(|_| "[]".into());
             c.execute(
-                "UPDATE messages SET content = ?2, status = ?3, sources = ?4, places = ?5
+                "UPDATE messages SET content = ?2, status = ?3, sources = ?4, places = ?5,
+                 verification = ?6, attempts = ?7, high_risk = ?8
                  WHERE id = ?1",
-                params![id, content, status, sources, places],
+                params![
+                    id,
+                    content,
+                    status,
+                    sources,
+                    places,
+                    d.verification.map(|v| v.status.as_str()),
+                    d.verification.map(|v| v.attempts),
+                    d.high_risk as i64
+                ],
             )?;
         }
         None => {
@@ -386,7 +433,15 @@ mod tests {
                 "m",
                 "It is 2 km north.",
                 "complete",
-                Some((&[], std::slice::from_ref(&place))),
+                Some(Done {
+                    sources: &[],
+                    places: std::slice::from_ref(&place),
+                    verification: Some(&Verification {
+                        status: "unverified".into(),
+                        attempts: 3,
+                    }),
+                    high_risk: true,
+                }),
             )
         })
         .unwrap();
@@ -397,6 +452,11 @@ mod tests {
         assert_eq!(got[0].places, vec![place]);
         let json = serde_json::to_value(&got[0]).unwrap();
         assert_eq!(json["places"][0]["name"], "Mercy Hospital");
+        assert_eq!(json["verification"]["status"], "unverified");
+        assert_eq!(json["verification"]["attempts"], 3);
+        assert_eq!(json["high_risk"], true);
+        // A version 1 answer has no self-check result.
+        assert!(old[0].verification.is_none() && !old[0].high_risk);
     }
 
     #[test]

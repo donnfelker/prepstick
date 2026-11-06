@@ -17,6 +17,7 @@ use prepstick_library::{
 use serde_json::Value;
 
 use crate::browse::{self, BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery};
+use crate::judge::JudgePassage;
 
 pub trait LibraryBackend: Send + Sync + 'static {
     fn packs(&self) -> anyhow::Result<Vec<PackInfo>>;
@@ -75,6 +76,11 @@ pub trait AnswerTools: Send {
     /// Sources for the finished `answer`: articles this answer saw whose wording the
     /// answer matches (`CitationTracker::grounded_sources`).
     fn sources(&self, answer: &str) -> anyhow::Result<Vec<Source>>;
+    /// Passages this answer was shown, the articles that best match `answer` first,
+    /// for the self-check judge (`crate::judge`). One entry per passage.
+    fn judge_passages(&self, _answer: &str) -> Vec<JudgePassage> {
+        Vec::new()
+    }
 }
 
 pub struct RealLibrary {
@@ -208,6 +214,52 @@ impl AnswerTools for RealAnswer {
             tracing::info!("grounding: {}", scores.join(" "));
         }
         prepstick_library::citations::sources_for(&self.lib, &report)
+    }
+    fn judge_passages(&self, answer: &str) -> Vec<JudgePassage> {
+        let shown = self.tracker.shown();
+        // Articles in order of how well the answer matches them; any not scored after.
+        let mut order: Vec<(String, f64)> = self
+            .tracker
+            .grounding(&self.lib, answer)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|g| (g.article_id, g.score))
+            .collect();
+        order.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut ids: Vec<String> = order.into_iter().map(|(id, _)| id).collect();
+        for p in shown {
+            if !ids.contains(&p.article_id) {
+                ids.push(p.article_id.clone());
+            }
+        }
+        let mut out: Vec<JudgePassage> = Vec::new();
+        for id in ids {
+            let title = self
+                .lib
+                .article_info(&id)
+                .ok()
+                .flatten()
+                .map(|i| i.title)
+                .unwrap_or_else(|| id.clone());
+            for p in shown.iter().filter(|p| p.article_id == id) {
+                // The same passage can be shown twice (a search hit, then a read); keep
+                // the longer text.
+                match out
+                    .iter_mut()
+                    .find(|o| o.article_id == id && o.passage == p.passage)
+                {
+                    Some(o) if o.text.len() < p.text.len() => o.text = p.text.clone(),
+                    Some(_) => {}
+                    None => out.push(JudgePassage {
+                        article_id: id.clone(),
+                        title: title.clone(),
+                        passage: p.passage,
+                        text: p.text.clone(),
+                    }),
+                }
+            }
+        }
+        out
     }
 }
 

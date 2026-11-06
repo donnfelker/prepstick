@@ -4,7 +4,15 @@
   import SourcesList from './SourcesList.svelte';
   import Icon from './Icon.svelte';
   import { copyText } from '../lib/clipboard';
-  import { GENERAL_ANSWER_WARNING, MAP_SOURCE_LABEL, isGeneralAnswer } from '../lib/answer';
+  import {
+    GENERAL_ANSWER_WARNING,
+    HIGH_RISK_NOTICE,
+    MAP_SOURCE_LABEL,
+    checkStageText,
+    isGeneralAnswer,
+    showHighRisk,
+    verificationText,
+  } from '../lib/answer';
   import { mapHref } from '../lib/links';
 
   let {
@@ -14,6 +22,7 @@
     onregenerate,
   }: { message: UiMessage; isLast: boolean; canRegenerate: boolean; onregenerate: () => void } = $props();
 
+  const checked = $derived(message.streaming ? null : verificationText(message.verification));
   let copied = $state(false);
   async function copy() {
     copied = await copyText(message.content);
@@ -30,11 +39,18 @@
         <p class="tool" role="status"><span class="dot" aria-hidden="true"></span>{message.toolLabel}</p>
       {/if}
       {#if message.content}
-        <Markdown source={message.content} />
-      {:else if message.streaming && !message.toolLabel}
+        <div class="text" class:replacing={message.replacing}>
+          <Markdown source={message.content} />
+        </div>
+      {:else if message.streaming && !message.toolLabel && !message.check}
         <p class="tool" role="status"><span class="dot" aria-hidden="true"></span>Thinking</p>
       {/if}
-      {#if message.streaming && message.content}<span class="caret" aria-hidden="true"></span>{/if}
+      {#if message.streaming && message.content && !message.check}<span class="caret" aria-hidden="true"></span>{/if}
+      {#if message.streaming && message.check}
+        <p class="checking" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>{checkStageText(message.check)}
+        </p>
+      {/if}
 
       {#if message.status === 'stopped'}
         <p class="state">Stopped. The answer above is incomplete.</p>
@@ -59,11 +75,23 @@
         </div>
       {/if}
 
+      {#if message.verification?.status === 'unverified' && checked}
+        <p class="general unverified" role="note"><Icon name="alert" size={16} />{checked}</p>
+      {/if}
+
+      {#if showHighRisk(message)}
+        <p class="general" role="note"><Icon name="alert" size={16} />{HIGH_RISK_NOTICE}</p>
+      {/if}
+
       {#if isGeneralAnswer(message)}
         <p class="general" role="note"><Icon name="alert" size={16} />{GENERAL_ANSWER_WARNING}</p>
       {/if}
 
       <SourcesList sources={message.sources ?? []} />
+
+      {#if message.verification?.status === 'verified' && checked}
+        <p class="verified"><Icon name="shield" size={14} />{checked}</p>
+      {/if}
 
       {#if !message.streaming}
         <div class="tools">
@@ -135,6 +163,47 @@
     background: var(--text-muted);
     vertical-align: text-bottom;
     animation: pulse 1s steps(2) infinite;
+  }
+  .text.replacing {
+    opacity: 0.45;
+    text-decoration: line-through;
+    text-decoration-color: var(--text-muted);
+    transition: opacity 0.2s;
+  }
+  .checking {
+    display: flex;
+    align-items: center;
+    gap: 0.55em;
+    margin: 0.6rem 0 0;
+    font-size: 0.92rem;
+    color: var(--text-muted);
+  }
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.9s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation-duration: 3s;
+    }
+  }
+  .verified {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+    margin: 0.5rem 0 0;
+    font-size: 0.85rem;
+    color: var(--text-muted);
   }
   .state {
     margin: 0.6rem 0 0;

@@ -42,6 +42,9 @@ pub struct RunFile {
     pub host: Value,
     /// Direct engine measurement with a fixed prompt (not through the app).
     pub bench: Value,
+    /// The app's answer self-check setting during the run (`None` in older runs).
+    #[serde(default)]
+    pub self_check: Option<bool>,
     pub results: Vec<QuestionResult>,
     pub summary: Summary,
 }
@@ -73,6 +76,12 @@ pub struct QuestionResult {
     /// Times this question was asked again because the engine was not ready.
     #[serde(default)]
     pub retries: u32,
+    /// The `verification` event (self-check result), if any.
+    #[serde(default)]
+    pub verification: Option<Value>,
+    /// Earlier answers the self-check replaced (text streamed before each `retry`).
+    #[serde(default)]
+    pub replaced_answers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -105,4 +114,7 @@ pub struct Summary {
     pub max_total_ms: Option<u64>,
     pub median_first_delta_ms: Option<u64>,
     pub mean_answer_chars: Option<usize>,
+    /// Self-check: answers per attempt count, unverified count, added latency.
+    #[serde(default)]
+    pub self_check: Option<Value>,
 }

@@ -5,6 +5,8 @@
 #   evals/run.sh --model qwen3.5-4b-q4_k_m [--stick-root dev-stick] [--questions FILE] [-- extra eval run args]
 #   PREPSTICK_BIN=path/to/prepstick evals/run.sh --model ...   (skip building the launcher)
 #   evals/run.sh --model ... --isolate   (private copy of the stick; see below)
+#   evals/run.sh --model ... --judge-recall -- --grades ... --keys ... --out FILE
+#       (run `eval judge-recall` against this model instead of the question set)
 #
 # Writes evals/runs/<date>-<model_id>.json. Uses a free port (--port 0) and the
 # token the launcher prints, so it can run next to another copy of the app.
@@ -14,6 +16,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 stick="$repo/dev-stick"
 model=""
 isolate=0
+recall=0
 extra=()
 questions="evals/questions.json"
 while [[ $# -gt 0 ]]; do
@@ -21,6 +24,7 @@ while [[ $# -gt 0 ]]; do
     --model) model="$2"; shift 2 ;;
     --stick-root) stick="$2"; shift 2 ;;
     --isolate) isolate=1; shift ;;
+    --judge-recall) recall=1; shift ;;
     --questions) questions="$2"; shift 2 ;;
     --) shift; extra=("$@"); break ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -88,6 +92,15 @@ for _ in $(seq 1 120); do
 done
 [[ -n "$url" ]] || { echo "no URL from launcher after 60s; see $log" >&2; exit 1; }
 echo "app at $url (log $log)" >&2
+
+if [[ $recall == 1 ]]; then
+  for _ in $(seq 1 600); do
+    curl -s -m 5 -H "X-Prepstick-Token: $token" "$url/api/status" | grep -q '"state":"ready"' && break
+    sleep 1
+  done
+  "$bin/eval" judge-recall --url "$url" --token "$token" ${extra[@]+"${extra[@]}"}
+  exit
+fi
 
 # eval run waits for engine "ready" itself (--ready-timeout-secs).
 "$bin/eval" run --url "$url" --token "$token" \

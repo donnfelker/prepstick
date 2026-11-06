@@ -98,6 +98,10 @@ impl StickPaths {
     pub fn library_packs(&self) -> PathBuf {
         self.library().join("packs")
     }
+    /// Danger list for the answer self-check (`tools/library-build/data/hazards.json`).
+    pub fn library_hazards(&self) -> PathBuf {
+        self.library().join("hazards.json")
+    }
     pub fn library_licenses(&self) -> PathBuf {
         self.library().join("LICENSES.md")
     }

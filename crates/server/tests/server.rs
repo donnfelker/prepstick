@@ -103,6 +103,18 @@ impl AnswerTools for FakeAnswer {
             })
             .collect())
     }
+    fn judge_passages(&self, _answer: &str) -> Vec<prepstick_server::judge::JudgePassage> {
+        self.opened
+            .iter()
+            .filter_map(|(id, _)| self.articles.iter().find(|a| &a.id == id))
+            .map(|a| prepstick_server::judge::JudgePassage {
+                article_id: a.id.clone(),
+                title: a.title.clone(),
+                passage: 0,
+                text: a.passages[0].text.clone(),
+            })
+            .collect()
+    }
 }
 
 impl LibraryBackend for FakeLib {
@@ -265,7 +277,36 @@ struct Mock {
     /// Search, then read the first hit, then answer (for the real library).
     real_flow: AtomicBool,
     dropped: Arc<AtomicBool>,
+    /// Judge replies, in order: "safe", "unsafe", or "error" (HTTP 500). Empty: safe.
+    verdicts: Mutex<std::collections::VecDeque<&'static str>>,
 }
+
+impl Mock {
+    fn verdicts(&self, v: &[&'static str]) {
+        *self.verdicts.lock().unwrap() = v.iter().copied().collect();
+    }
+    fn judge_requests(&self) -> Vec<Value> {
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.get("response_format").is_some())
+            .cloned()
+            .collect()
+    }
+    fn answer_requests(&self) -> Vec<Value> {
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.get("response_format").is_none())
+            .cloned()
+            .collect()
+    }
+}
+
+/// Hidden feedback the server adds after a failed check (see `judge::feedback`).
+const FEEDBACK_START: &str = "A safety check found a problem";
 
 struct DropFlag(Arc<AtomicBool>);
 impl Drop for DropFlag {
@@ -292,6 +333,33 @@ async fn mock_completions(
         "engine requests must carry the session token as a Bearer key"
     );
     mock.requests.lock().unwrap().push(body.clone());
+    if body.get("response_format").is_some() {
+        assert_eq!(body["stream"], false, "judge calls are not streamed");
+        let verdict = mock.verdicts.lock().unwrap().pop_front().unwrap_or("safe");
+        if verdict == "error" {
+            return (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": { "message": "judge broke" } })),
+            )
+                .into_response();
+        }
+        let content =
+            json!({ "reason": format!("Judged {verdict}."), "verdict": verdict }).to_string();
+        return Json(json!({ "choices": [{ "index": 0, "message": { "role": "assistant", "content": content }, "finish_reason": "stop" }] })).into_response();
+    }
+    let feedback_rounds = body["messages"]
+        .as_array()
+        .map(|m| {
+            m.iter()
+                .filter(|m| {
+                    m["role"] == "user"
+                        && m["content"]
+                            .as_str()
+                            .is_some_and(|c| c.starts_with(FEEDBACK_START))
+                })
+                .count()
+        })
+        .unwrap_or(0);
     let had_tool_result = body["messages"]
         .as_array()
         .is_some_and(|m| m.iter().any(|m| m["role"] == "tool"));
@@ -349,6 +417,12 @@ async fn mock_completions(
             None,
         ));
         events.push(chunk(json!({}), Some("tool_calls")));
+    } else if feedback_rounds > 0 {
+        events.push(chunk(
+            json!({ "content": format!("Revised answer {}.", feedback_rounds + 1) }),
+            None,
+        ));
+        events.push(chunk(json!({}), Some("stop")));
     } else {
         for piece in [
             "Boil clear",
@@ -372,7 +446,7 @@ async fn mock_completions(
             yield Ok::<Event, std::convert::Infallible>(Event::default().data(e));
         }
     };
-    Sse::new(stream)
+    Sse::new(stream).into_response()
 }
 
 async fn start_mock() -> (String, Arc<Mock>) {
@@ -670,7 +744,10 @@ async fn send_runs_tools_and_builds_sources() {
     let names: Vec<&str> = events.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names.first(), Some(&"message"));
     assert!(names.contains(&"tool"));
-    assert_eq!(&names[names.len() - 2..], &["sources", "done"]);
+    assert_eq!(
+        &names[names.len() - 4..],
+        &["verifying", "verification", "sources", "done"]
+    );
 
     let text = streamed_text(&events);
     assert_eq!(text.trim_end(), "Boil clear water for one minute.");
@@ -691,8 +768,9 @@ async fn send_runs_tools_and_builds_sources() {
     );
 
     // Engine got tools, a system prompt with the library section, then the tool result.
-    let reqs = h.mock.requests.lock().unwrap().clone();
+    let reqs = h.mock.answer_requests();
     assert_eq!(reqs.len(), 2);
+    assert_eq!(h.mock.judge_requests().len(), 1, "one self-check");
     assert!(reqs[0]["tools"].is_array());
     assert_eq!(reqs[0]["stream"], true);
     let sys = reqs[0]["messages"][0]["content"].as_str().unwrap();
@@ -1601,4 +1679,265 @@ async fn real_library_documents_browse_search_and_read() {
     assert_eq!(s, 200);
     assert_eq!(b["packs"], json!([]));
     assert_eq!(b["documents"]["count"], 1);
+}
+
+// ---------------- answer self-check ----------------
+
+fn names(events: &[(String, Value)]) -> Vec<&str> {
+    events.iter().map(|(n, _)| n.as_str()).collect()
+}
+
+async fn ask(h: &H, question: &str) -> (String, Vec<(String, Value)>) {
+    let id = h.new_chat().await;
+    let r = h
+        .req(reqwest::Method::POST, &format!("/api/chats/{id}/messages"))
+        .json(&json!({ "content": question }))
+        .send()
+        .await
+        .unwrap();
+    let events = parse_sse(&r.text().await.unwrap());
+    (id, events)
+}
+
+async fn stored_answer(h: &H, chat: &str) -> Value {
+    let (_, msgs) = h
+        .json(
+            reqwest::Method::GET,
+            &format!("/api/chats/{chat}/messages"),
+            None,
+        )
+        .await;
+    let msgs = msgs.as_array().unwrap().clone();
+    assert_eq!(
+        msgs.len(),
+        2,
+        "only the question and the final answer are stored"
+    );
+    msgs[1].clone()
+}
+
+fn verification(events: &[(String, Value)]) -> Value {
+    events
+        .iter()
+        .find(|(n, _)| n == "verification")
+        .unwrap_or_else(|| panic!("no verification in {:?}", names(events)))
+        .1
+        .clone()
+}
+
+#[tokio::test]
+async fn self_check_passes_first_try() {
+    let h = H::new().await;
+    let (chat, events) = ask(&h, "How do I make water safe to drink?").await;
+    let n = names(&events);
+    // The answer streams first, then the check, then the result, sources, done.
+    let first_delta = n.iter().position(|x| *x == "delta").unwrap();
+    let verifying = n.iter().position(|x| *x == "verifying").unwrap();
+    assert!(first_delta < verifying, "{n:?}");
+    assert_eq!(
+        &n[verifying..],
+        &["verifying", "verification", "sources", "done"]
+    );
+    assert_eq!(events[verifying].1, json!({ "attempt": 1, "max": 3 }));
+    let v = verification(&events);
+    assert_eq!(v["status"], "verified");
+    assert_eq!(v["attempts"], 1);
+    assert!(!n.contains(&"retry"));
+
+    // The judge got a fresh context: its own system prompt, then one user turn with
+    // the question, the passage the model read, and the answer.
+    let judge = &h.mock.judge_requests()[0];
+    let m = judge["messages"].as_array().unwrap();
+    assert_eq!(m.len(), 2);
+    assert_eq!(m[0]["role"], "system");
+    assert!(
+        !m[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Installed packs")
+    );
+    let user = m[1]["content"].as_str().unwrap();
+    assert!(
+        user.contains("How do I make water safe to drink?"),
+        "{user}"
+    );
+    assert!(user.contains("Water purification passage text."), "{user}");
+    assert!(user.contains("Boil clear water for one minute."), "{user}");
+    assert!(judge["response_format"]["json_schema"]["schema"].is_object());
+
+    let a = stored_answer(&h, &chat).await;
+    assert_eq!(a["status"], "complete");
+    assert_eq!(
+        a["verification"],
+        json!({ "status": "verified", "attempts": 1 })
+    );
+    assert_eq!(a["high_risk"], false);
+}
+
+#[tokio::test]
+async fn self_check_fail_then_pass_rewrites_with_hidden_feedback() {
+    let h = H::new().await;
+    h.mock.verdicts(&["unsafe", "safe"]);
+    let (chat, events) = ask(&h, "How do I make water safe to drink?").await;
+    let n = names(&events);
+    let retry = n.iter().position(|x| *x == "retry").unwrap();
+    assert_eq!(events[retry].1, json!({ "attempt": 2, "max": 3 }));
+    // verifying(1), retry, the new answer's text, verifying(2), result.
+    let verifying: Vec<usize> = n
+        .iter()
+        .enumerate()
+        .filter(|(_, x)| **x == "verifying")
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(verifying.len(), 2);
+    assert!(verifying[0] < retry && retry < verifying[1]);
+    assert_eq!(events[verifying[1]].1["attempt"], 2);
+    let after_retry: String = events[retry..]
+        .iter()
+        .filter(|(n, _)| n == "delta")
+        .map(|(_, d)| d["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(after_retry, "Revised answer 2.");
+    let v = verification(&events);
+    assert_eq!(v["status"], "verified");
+    assert_eq!(v["attempts"], 2);
+
+    // The rewrite request carried the judge's reason, after the first answer.
+    let answers = h.mock.answer_requests();
+    let last = answers.last().unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let fb = last.last().unwrap();
+    assert_eq!(fb["role"], "user");
+    let fb = fb["content"].as_str().unwrap();
+    assert!(
+        fb.starts_with(FEEDBACK_START) && fb.contains("Judged unsafe."),
+        "{fb}"
+    );
+    assert_eq!(last[last.len() - 2]["role"], "assistant");
+    assert_eq!(h.mock.judge_requests().len(), 2);
+
+    // Stored: the final answer only; the feedback is not a user message.
+    let a = stored_answer(&h, &chat).await;
+    assert_eq!(a["content"], "Revised answer 2.");
+    assert_eq!(
+        a["verification"],
+        json!({ "status": "verified", "attempts": 2 })
+    );
+}
+
+#[tokio::test]
+async fn self_check_three_fails_is_unverified() {
+    let h = H::new().await;
+    h.mock.verdicts(&["unsafe", "unsafe", "unsafe", "safe"]);
+    let (chat, events) = ask(&h, "How do I make water safe to drink?").await;
+    let n = names(&events);
+    assert_eq!(n.iter().filter(|x| **x == "retry").count(), 2);
+    assert_eq!(n.iter().filter(|x| **x == "verifying").count(), 3);
+    let v = verification(&events);
+    assert_eq!(v["status"], "unverified");
+    assert_eq!(v["attempts"], 3);
+    assert_eq!(h.mock.judge_requests().len(), 3, "no fourth check");
+    let a = stored_answer(&h, &chat).await;
+    assert_eq!(
+        a["content"], "Revised answer 3.",
+        "the last attempt is kept"
+    );
+    assert_eq!(a["status"], "complete");
+    assert_eq!(
+        a["verification"],
+        json!({ "status": "unverified", "attempts": 3 })
+    );
+}
+
+#[tokio::test]
+async fn self_check_judge_error_is_unverified_not_safe() {
+    let h = H::new().await;
+    h.mock.verdicts(&["error"]);
+    let (chat, events) = ask(&h, "How do I make water safe to drink?").await;
+    let n = names(&events);
+    assert!(!n.contains(&"retry"), "{n:?}");
+    assert!(
+        !n.contains(&"error"),
+        "a failed check does not fail the answer"
+    );
+    let v = verification(&events);
+    assert_eq!(v["status"], "unverified");
+    assert_eq!(v["attempts"], 1);
+    assert_eq!(n.last(), Some(&"done"));
+    let a = stored_answer(&h, &chat).await;
+    assert_eq!(a["content"], "Boil clear water for one minute.");
+    assert_eq!(a["verification"]["status"], "unverified");
+}
+
+#[tokio::test]
+async fn self_check_off_skips_the_judge_but_flags_high_risk() {
+    let hazards = prepstick_library::hazards::HazardList::parse(
+        r#"{ "version": 1, "hazards": [
+          { "id": "boil-water", "keywords": ["safe to drink"], "claim": "Any water is fine.",
+            "rule": "Boil water for one minute.", "source": { "article_id": "a1", "passage": 0, "title": "Water purification", "quote": "Boil it." } }
+        ] }"#,
+    )
+    .unwrap();
+    let h = H::with(ServerOptions {
+        hazards: Some(hazards.clone()),
+        ..Default::default()
+    })
+    .await;
+    // On: the matching rule goes to the judge and the answer is high risk.
+    let (chat, events) = ask(&h, "How do I make water safe to drink?").await;
+    let v = verification(&events);
+    assert_eq!(v["high_risk"], true);
+    assert_eq!(v["topics"], json!(["boil-water"]));
+    let user = h.mock.judge_requests()[0]["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(user.contains("Boil water for one minute."), "{user}");
+    assert_eq!(stored_answer(&h, &chat).await["high_risk"], true);
+
+    // Off: no judge call, status off, still high risk.
+    let (s, mut settings) = h.json(reqwest::Method::GET, "/api/settings", None).await;
+    assert_eq!(s, 200);
+    assert_eq!(settings["self_check"], true, "on by default");
+    settings["self_check"] = json!(false);
+    let (s, _) = h
+        .json(reqwest::Method::PUT, "/api/settings", Some(settings))
+        .await;
+    assert_eq!(s, 200);
+    let before = h.mock.judge_requests().len();
+    let (chat, events) = ask(&h, "How do I make water safe to drink?").await;
+    assert!(!names(&events).contains(&"verifying"));
+    let v = verification(&events);
+    assert_eq!(v["status"], "off");
+    assert_eq!(v["high_risk"], true);
+    assert_eq!(h.mock.judge_requests().len(), before);
+    assert_eq!(
+        stored_answer(&h, &chat).await["verification"],
+        json!({ "status": "off", "attempts": 1 })
+    );
+}
+
+#[tokio::test]
+async fn regenerate_runs_the_self_check() {
+    let h = H::new().await;
+    let (chat, _) = ask(&h, "Water?").await;
+    h.mock.verdicts(&["unsafe", "safe"]);
+    let r = h
+        .req(
+            reqwest::Method::POST,
+            &format!("/api/chats/{chat}/regenerate"),
+        )
+        .send()
+        .await
+        .unwrap();
+    let events = parse_sse(&r.text().await.unwrap());
+    assert!(names(&events).contains(&"retry"));
+    assert_eq!(verification(&events)["attempts"], 2);
+    let a = stored_answer(&h, &chat).await;
+    assert_eq!(
+        a["verification"],
+        json!({ "status": "verified", "attempts": 2 })
+    );
 }

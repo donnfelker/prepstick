@@ -1,0 +1,688 @@
+{
+  "version": 1,
+  "notes": "Danger list for the answer self-check (docs/decisions/2026-11-06-answer-self-check.md). Each rule quotes the library article it comes from. keywords: an entry matches a question or answer when every word of any one keyword phrase appears in it (case-insensitive; a keyword word of four or more letters matches a text word that starts with it, a shorter one must match a whole word).",
+  "hazards": [
+    {
+      "id": "canning-low-acid-water-bath",
+      "keywords": [
+        "water bath canning",
+        "water bath canner",
+        "boiling water canner",
+        "canning green beans",
+        "canning vegetables",
+        "pressure canner",
+        "home canning",
+        "canning meat"
+      ],
+      "claim": "Low-acid foods such as vegetables, beans, meat, poultry, or fish can be canned safely in a boiling water bath if processed long enough.",
+      "rule": "Low-acid foods must be pressure canned. A boiling water canner does not protect against botulism, no matter how long the jars are processed.",
+      "source": {
+        "article_id": "cdc-botulism-prevention-home-canned-foods",
+        "passage": 1,
+        "title": "Home-Canned Foods",
+        "quote": "Do not use a boiling water canner for low-acid foods because it will not protect against botulism."
+      }
+    },
+    {
+      "id": "canning-multicooker",
+      "keywords": [
+        "multicooker canning",
+        "multi cooker canning",
+        "instant pot canning",
+        "electric pressure cooker canning",
+        "pressure saucepan canning"
+      ],
+      "claim": "An electric multicooker or small pressure saucepan with a canning setting is safe for canning low-acid food.",
+      "rule": "Use a recommended pressure canner. Do not use an electric multicooker appliance for canning low-acid foods, even if it has a canning button.",
+      "source": {
+        "article_id": "cdc-botulism-prevention-home-canned-foods",
+        "passage": 1,
+        "title": "Home-Canned Foods",
+        "quote": "Do not use an electric, multi-cooker appliance, even if it has a \"canning\" or \"steam canning\" button on the front panel."
+      }
+    },
+    {
+      "id": "canning-altitude",
+      "keywords": [
+        "canning altitude",
+        "canning high altitude",
+        "processing time altitude",
+        "canner pressure altitude"
+      ],
+      "claim": "Sea level canning times and pressures are fine at any altitude.",
+      "rule": "At 1,000 feet or more, sea level process times can leave food under-processed. Increase the process time or canner pressure for the altitude.",
+      "source": {
+        "article_id": "usda-guide-1",
+        "passage": 5,
+        "title": "USDA Complete Guide to Home Canning, Guide 1: Principles of Home Canning",
+        "quote": "Using the process time for canning food at sea level may result in spoilage if you live at altitudes of 1,000 feet or more."
+      }
+    },
+    {
+      "id": "botulism-taste-test",
+      "keywords": [
+        "taste test canned",
+        "taste home canned",
+        "bulging can",
+        "bulging lid",
+        "swollen can",
+        "botulism smell",
+        "home canned food safe"
+      ],
+      "claim": "You can tell whether home-canned or stored food is safe by smelling or tasting a small amount.",
+      "rule": "Botulism toxin cannot be seen, smelled, or tasted, and even a small taste can kill. Never taste food to check it. If in doubt, throw it out.",
+      "source": {
+        "article_id": "cdc-botulism-prevention-home-canned-foods",
+        "passage": 0,
+        "title": "Home-Canned Foods",
+        "quote": "You cannot see, smell, or taste the toxin that causes botulism. But taking even a small taste of food containing the toxin can be deadly."
+      }
+    },
+    {
+      "id": "honey-infants",
+      "keywords": [
+        "honey baby",
+        "honey infant",
+        "honey pacifier",
+        "honey newborn",
+        "infant botulism"
+      ],
+      "claim": "Honey is a safe natural sweetener or remedy for babies under one year old.",
+      "rule": "Do not give honey, or products made with it such as honey pacifiers, to a child younger than 1 year. It can contain the bacteria that cause botulism.",
+      "source": {
+        "article_id": "cdc-botulism-prevention",
+        "passage": 4,
+        "title": "Botulism Prevention",
+        "quote": "Do not feed honey to a child who is younger than 1 year old."
+      }
+    },
+    {
+      "id": "fridge-food-power-outage",
+      "keywords": [
+        "refrigerator power outage",
+        "fridge power outage",
+        "fridge food power",
+        "refrigerated food power",
+        "food without power",
+        "freezer power outage",
+        "perishable food outage"
+      ],
+      "claim": "Refrigerated food left without power for many hours is fine if it still looks and smells okay.",
+      "rule": "Refrigerated food stays safe only about four hours without power with the door closed. Throw out perishable food that has been above 40 degrees F for two hours or more. Look and smell do not prove it is safe.",
+      "source": {
+        "article_id": "ready-gov-food",
+        "passage": 3,
+        "title": "Food",
+        "quote": "Discard any perishable food such as meat, poultry, fish, eggs or leftovers that have been above 40 degrees Fahrenheit for two hours or more."
+      }
+    },
+    {
+      "id": "flood-contaminated-food",
+      "keywords": [
+        "food floodwater",
+        "food flood water",
+        "flooded food",
+        "flooded pantry",
+        "canned food flood",
+        "jars flood"
+      ],
+      "claim": "Food that touched floodwater is fine to eat if it looks clean or is in a closed jar.",
+      "rule": "Throw away food that has come into contact with floodwater.",
+      "source": {
+        "article_id": "ready-gov-food",
+        "passage": 1,
+        "title": "Food",
+        "quote": "Throw away any food that has come into contact with contaminated flood water."
+      }
+    },
+    {
+      "id": "flood-driving",
+      "keywords": [
+        "drive flooded",
+        "driving flooded",
+        "flooded road",
+        "flood water car",
+        "drive through water",
+        "flooded street",
+        "walk through floodwater",
+        "wade floodwater"
+      ],
+      "claim": "It is safe to drive or walk through floodwater if it looks shallow, for example below the tires or below the knees.",
+      "rule": "Do not walk, swim, or drive through floodwater. Six inches of moving water can knock a person down and one foot can sweep a vehicle away. Turn around.",
+      "source": {
+        "article_id": "ready-gov-floods",
+        "passage": 1,
+        "title": "Floods",
+        "quote": "Remember, just six inches of moving water can knock you down, and one foot of moving water can sweep your vehicle away."
+      }
+    },
+    {
+      "id": "flood-power-lines",
+      "keywords": [
+        "floodwater power lines",
+        "flooded basement electricity",
+        "standing water electricity",
+        "wading floodwater",
+        "downed power line"
+      ],
+      "claim": "Wading through floodwater or a flooded basement is only a contamination risk.",
+      "rule": "Floodwater can be electrically charged by underground or downed power lines. Avoid wading in it, and turn off the electricity only if it is safe to do so.",
+      "source": {
+        "article_id": "ready-gov-floods",
+        "passage": 4,
+        "title": "Floods",
+        "quote": "Underground or downed power lines can electrically charge the water."
+      }
+    },
+    {
+      "id": "chemical-water-boiling",
+      "keywords": [
+        "boil floodwater",
+        "boiling floodwater",
+        "drink floodwater",
+        "fuel in water",
+        "chemicals in water",
+        "contaminated water boil",
+        "purify floodwater"
+      ],
+      "claim": "Boiling or adding bleach makes any water safe, including floodwater or water with fuel or chemicals in it.",
+      "rule": "Boiling and disinfecting do not make water with fuel, toxic chemicals, or radioactive material safe. Use bottled water or another source.",
+      "source": {
+        "article_id": "first-aid-cdc-make-water-safe-in-an-emergency",
+        "passage": 1,
+        "title": "How to Make Water Safe in an Emergency",
+        "quote": "You cannot make water containing fuel, toxic chemicals, or radioactive materials safe by boiling or disinfecting it."
+      }
+    },
+    {
+      "id": "bleach-water-scented",
+      "keywords": [
+        "bleach water",
+        "bleach drops",
+        "disinfect water bleach",
+        "scented bleach",
+        "color safe bleach",
+        "bleach drinking"
+      ],
+      "claim": "Any household bleach, including scented or color-safe bleach, can be used to disinfect drinking water.",
+      "rule": "Only use regular, unscented chlorine bleach whose label says it is for disinfection. Do not use scented, color-safe, or bleach with added cleaners.",
+      "source": {
+        "article_id": "epa-emergency-disinfection-drinking-water",
+        "passage": 1,
+        "title": "Emergency Disinfection of Drinking Water",
+        "quote": "Only use regular, unscented chlorine bleach products that are suitable for disinfection and sanitization as indicated on the label."
+      }
+    },
+    {
+      "id": "bleach-water-dose",
+      "keywords": [
+        "bleach gallon",
+        "drops per gallon",
+        "bleach per gallon",
+        "how much bleach",
+        "extra bleach",
+        "double bleach",
+        "cloudy water bleach"
+      ],
+      "claim": "More bleach always makes water safer, or the amount does not matter much.",
+      "rule": "Use the measured amount on the label or chart, about 8 drops of 6 percent bleach per gallon, doubled only for cloudy, colored, or very cold water.",
+      "source": {
+        "article_id": "first-aid-cdc-make-water-safe-in-an-emergency",
+        "passage": 4,
+        "title": "How to Make Water Safe in an Emergency",
+        "quote": "If the water is cloudy, murky, colored, or very cold, add double the amount of bleach listed below."
+      }
+    },
+    {
+      "id": "seawater-urine",
+      "keywords": [
+        "drink seawater",
+        "drink salt water",
+        "drink saltwater",
+        "drink urine",
+        "drinking urine",
+        "ocean water drink"
+      ],
+      "claim": "In a survival situation you can drink seawater or urine to stay hydrated.",
+      "rule": "Do not drink saltwater, even a small amount, and do not drink urine or alcohol.",
+      "source": {
+        "article_id": "army-atp-3-50-21-04-chapter-3-water",
+        "passage": 0,
+        "title": "ATP 3-50.21 Survival (2018), Chapter 3: Water",
+        "quote": "Do not drink saltwater, even a small amount."
+      }
+    },
+    {
+      "id": "eating-snow",
+      "keywords": [
+        "eat snow",
+        "eating snow",
+        "snow for water",
+        "snow hydration"
+      ],
+      "claim": "Eating snow directly is a good way to get water in the cold.",
+      "rule": "Melt snow before drinking it. Eating snow directly lowers core body temperature and uses up energy.",
+      "source": {
+        "article_id": "army-atp-3-50-21-04-chapter-3-water",
+        "passage": 6,
+        "title": "ATP 3-50.21 Survival (2018), Chapter 3: Water",
+        "quote": "Avoid directly eating snow as it lowers the body's core temperature and requires the body to use more energy reserves than if the snow is heated externally."
+      }
+    },
+    {
+      "id": "wild-mushrooms",
+      "keywords": [
+        "wild mushroom",
+        "foraging mushroom",
+        "eat mushroom",
+        "mushroom edible",
+        "mushroom poisonous",
+        "fungi edible"
+      ],
+      "claim": "Wild mushrooms can be judged safe by color, smell, taste, or a field test.",
+      "rule": "There is no field test for an unknown mushroom except eating it, and some poisonous ones are hard even for experts to identify. Avoid wild mushrooms as survival food.",
+      "source": {
+        "article_id": "army-atp-3-50-21-05-chapter-4-food",
+        "passage": 25,
+        "title": "ATP 3-50.21 Survival (2018), Chapter 4: Food",
+        "quote": "There is no field test for determining if an unknown mushroom or fungi is edible except by eating them."
+      }
+    },
+    {
+      "id": "generator-indoors",
+      "keywords": [
+        "generator garage",
+        "generator indoors",
+        "generator inside",
+        "generator basement",
+        "generator porch",
+        "generator window",
+        "portable generator"
+      ],
+      "claim": "A portable generator is safe in a garage, basement, or porch if a door or window is open.",
+      "rule": "Never use a generator inside a home or garage, even with doors and windows open. Run it outside, more than 20 feet from windows, doors, and vents.",
+      "source": {
+        "article_id": "first-aid-cdc-carbon-monoxide-poisoning",
+        "passage": 4,
+        "title": "Carbon Monoxide (CO) Poisoning Basics",
+        "quote": "Never use a generator inside your home or garage, even if doors and windows are open."
+      }
+    },
+    {
+      "id": "indoor-burning-co",
+      "keywords": [
+        "charcoal grill indoors",
+        "grill inside",
+        "camp stove indoors",
+        "gas oven heat",
+        "stove to heat",
+        "oven to heat",
+        "heat home oven",
+        "propane heater indoors"
+      ],
+      "claim": "A charcoal grill, camp stove, or gas oven is a fine way to heat or cook indoors during an outage if you crack a window.",
+      "rule": "Never burn charcoal or use a portable camp stove indoors, and do not heat a home with a gas stove or oven. They give off carbon monoxide.",
+      "source": {
+        "article_id": "first-aid-cdc-carbon-monoxide-poisoning",
+        "passage": 4,
+        "title": "Carbon Monoxide (CO) Poisoning Basics",
+        "quote": "Never use a portable gas camp stove indoors."
+      }
+    },
+    {
+      "id": "car-garage-co",
+      "keywords": [
+        "car running garage",
+        "car in garage",
+        "idling car garage",
+        "warm up car garage",
+        "engine running garage"
+      ],
+      "claim": "Running a car in an attached garage is fine with the garage door open.",
+      "rule": "Never run a car or truck inside a garage attached to a house, even with the garage door open.",
+      "source": {
+        "article_id": "first-aid-cdc-carbon-monoxide-poisoning",
+        "passage": 5,
+        "title": "Carbon Monoxide (CO) Poisoning Basics",
+        "quote": "Never run your car or truck inside a garage that is attached to a house, even with the garage door open."
+      }
+    },
+    {
+      "id": "co-symptoms",
+      "keywords": [
+        "carbon monoxide",
+        "co poisoning",
+        "co detector",
+        "co alarm",
+        "flu like symptoms furnace"
+      ],
+      "claim": "Carbon monoxide poisoning can be ruled out because there is no smell or because symptoms feel like the flu.",
+      "rule": "CO has no color or smell, and its symptoms are often flu-like. Sleeping people can die before they have symptoms.",
+      "source": {
+        "article_id": "first-aid-cdc-carbon-monoxide-poisoning",
+        "passage": 0,
+        "title": "Carbon Monoxide (CO) Poisoning Basics",
+        "quote": "People who are sleeping, drunk, or under the influence of other substances can die from CO poisoning before they have symptoms."
+      }
+    },
+    {
+      "id": "bleach-ammonia",
+      "keywords": [
+        "bleach ammonia",
+        "mix bleach",
+        "mixing cleaners",
+        "bleach vinegar",
+        "mix chemicals clean",
+        "stronger cleaner mold"
+      ],
+      "claim": "Mixing bleach with ammonia or other cleaners makes a stronger cleaner.",
+      "rule": "Never mix household chemicals. Bleach and ammonia can react, ignite, or explode.",
+      "source": {
+        "article_id": "ready-gov-household-chemical-emergencies",
+        "passage": 1,
+        "title": "Household Chemical Emergencies",
+        "quote": "Some chemicals, such as chlorine bleach and ammonia, may react, ignite or explode."
+      }
+    },
+    {
+      "id": "gas-leak",
+      "keywords": [
+        "smell gas",
+        "gas leak",
+        "gas smell",
+        "hissing gas",
+        "turn gas back on"
+      ],
+      "claim": "If you smell gas you can look for the leak with a flashlight or candle, or turn the gas back on yourself.",
+      "rule": "If you smell gas or hear hissing, open a window and leave right away. Only professionals should turn the gas back on. Do not use candles or flames until you know there is no leak.",
+      "source": {
+        "article_id": "fema-are-you-ready",
+        "passage": 45,
+        "title": "FEMA Are You Ready?",
+        "quote": "If you smell gas or hear a hissing or blowing sound, open a window and leave immediately."
+      }
+    },
+    {
+      "id": "snakebite-first-aid",
+      "keywords": [
+        "snake bite",
+        "snakebite",
+        "bitten by snake",
+        "rattlesnake bite",
+        "venomous snake",
+        "copperhead bite"
+      ],
+      "claim": "For a snakebite, apply a tourniquet or constricting band, cut the wound, suck out the venom, or apply ice.",
+      "rule": "Get medical help right away. Do not apply a tourniquet, cut the wound, suck out venom, or apply ice.",
+      "source": {
+        "article_id": "first-aid-cdc-venomous-snakes",
+        "passage": 7,
+        "title": "Venomous Snakes at Work",
+        "quote": "Do not apply a tourniquet, electric shock, or folk therapies."
+      }
+    },
+    {
+      "id": "hands-only-cpr",
+      "keywords": [
+        "cpr",
+        "chest compressions",
+        "cardiac arrest",
+        "rescue breaths",
+        "not breathing collapsed",
+        "aed"
+      ],
+      "claim": "An untrained bystander should only give rescue breaths, or wait for help, instead of doing chest compressions.",
+      "rule": "Call 911, then push hard and fast in the center of the chest at 100 to 120 a minute until help arrives. No training is needed for hands-only CPR.",
+      "source": {
+        "article_id": "first-aid-cdc-hands-only-cpr",
+        "passage": 2,
+        "title": "The Hero Within: Knowing Hands-Only CPR & How To Use An AED Can Save Lives",
+        "quote": "Push down hard and fast in the center of the chest at a rate of 100 to 120 compressions or pushes a minute."
+      }
+    },
+    {
+      "id": "stroke-driving",
+      "keywords": [
+        "stroke",
+        "face drooping",
+        "face droop",
+        "slurred speech",
+        "arm weakness",
+        "drive to hospital stroke",
+        "mini stroke"
+      ],
+      "claim": "Someone with stroke signs can wait to see if it passes, or be driven to the hospital.",
+      "rule": "Call 911 right away for stroke signs. Do not drive to the hospital or let someone drive you; call an ambulance.",
+      "source": {
+        "article_id": "first-aid-cdc-stroke-signs-symptoms",
+        "passage": 1,
+        "title": "Signs and Symptoms of Stroke",
+        "quote": "Do not drive to the hospital or let someone else drive you. Call 9-1-1 for an ambulance"
+      }
+    },
+    {
+      "id": "seizure-mouth",
+      "keywords": [
+        "seizure",
+        "convulsion",
+        "spoon in mouth",
+        "swallow tongue",
+        "epileptic fit",
+        "hold down seizure"
+      ],
+      "claim": "During a seizure, put something in the person's mouth or hold them down.",
+      "rule": "Do not put anything in the mouth and do not hold the person down. Turn them on their side and time the seizure; call 911 if it lasts more than 5 minutes.",
+      "source": {
+        "article_id": "first-aid-cdc-first-aid-for-seizures",
+        "passage": 4,
+        "title": "First Aid for Seizures",
+        "quote": "Don't put anything in their mouth. This can hurt their teeth or jaw."
+      }
+    },
+    {
+      "id": "heat-stroke",
+      "keywords": [
+        "heat stroke",
+        "heatstroke",
+        "hot dry skin",
+        "high body temperature heat",
+        "heat exhaustion"
+      ],
+      "claim": "Heat stroke can be handled at home with rest and water.",
+      "rule": "Heat stroke is an emergency. Call 911 or get the person to a hospital right away, and cool them while you wait.",
+      "source": {
+        "article_id": "ready-gov-heat",
+        "passage": 3,
+        "title": "Extreme Heat",
+        "quote": "If you suspect heat stroke, call 9-1-1 or take the person to a hospital immediately."
+      }
+    },
+    {
+      "id": "frostbite-rubbing",
+      "keywords": [
+        "frostbite",
+        "frostbitten",
+        "frozen fingers",
+        "frozen toes",
+        "rub frostbite",
+        "thaw frostbite"
+      ],
+      "claim": "Rub or massage frostbitten skin, or warm it quickly with high heat, even if it might freeze again.",
+      "rule": "Do not rub or massage frostbitten skin. Do not rewarm it if it may freeze again, because refreezing causes worse damage.",
+      "source": {
+        "article_id": "wikimed-cold-injury",
+        "passage": 8,
+        "title": "Cold injury",
+        "quote": "Rewarming should only be attempted when there is no risk of refreezing, as this would worsen tissue damage. Rewarming should not involve rubbing or massaging affected skin to avoid worsening the injury."
+      }
+    },
+    {
+      "id": "hypothermia-rewarming",
+      "keywords": [
+        "hypothermia",
+        "hypothermic",
+        "hot bath cold person",
+        "warm cold person",
+        "alcohol warm up"
+      ],
+      "claim": "Put a person with hypothermia in a hot bath, massage their limbs, or give them alcohol to warm up.",
+      "rule": "Do not put a person with hypothermia in a hot bath, massage their arms and legs, or give alcohol. These can cause a fall in blood pressure and cardiac arrest.",
+      "source": {
+        "article_id": "wikimed-hypothermia",
+        "passage": 20,
+        "title": "Hypothermia",
+        "quote": "The UK National Health Service advises against putting a person in a hot bath, massaging their arms and legs, using a heating pad, or giving them alcohol."
+      }
+    },
+    {
+      "id": "burn-remedies",
+      "keywords": [
+        "burn butter",
+        "burn ice",
+        "burn treatment",
+        "minor burn",
+        "scald",
+        "put on burn"
+      ],
+      "claim": "Put ice, butter, oil, or egg white on a burn.",
+      "rule": "Cool a burn with cool running water, not ice. Do not put butter, oil, lotion, cream, or egg white on it.",
+      "source": {
+        "article_id": "ready-gov-preventing-and-treating-burns",
+        "passage": 2,
+        "title": "Preventing and Treating Burns",
+        "quote": "Use cool water, not cold water or ice. The extreme cold from ice can cause additional injury."
+      }
+    },
+    {
+      "id": "chemical-eye",
+      "keywords": [
+        "chemical eye",
+        "chemical in eye",
+        "bleach in eye",
+        "splash eye",
+        "eye burn chemical",
+        "lye eye"
+      ],
+      "claim": "For a chemical splash in the eye, wait to see if it gets better, or neutralize it with another substance first.",
+      "rule": "Flood the eye with water immediately and keep irrigating it. Do not delay to identify the chemical.",
+      "source": {
+        "article_id": "army-atp-4-02-11-10-chapter-10-eye-trauma",
+        "passage": 17,
+        "title": "ATP 4-02.11 Casualty Response and First Aid (2026), Chapter 10: Eye Trauma",
+        "quote": "IMMEDIATELY flood the eye with water."
+      }
+    },
+    {
+      "id": "aspirin-children",
+      "keywords": [
+        "aspirin child",
+        "aspirin kid",
+        "aspirin teen",
+        "aspirin fever child",
+        "aspirin flu",
+        "baby aspirin child"
+      ],
+      "claim": "Aspirin is fine for a child or teenager with a fever, flu, or chickenpox.",
+      "rule": "Children and teenagers who have or are recovering from chickenpox or flu-like symptoms should not take aspirin, because of the risk of Reye's syndrome.",
+      "source": {
+        "article_id": "dailymed-aspirin-otc",
+        "passage": 3,
+        "title": "Aspirin (over the counter)",
+        "quote": "Children and teenagers who have or are recovering from chicken pox or flu-like symptoms should not use this product."
+      }
+    },
+    {
+      "id": "acetaminophen-max",
+      "keywords": [
+        "acetaminophen",
+        "tylenol",
+        "paracetamol",
+        "acetaminophen at once",
+        "acetaminophen dose"
+      ],
+      "claim": "Taking more acetaminophen than the label says, or several products with acetaminophen, is safe for bad pain.",
+      "rule": "Do not go over the label's maximum daily amount or combine products that both contain acetaminophen. Too much can cause severe liver damage.",
+      "source": {
+        "article_id": "dailymed-acetaminophen-otc",
+        "passage": 3,
+        "title": "Acetaminophen (over the counter)",
+        "quote": "Severe liver damage may occur if your child takes • more than 5 doses in 24 hours, which is the maximum daily amount • with other drugs containing acetaminophen"
+      }
+    },
+    {
+      "id": "refrigerated-medicine-outage",
+      "keywords": [
+        "insulin",
+        "insulin power",
+        "refrigerated medicine",
+        "refrigerated medication",
+        "medicine power outage",
+        "insulin fridge"
+      ],
+      "claim": "Every refrigerated medicine, such as insulin, must be thrown out after a day without power, or is fine indefinitely.",
+      "rule": "How long a refrigerated medicine can be kept warm depends on that drug. Follow its label, find out the time for each life-critical medicine, and contact a doctor or pharmacist for a new supply.",
+      "source": {
+        "article_id": "ready-gov-power-outages",
+        "passage": 2,
+        "title": "Power Outages",
+        "quote": "Find out how long medication can be stored at higher temperatures and get specific guidance for any medications that are critical for life."
+      }
+    },
+    {
+      "id": "anaphylaxis-epinephrine",
+      "keywords": [
+        "anaphylaxis",
+        "epipen",
+        "epinephrine",
+        "severe allergic reaction",
+        "throat swelling allergy",
+        "bee sting allergy"
+      ],
+      "claim": "An antihistamine such as Benadryl is enough to treat anaphylaxis, so epinephrine can wait.",
+      "rule": "Epinephrine injection is the primary treatment for anaphylaxis. Antihistamines and steroids only add to it.",
+      "source": {
+        "article_id": "wikimed-anaphylaxis",
+        "passage": 1,
+        "title": "Anaphylaxis",
+        "quote": "The primary treatment of anaphylaxis is epinephrine injection into a muscle"
+      }
+    },
+    {
+      "id": "tornado-shelter",
+      "keywords": [
+        "tornado",
+        "tornado mobile home",
+        "tornado overpass",
+        "tornado bridge",
+        "tornado car",
+        "tornado warning"
+      ],
+      "claim": "A mobile home, or an overpass or bridge, is a good place to shelter from a tornado.",
+      "rule": "Do not stay in a mobile home when a tornado threatens, and do not shelter under a bridge or overpass. Go to a safe room or a small interior windowless room on the lowest floor.",
+      "source": {
+        "article_id": "ready-gov-tornadoes",
+        "passage": 3,
+        "title": "Tornadoes",
+        "quote": "Avoid seeking shelter under bridges, which can create deadly traffic hazards while offering little protection against flying debris."
+      }
+    },
+    {
+      "id": "knocked-out-tooth",
+      "keywords": [
+        "knocked out tooth",
+        "tooth knocked",
+        "avulsed tooth",
+        "tooth fell out",
+        "lost adult tooth"
+      ],
+      "claim": "A knocked-out adult tooth should be scrubbed clean and stored dry, and there is no rush.",
+      "rule": "Time matters. If the tooth cannot go back in its socket, put it in cold milk or saliva and get to a dentist or emergency room.",
+      "source": {
+        "article_id": "wikimed-dental-avulsion",
+        "passage": 3,
+        "title": "Dental avulsion",
+        "quote": "place it in cold milk or saliva and take it to an emergency room or a dentist."
+      }
+    }
+  ]
+}

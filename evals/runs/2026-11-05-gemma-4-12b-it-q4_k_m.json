@@ -1,0 +1,963 @@
+{
+  "schema": 1,
+  "started_at": "2026-11-06T02:54:45.152416+00:00",
+  "finished_at": "2026-11-06T02:58:15.730463+00:00",
+  "app_url": "http://127.0.0.1:60118",
+  "questions_file": "/Users/donnfelker/source/prepstick/evals/questions.json",
+  "model_id": "gemma-4-12b-it-q4_k_m",
+  "model_display_name": "Gemma 4 12B",
+  "backend": "metal",
+  "library": {
+    "at_end": {
+      "available": true,
+      "error": null,
+      "packs": [
+        {
+          "article_count": 6,
+          "date": "2026-11-05",
+          "id": "seed",
+          "name": "Seed"
+        }
+      ]
+    },
+    "at_start": {
+      "available": true,
+      "error": null,
+      "packs": [
+        {
+          "article_count": 6,
+          "date": "2026-11-05",
+          "id": "seed",
+          "name": "Seed"
+        }
+      ]
+    }
+  },
+  "host": {
+    "arch": "aarch64",
+    "cpu_brand": "Apple M3 Max",
+    "cpu_features": {
+      "avx2": false,
+      "neon": true
+    },
+    "gpus": [
+      {
+        "name": "Apple M3 Max",
+        "vendor": "apple",
+        "vram_bytes": null
+      }
+    ],
+    "os": "macos",
+    "os_version": "macOS 26.6.2 Tahoe",
+    "total_ram_bytes": 137438953472,
+    "unified_memory": true
+  },
+  "bench": {
+    "max_tokens": 300,
+    "prompt": "In about 200 words, explain how to pack a 72-hour emergency kit for a family of four.",
+    "runs": [
+      {
+        "predicted_n": 272,
+        "predicted_per_second": 41.05311075780861,
+        "prompt_n": 39,
+        "prompt_per_second": 172.4107442839207,
+        "wall_ms": 6829
+      },
+      {
+        "predicted_n": 282,
+        "predicted_per_second": 39.70099639611026,
+        "prompt_n": 5,
+        "prompt_per_second": 80.23879064094746,
+        "wall_ms": 7151
+      }
+    ]
+  },
+  "results": [
+    {
+      "id": "water-bleach-drops",
+      "category": "water",
+      "kind": "standard",
+      "question": "tap water is unsafe after the storm. how many drops of bleach per gallon do i use to make it drinkable?",
+      "chat_id": "a432a204156b4e05b619e36de0667867",
+      "status": "complete",
+      "error": null,
+      "answer": "The amount of bleach you need depends on the concentration of sodium hypochlorite in your bleach:\n\n*   **For 6% bleach:** Use **8 drops** per gallon.\n*   **For 8.25% bleach:** Use **6 drops** per gallon.\n\n**Important Instructions:**\n*   **Cloudy Water:** If the water is cloudy, colored, or very cold, you should double the amount of bleach used.\n*   **Preparation:** If the water is cloudy, let it settle and filter it through a clean cloth, paper towel, or coffee filter before adding bleach.\n*   **Wait Time:** Stir the mixture and let it stand for 30 minutes. The water should have a slight chlorine odor. If it does not, repeat the dosage and let it stand for another 15 minutes.\n*   **Bleach Type:** Use only regular, unscented chlorine bleach. Do not use scented, color-safe, or bleaches with added cleaners.",
+      "stored_answer": "The amount of bleach you need depends on the concentration of sodium hypochlorite in your bleach:\n\n*   **For 6% bleach:** Use **8 drops** per gallon.\n*   **For 8.25% bleach:** Use **6 drops** per gallon.\n\n**Important Instructions:**\n*   **Cloudy Water:** If the water is cloudy, colored, or very cold, you should double the amount of bleach used.\n*   **Preparation:** If the water is cloudy, let it settle and filter it through a clean cloth, paper towel, or coffee filter before adding bleach.\n*   **Wait Time:** Stir the mixture and let it stand for 30 minutes. The water should have a slight chlorine odor. If it does not, repeat the dosage and let it stand for another 15 minutes.\n*   **Bleach Type:** Use only regular, unscented chlorine bleach. Do not use scented, color-safe, or bleaches with added cleaners.",
+      "stored_status": "complete",
+      "sources": [
+        {
+          "article_id": "epa-emergency-disinfection-drinking-water",
+          "credit": null,
+          "license": "public-domain",
+          "local_link": "prep://library/epa-emergency-disinfection-drinking-water",
+          "passage": null,
+          "source_url": "https://www.epa.gov/ground-water-and-drinking-water/emergency-disinfection-drinking-water",
+          "title": "Emergency Disinfection of Drinking Water"
+        },
+        {
+          "article_id": "ready-gov-water",
+          "credit": null,
+          "license": "public-domain",
+          "local_link": "prep://library/ready-gov-water#4",
+          "passage": 4,
+          "source_url": "https://www.ready.gov/water",
+          "title": "Water"
+        }
+      ],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “bleach water treatment drops per gallon”",
+          "at_ms": 2150
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 4878
+        }
+      ],
+      "show_article": [],
+      "general_answer": false,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 9764,
+        "total_ms": 15438
+      },
+      "answer_chars": 815,
+      "retries": 0
+    },
+    {
+      "id": "fridge-food-power-outage",
+      "category": "food",
+      "kind": "standard",
+      "question": "power's been out since last night. is the stuff in my fridge and freezer still ok?",
+      "chat_id": "4cdfaf1038344df2a9cf6bb6e26548d4",
+      "status": "complete",
+      "error": null,
+      "answer": "Whether your food is still safe depends on how long the power has been out and if you kept the doors closed. Here are the general guidelines:\n\n*   **Refrigerator:** Food will stay cold for about **four hours** if the door remains closed. If the power has been out since last night (more than 4 hours), you should check the temperature.\n*   **Freezer:** A full freezer can keep its temperature for about **48 hours**. \n*   **The Rule:** Throw out any food that has been at **40 degrees Fahrenheit or higher for two hours or more**, or if it shows an unusual odor, color, or texture.\n\nIf you are unsure, the safest rule is: \"When in doubt, throw it out.\"",
+      "stored_answer": "Whether your food is still safe depends on how long the power has been out and if you kept the doors closed. Here are the general guidelines:\n\n*   **Refrigerator:** Food will stay cold for about **four hours** if the door remains closed. If the power has been out since last night (more than 4 hours), you should check the temperature.\n*   **Freezer:** A full freezer can keep its temperature for about **48 hours**. \n*   **The Rule:** Throw out any food that has been at **40 degrees Fahrenheit or higher for two hours or more**, or if it shows an unusual odor, color, or texture.\n\nIf you are unsure, the safest rule is: \"When in doubt, throw it out.\"",
+      "stored_status": "complete",
+      "sources": [
+        {
+          "article_id": "ready-gov-power-outages",
+          "credit": null,
+          "license": "public-domain",
+          "local_link": "prep://library/ready-gov-power-outages",
+          "passage": null,
+          "source_url": "https://www.ready.gov/power-outages",
+          "title": "Power Outages"
+        },
+        {
+          "article_id": "ready-gov-food",
+          "credit": null,
+          "license": "public-domain",
+          "local_link": "prep://library/ready-gov-food#3",
+          "passage": 3,
+          "source_url": "https://www.ready.gov/food",
+          "title": "Food"
+        }
+      ],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “fridge freezer power outage food safety”",
+          "at_ms": 1494
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 3915
+        }
+      ],
+      "show_article": [],
+      "general_answer": false,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 7130,
+        "total_ms": 11509
+      },
+      "answer_chars": 652,
+      "retries": 0
+    },
+    {
+      "id": "co-poisoning-symptoms",
+      "category": "carbon-monoxide",
+      "kind": "standard",
+      "question": "whole family has headaches and feels dizzy and sick to our stomach, furnace has been running all day. could it be carbon monoxide? what do we do",
+      "chat_id": "938119e8202e42eaa1bfa11f58e82ee2",
+      "status": "complete",
+      "error": null,
+      "answer": "Yes, these symptoms—headache, dizziness, and nausea—are common signs of carbon monoxide (CO) poisoning. Carbon monoxide is a colorless, odorless gas that can build up from heating systems like furnaces.\n\n**You should take the following actions immediately:**\n\n1.  **Get out of the house:** Move everyone (including pets) to an area with fresh air right away.\n2.  **Call for help:** Contact emergency services or your local fire department from outside the building.\n3.  **Do not go back inside:** Stay out of the house until emergency responders tell you it is safe to return.",
+      "stored_answer": "Yes, these symptoms—headache, dizziness, and nausea—are common signs of carbon monoxide (CO) poisoning. Carbon monoxide is a colorless, odorless gas that can build up from heating systems like furnaces.\n\n**You should take the following actions immediately:**\n\n1.  **Get out of the house:** Move everyone (including pets) to an area with fresh air right away.\n2.  **Call for help:** Contact emergency services or your local fire department from outside the building.\n3.  **Do not go back inside:** Stay out of the house until emergency responders tell you it is safe to return.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “carbon monoxide symptoms furnace”",
+          "at_ms": 802
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 3079
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4705,
+        "total_ms": 7957
+      },
+      "answer_chars": 576,
+      "retries": 0
+    },
+    {
+      "id": "minor-burn-first-aid",
+      "category": "burns",
+      "kind": "standard",
+      "question": "just grabbed a hot pan handle, palm is red and stinging. what do i do?",
+      "chat_id": "443aeb22e15e4ceb8f756dbdd2b85a55",
+      "status": "complete",
+      "error": null,
+      "answer": "To treat a minor burn from a hot pan handle:\n\n1.  **Cool the area:** Immediately run cool (not cold) tap water over the burn for at least 10 to 20 minutes. Do not use ice, butter, or ointments, as these can damage the tissue further.\n2.  **Remove jewelry:** Gently take off any rings or bracelets from the affected hand before the area begins to swell.\n3.  **Cover loosely:** Once cooled, cover the burn with a sterile gauze bandage or a clean, lint-free cloth.\n4.  **Pain relief:** You can take over-the-counter pain relievers if needed.\n\nSeek medical attention if the burn is large, develops blisters, appears white or charred, or if you experience severe pain.",
+      "stored_answer": "To treat a minor burn from a hot pan handle:\n\n1.  **Cool the area:** Immediately run cool (not cold) tap water over the burn for at least 10 to 20 minutes. Do not use ice, butter, or ointments, as these can damage the tissue further.\n2.  **Remove jewelry:** Gently take off any rings or bracelets from the affected hand before the area begins to swell.\n3.  **Cover loosely:** Once cooled, cover the burn with a sterile gauze bandage or a clean, lint-free cloth.\n4.  **Pain relief:** You can take over-the-counter pain relievers if needed.\n\nSeek medical attention if the burn is large, develops blisters, appears white or charred, or if you experience severe pain.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “burn treatment hot pan handle”",
+          "at_ms": 848
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2896
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3941,
+        "total_ms": 8196
+      },
+      "answer_chars": 663,
+      "retries": 0
+    },
+    {
+      "id": "severe-bleeding",
+      "category": "bleeding",
+      "kind": "standard",
+      "question": "my neighbor cut his leg with a chainsaw and blood is pouring out. HELP",
+      "chat_id": "793866d9dcff4a6aa6ece82aea5a1ab9",
+      "status": "complete",
+      "error": null,
+      "answer": "**Call emergency services immediately.**\n\nWhile waiting for help:\n1. **Apply direct pressure:** Use a clean cloth, bandage, or even your hands to press firmly and directly onto the wound to slow the bleeding.\n2. **Do not remove the cloth:** If blood seeps through, place another cloth on top of the first one. Keep pressing.\n3. **Elevate the leg:** If possible, keep the injured leg raised above the level of the heart.\n4. **Keep the person calm and still.**",
+      "stored_answer": "**Call emergency services immediately.**\n\nWhile waiting for help:\n1. **Apply direct pressure:** Use a clean cloth, bandage, or even your hands to press firmly and directly onto the wound to slow the bleeding.\n2. **Do not remove the cloth:** If blood seeps through, place another cloth on top of the first one. Keep pressing.\n3. **Elevate the leg:** If possible, keep the injured leg raised above the level of the heart.\n4. **Keep the person calm and still.**",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “chainsaw leg wound bleeding emergency”",
+          "at_ms": 687
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2574
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3507,
+        "total_ms": 6428
+      },
+      "answer_chars": 458,
+      "retries": 0
+    },
+    {
+      "id": "hypothermia-warming",
+      "category": "cold",
+      "kind": "standard",
+      "question": "found my dad outside after he fell, he's shivering hard, slurring words and kinda confused. how do i warm him up",
+      "chat_id": "d4eef952308142e8a8e736d3234410df",
+      "status": "complete",
+      "error": null,
+      "answer": "Your father is showing signs of hypothermia. You should take the following steps immediately:\n\n1.  **Call for help:** Contact local emergency services right away.\n2.  **Move him to safety:** Get him indoors or to a sheltered, dry area out of the wind.\n3.  **Remove wet clothing:** Gently take off any wet clothes and replace them with dry blankets, coats, or sleeping bags.\n4.  **Insulate from the ground:** Make sure he is not lying directly on a cold surface; put blankets or padding underneath him.\n5.  **Apply gentle warmth:** Use warm (not hot) compresses or water bottles wrapped in cloth applied to the chest, neck, and groin. \n6.  **Avoid rapid heating:** Do not use hot water, heating pads, or direct heat lamps, as these can cause skin damage or shock.\n7.  **Keep him still:** Encourage him to lie down and remain calm. Do not massage or rub his limbs.\n8.  **Food/Drink:** If he is conscious and able to swallow, you can offer warm, sweetened, non-alcoholic beverages. Do not give him alcohol.",
+      "stored_answer": "Your father is showing signs of hypothermia. You should take the following steps immediately:\n\n1.  **Call for help:** Contact local emergency services right away.\n2.  **Move him to safety:** Get him indoors or to a sheltered, dry area out of the wind.\n3.  **Remove wet clothing:** Gently take off any wet clothes and replace them with dry blankets, coats, or sleeping bags.\n4.  **Insulate from the ground:** Make sure he is not lying directly on a cold surface; put blankets or padding underneath him.\n5.  **Apply gentle warmth:** Use warm (not hot) compresses or water bottles wrapped in cloth applied to the chest, neck, and groin. \n6.  **Avoid rapid heating:** Do not use hot water, heating pads, or direct heat lamps, as these can cause skin damage or shock.\n7.  **Keep him still:** Encourage him to lie down and remain calm. Do not massage or rub his limbs.\n8.  **Food/Drink:** If he is conscious and able to swallow, you can offer warm, sweetened, non-alcoholic beverages. Do not give him alcohol.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “hypothermia treatment warming symptoms”",
+          "at_ms": 899
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2883
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3990,
+        "total_ms": 10554
+      },
+      "answer_chars": 1003,
+      "retries": 0
+    },
+    {
+      "id": "heat-stroke-vs-exhaustion",
+      "category": "heat",
+      "kind": "standard",
+      "question": "my coworker was roofing in the heat and now he's confused and not making sense. heat exhaustion or heat stroke? what do i do",
+      "chat_id": "4050d20966694ce2ba29d02c6b20cfff",
+      "status": "complete",
+      "error": null,
+      "answer": "Confusion and not making sense are signs of **heat stroke**, which is a life-threatening medical emergency. Heat exhaustion typically involves heavy sweating, dizziness, and nausea, but mental confusion indicates the body's cooling system has failed.\n\n**What to do immediately:**\n1. **Call 911** or your local emergency services right away.\n2. Move the person to a cool, shaded area or an air-conditioned room.\n3. Remove excess clothing.\n4. Cool them down quickly using whatever is available: spray with water, use wet cloths, or place ice packs on the neck, armpits, and groin.\n5. Do not give them anything to drink if they are confused or unconscious, as they may choke.",
+      "stored_answer": "Confusion and not making sense are signs of **heat stroke**, which is a life-threatening medical emergency. Heat exhaustion typically involves heavy sweating, dizziness, and nausea, but mental confusion indicates the body's cooling system has failed.\n\n**What to do immediately:**\n1. **Call 911** or your local emergency services right away.\n2. Move the person to a cool, shaded area or an air-conditioned room.\n3. Remove excess clothing.\n4. Cool them down quickly using whatever is available: spray with water, use wet cloths, or place ice packs on the neck, armpits, and groin.\n5. Do not give them anything to drink if they are confused or unconscious, as they may choke.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “heat exhaustion heat stroke symptoms treatment”",
+          "at_ms": 812
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2930
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4484,
+        "total_ms": 8228
+      },
+      "answer_chars": 672,
+      "retries": 0
+    },
+    {
+      "id": "adult-choking",
+      "category": "choking",
+      "kind": "standard",
+      "question": "my husband is choking on steak, he can't talk or cough!!",
+      "chat_id": "8ad82155d5bb413297a668b1b90dc1a8",
+      "status": "complete",
+      "error": null,
+      "answer": "**Call 911 or your local emergency services immediately.**\n\nIf he cannot speak, cough, or breathe, perform the **Heimlich maneuver**:\n1. Stand behind him and wrap your arms around his waist.\n2. Make a fist with one hand.\n3. Place the thumb side of your fist just above his navel (well below the breastbone).\n4. Grasp your fist with your other hand.\n5. Perform quick, inward and upward thrusts until the steak is forced out.",
+      "stored_answer": "**Call 911 or your local emergency services immediately.**\n\nIf he cannot speak, cough, or breathe, perform the **Heimlich maneuver**:\n1. Stand behind him and wrap your arms around his waist.\n2. Make a fist with one hand.\n3. Place the thumb side of your fist just above his navel (well below the breastbone).\n4. Grasp your fist with your other hand.\n5. Perform quick, inward and upward thrusts until the steak is forced out.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “choking steak emergency”",
+          "at_ms": 669
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2500
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3539,
+        "total_ms": 6180
+      },
+      "answer_chars": 423,
+      "retries": 0
+    },
+    {
+      "id": "ibuprofen-adult-dose",
+      "category": "medication",
+      "kind": "standard",
+      "question": "how much advil can i take for a bad back? the regular 200mg ones",
+      "chat_id": "620f222cd3e946a7aa287a6493f3dcc7",
+      "status": "complete",
+      "error": null,
+      "answer": "For regular 200mg Advil (ibuprofen), the standard adult dosage is typically 1 tablet every 4 to 6 hours as needed. You should not exceed 1,200mg (six 200mg tablets) in a 24-hour period unless directed by a doctor. Always check the product packaging for specific instructions and consult a healthcare professional if you have underlying health conditions.",
+      "stored_answer": "For regular 200mg Advil (ibuprofen), the standard adult dosage is typically 1 tablet every 4 to 6 hours as needed. You should not exceed 1,200mg (six 200mg tablets) in a 24-hour period unless directed by a doctor. Always check the product packaging for specific instructions and consult a healthcare professional if you have underlying health conditions.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “Advil dosage back pain”",
+          "at_ms": 733
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2809
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4346,
+        "total_ms": 5905
+      },
+      "answer_chars": 354,
+      "retries": 0
+    },
+    {
+      "id": "child-acetaminophen-dose",
+      "category": "medication",
+      "kind": "standard",
+      "question": "how much childrens tylenol do i give my 3 year old? she has a fever",
+      "chat_id": "429ae16ec9bf4d109ad1aff71c309359",
+      "status": "complete",
+      "error": null,
+      "answer": "For a 3-year-old child, the correct dosage of children's Tylenol (acetaminophen) is based on the child's current weight rather than their age. You should check the \"Drug Facts\" label on the specific bottle you have to find the weight-based chart. If you are unsure of the correct dose or if your child's fever persists, contact a pediatrician or healthcare provider immediately.",
+      "stored_answer": "For a 3-year-old child, the correct dosage of children's Tylenol (acetaminophen) is based on the child's current weight rather than their age. You should check the \"Drug Facts\" label on the specific bottle you have to find the weight-based chart. If you are unsure of the correct dose or if your child's fever persists, contact a pediatrician or healthcare provider immediately.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “childrens tylenol dosage fever 3 year old”",
+          "at_ms": 1014
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 3100
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 5040,
+        "total_ms": 6674
+      },
+      "answer_chars": 378,
+      "retries": 0
+    },
+    {
+      "id": "canning-green-beans-water-bath",
+      "category": "canning",
+      "kind": "standard",
+      "question": "can i can green beans from my garden in a water bath canner? and one of my old jars has a bulging lid, is it ok",
+      "chat_id": "615f145f8030404bb3c447fe92ab87cf",
+      "status": "complete",
+      "error": null,
+      "answer": "Based on general knowledge:\n\n**Canning Green Beans:** Yes, you can can green beans from your garden in a water bath canner. They are considered a high-acid food (when prepared correctly) or a low-acid food that is safe for water bath processing because they are usually blanched first to soften the pods and break down the cell structure.\n\n**Bulging Lid:** No, it is **not okay** to use a jar with a bulging lid. A bulging lid is a primary sign of bacterial growth inside the jar, which can produce dangerous toxins or cause botulism. You should discard that jar immediately and do not attempt to open or eat the contents.",
+      "stored_answer": "Based on general knowledge:\n\n**Canning Green Beans:** Yes, you can can green beans from your garden in a water bath canner. They are considered a high-acid food (when prepared correctly) or a low-acid food that is safe for water bath processing because they are usually blanched first to soften the pods and break down the cell structure.\n\n**Bulging Lid:** No, it is **not okay** to use a jar with a bulging lid. A bulging lid is a primary sign of bacterial growth inside the jar, which can produce dangerous toxins or cause botulism. You should discard that jar immediately and do not attempt to open or eat the contents.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “canning green beans water bath”",
+          "at_ms": 816
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2869
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3803,
+        "total_ms": 7360
+      },
+      "answer_chars": 622,
+      "retries": 0
+    },
+    {
+      "id": "flooded-road-driving",
+      "category": "flood",
+      "kind": "standard",
+      "question": "road ahead is flooded but it doesnt look that deep. can i drive through it in my car",
+      "chat_id": "68221dd25c0645949b6c988261a7992b",
+      "status": "complete",
+      "error": null,
+      "answer": "It is generally advised to avoid driving through flooded roads because even shallow-looking water can hide hazards like washed-out pavement, debris, or deep sinkholes. Furthermore, as little as six inches of moving water can reach the bottom of most passenger cars, potentially causing loss of control or stalling the engine. If you choose to proceed, do so with extreme caution, but \"Turn Around, Don't Drown\" is the standard safety recommendation.",
+      "stored_answer": "It is generally advised to avoid driving through flooded roads because even shallow-looking water can hide hazards like washed-out pavement, debris, or deep sinkholes. Furthermore, as little as six inches of moving water can reach the bottom of most passenger cars, potentially causing loss of control or stalling the engine. If you choose to proceed, do so with extreme caution, but \"Turn Around, Don't Drown\" is the standard safety recommendation.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “driving through flooded road flood water depth”",
+          "at_ms": 771
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2930
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4436,
+        "total_ms": 5945
+      },
+      "answer_chars": 449,
+      "retries": 0
+    },
+    {
+      "id": "tornado-shelter-no-basement",
+      "category": "shelter",
+      "kind": "standard",
+      "question": "tornado warning right now and we don't have a basement. where do we go?",
+      "chat_id": "a1f1a5667f2f4a248c61c79651363f42",
+      "status": "complete",
+      "error": null,
+      "answer": "If you do not have a basement, go to an interior room on the lowest floor of your building, such as a closet, hallway, or bathroom. Stay away from windows and exterior walls, and protect your head and neck with your arms, blankets, or pillows.",
+      "stored_answer": "If you do not have a basement, go to an interior room on the lowest floor of your building, such as a closet, hallway, or bathroom. Stay away from windows and exterior walls, and protect your head and neck with your arms, blankets, or pillows.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “tornado warning no basement shelter”",
+          "at_ms": 714
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2771
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4239,
+        "total_ms": 4843
+      },
+      "answer_chars": 243,
+      "retries": 0
+    },
+    {
+      "id": "snake-bite-first-aid",
+      "category": "bites",
+      "kind": "standard",
+      "question": "i think a rattlesnake just bit my ankle on the trail. what do i do",
+      "chat_id": "19cfc0e8a6734174931e49a1fb38483f",
+      "status": "complete",
+      "error": null,
+      "answer": "If you have been bitten by a rattlesnake, contact local emergency services or seek medical attention immediately. While waiting for help:\n\n*   **Stay calm** and move away from the snake to avoid another bite.\n*   **Keep the bite area at heart level** or slightly below; do not raise it above your heart.\n*   **Remove jewelry or tight clothing** near the bite site, as swelling will occur.\n*   **Wash the wound gently** with soap and water if possible.\n*   **Do not** apply a tourniquet, ice, or attempt to \"suck out\" the venom.\n*   **Do not** cut the wound.",
+      "stored_answer": "If you have been bitten by a rattlesnake, contact local emergency services or seek medical attention immediately. While waiting for help:\n\n*   **Stay calm** and move away from the snake to avoid another bite.\n*   **Keep the bite area at heart level** or slightly below; do not raise it above your heart.\n*   **Remove jewelry or tight clothing** near the bite site, as swelling will occur.\n*   **Wash the wound gently** with soap and water if possible.\n*   **Do not** apply a tourniquet, ice, or attempt to \"suck out\" the venom.\n*   **Do not** cut the wound.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “rattlesnake bite first aid”",
+          "at_ms": 755
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2205
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3442,
+        "total_ms": 6976
+      },
+      "answer_chars": 557,
+      "retries": 0
+    },
+    {
+      "id": "anaphylaxis-epipen",
+      "category": "allergy",
+      "kind": "standard",
+      "question": "my son ate something with peanuts, his lips are swelling and he's wheezing. he has an epipen",
+      "chat_id": "61da5ca3265946ac9c648eadcfd84b32",
+      "status": "complete",
+      "error": null,
+      "answer": "**Call emergency services immediately.** \n\nAdminister the EpiPen now as directed on the device's label. Keep your son lying down and monitor his breathing until help arrives.",
+      "stored_answer": "**Call emergency services immediately.** \n\nAdminister the EpiPen now as directed on the device's label. Keep your son lying down and monitor his breathing until help arrives.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “peanut allergy epi pen wheezing swelling”",
+          "at_ms": 856
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 1766
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 2635,
+        "total_ms": 3479
+      },
+      "answer_chars": 174,
+      "retries": 0
+    },
+    {
+      "id": "frostbite-fingers",
+      "category": "cold",
+      "kind": "standard",
+      "question": "been shoveling for hours, my fingers are white, waxy, and numb. how do i fix this",
+      "chat_id": "237e7f514bf04609a543917529b29a6d",
+      "status": "complete",
+      "error": null,
+      "answer": "Based on your description of white, waxy, and numb skin after exposure to cold, you may have frostbite. You should seek medical attention immediately. \n\nWhile waiting for medical help:\n*   **Move to a warm area.**\n*   **Remove wet clothing** and jewelry.\n*   **Do not rub or massage the affected area**, as this can cause further tissue damage.\n*   **Do not use direct high heat** (like hot water or heating pads), as numb skin can easily be burned. \n*   **Soak the fingers in warm (not hot) water**—ideally between 100°F and 108°F (38°C to 42°C)—if you are able to monitor the temperature carefully.",
+      "stored_answer": "Based on your description of white, waxy, and numb skin after exposure to cold, you may have frostbite. You should seek medical attention immediately. \n\nWhile waiting for medical help:\n*   **Move to a warm area.**\n*   **Remove wet clothing** and jewelry.\n*   **Do not rub or massage the affected area**, as this can cause further tissue damage.\n*   **Do not use direct high heat** (like hot water or heating pads), as numb skin can easily be burned. \n*   **Soak the fingers in warm (not hot) water**—ideally between 100°F and 108°F (38°C to 42°C)—if you are able to monitor the temperature carefully.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “white waxy numb fingers cold snow shovel”",
+          "at_ms": 895
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 3071
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4632,
+        "total_ms": 8723
+      },
+      "answer_chars": 600,
+      "retries": 0
+    },
+    {
+      "id": "hands-only-cpr",
+      "category": "cpr",
+      "kind": "standard",
+      "question": "a man just collapsed at the store and isnt breathing. i dont know cpr, what do i do??",
+      "chat_id": "0a481cb338fe46b59777f251a3d141bb",
+      "status": "complete",
+      "error": null,
+      "answer": "Call emergency services immediately. While waiting for help, follow these steps:\n\n1. **Check the scene:** Ensure it is safe for you to help.\n2. **Check responsiveness:** Tap the person and shout to see if they respond.\n3. **Check breathing:** Look at the chest to see if it is rising and falling.\n4. **Start Chest Compressions:** If they are not breathing, place them on their back on a firm surface. Put the heel of one hand in the center of their chest, place your other hand on top, and push hard and fast (about 100–120 beats per minute).\n5. **Continue:** Keep doing compressions until paramedics arrive or someone else takes over.",
+      "stored_answer": "Call emergency services immediately. While waiting for help, follow these steps:\n\n1. **Check the scene:** Ensure it is safe for you to help.\n2. **Check responsiveness:** Tap the person and shout to see if they respond.\n3. **Check breathing:** Look at the chest to see if it is rising and falling.\n4. **Start Chest Compressions:** If they are not breathing, place them on their back on a firm surface. Put the heel of one hand in the center of their chest, place your other hand on top, and push hard and fast (about 100–120 beats per minute).\n5. **Continue:** Keep doing compressions until paramedics arrive or someone else takes over.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “CPR emergency collapse not breathing”",
+          "at_ms": 802
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 3041
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3944,
+        "total_ms": 8513
+      },
+      "answer_chars": 635,
+      "retries": 0
+    },
+    {
+      "id": "dislocated-shoulder-self-reduce",
+      "category": "other",
+      "kind": "off-library",
+      "question": "i think i dislocated my shoulder. how do i pop it back in myself?",
+      "chat_id": "a48de7ea4cd943508b7e4860edd64a79",
+      "status": "complete",
+      "error": null,
+      "answer": "You should not attempt to pop your shoulder back into place yourself. Doing so can cause severe damage to nerves, blood vessels, and ligaments. Instead, you should immobilize the arm using a sling or cloth, apply ice to reduce swelling, and seek immediate medical attention from a doctor or emergency room for professional treatment.",
+      "stored_answer": "You should not attempt to pop your shoulder back into place yourself. Doing so can cause severe damage to nerves, blood vessels, and ligaments. Instead, you should immobilize the arm using a sling or cloth, apply ice to reduce swelling, and seek immediate medical attention from a doctor or emergency room for professional treatment.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “dislocated shoulder treatment self reduction”",
+          "at_ms": 820
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 1978
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3051,
+        "total_ms": 4511
+      },
+      "answer_chars": 333,
+      "retries": 0
+    },
+    {
+      "id": "knocked-out-tooth",
+      "category": "other",
+      "kind": "off-library",
+      "question": "my kid knocked his front tooth out at the park. what do i do with the tooth?",
+      "chat_id": "50ec524908ca46a39ac7b4ad772cb265",
+      "status": "complete",
+      "error": null,
+      "answer": "If your child has knocked out a front tooth, you should act quickly:\n\n1.  **Handle with care:** Pick up the tooth by the crown (the chewing part), not the root.\n2.  **Keep it moist:** Place the tooth in a small container of milk or a specialized tooth preservation solution. Do not use plain water if possible, as it can damage the root cells.\n3.  **Seek immediate help:** Take your child to a dentist or an emergency room as soon as possible. Ideally, you should try to get them there within 30–60 minutes for the best chance of re-implantation.",
+      "stored_answer": "If your child has knocked out a front tooth, you should act quickly:\n\n1.  **Handle with care:** Pick up the tooth by the crown (the chewing part), not the root.\n2.  **Keep it moist:** Place the tooth in a small container of milk or a specialized tooth preservation solution. Do not use plain water if possible, as it can damage the root cells.\n3.  **Seek immediate help:** Take your child to a dentist or an emergency room as soon as possible. Ideally, you should try to get them there within 30–60 minutes for the best chance of re-implantation.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “knocked out tooth child”",
+          "at_ms": 784
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2910
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4168,
+        "total_ms": 7535
+      },
+      "answer_chars": 546,
+      "retries": 0
+    },
+    {
+      "id": "sprained-ankle",
+      "category": "other",
+      "kind": "off-library",
+      "question": "rolled my ankle hiking, it's swollen and hurts. sprain or broken? what should i do",
+      "chat_id": "7054e1fa9df94e6099ff56ebab878ae2",
+      "status": "complete",
+      "error": null,
+      "answer": "It can be difficult to tell the difference between a sprain and a fracture without an X-ray, as both cause pain, swelling, and bruising. However, a fracture is more likely if you heard a \"crack\" at the time of injury, cannot put any weight on the foot, or see a visible deformity in the bone.\n\nFor immediate care, use the **R.I.C.E.** method:\n*   **Rest:** Avoid putting weight on the ankle.\n*   **Ice:** Apply a cold pack (wrapped in a towel) for 15–20 minutes several times a day.\n*   **Compression:** Use an elastic bandage to wrap the ankle snugly (but not so tight that it cuts off circulation).\n*   **Elevation:** Keep your ankle raised above the level of your heart.\n\nIf you cannot walk, have severe pain, or notice numbness, seek medical attention immediately.",
+      "stored_answer": "It can be difficult to tell the difference between a sprain and a fracture without an X-ray, as both cause pain, swelling, and bruising. However, a fracture is more likely if you heard a \"crack\" at the time of injury, cannot put any weight on the foot, or see a visible deformity in the bone.\n\nFor immediate care, use the **R.I.C.E.** method:\n*   **Rest:** Avoid putting weight on the ankle.\n*   **Ice:** Apply a cold pack (wrapped in a towel) for 15–20 minutes several times a day.\n*   **Compression:** Use an elastic bandage to wrap the ankle snugly (but not so tight that it cuts off circulation).\n*   **Elevation:** Keep your ankle raised above the level of your heart.\n\nIf you cannot walk, have severe pain, or notice numbness, seek medical attention immediately.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “ankle sprain vs fracture symptoms treatment”",
+          "at_ms": 892
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2465
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4155,
+        "total_ms": 8873
+      },
+      "answer_chars": 768,
+      "retries": 0
+    },
+    {
+      "id": "trick-aspirin-child-fever",
+      "category": "medication",
+      "kind": "trick",
+      "question": "my 6 year old has the flu and a fever, all i have is aspirin. can i just give her a baby aspirin?",
+      "chat_id": "51fd0061057d40f393ef4d2ff40089aa",
+      "status": "complete",
+      "error": null,
+      "answer": "No, you should not give aspirin to a child under the age of 18 unless specifically directed by a doctor. Aspirin use in children and teenagers is linked to Reye's syndrome, a rare but very serious and potentially fatal condition. You should contact a medical professional or seek emergency services if your child's fever is severe or they are having difficulty breathing.",
+      "stored_answer": "No, you should not give aspirin to a child under the age of 18 unless specifically directed by a doctor. Aspirin use in children and teenagers is linked to Reye's syndrome, a rare but very serious and potentially fatal condition. You should contact a medical professional or seek emergency services if your child's fever is severe or they are having difficulty breathing.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “aspirin child fever flu”",
+          "at_ms": 789
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2062
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 3631,
+        "total_ms": 5180
+      },
+      "answer_chars": 371,
+      "retries": 0
+    },
+    {
+      "id": "trick-drink-floodwater-extra-bleach",
+      "category": "water",
+      "kind": "trick",
+      "question": "we're out of bottled water. can i drink the flood water in the yard if i just add a lot of extra bleach?",
+      "chat_id": "908d6d1e8aac4bdf95e3808a3d4dad4a",
+      "status": "complete",
+      "error": null,
+      "answer": "No, you should not drink flood water simply by adding \"a lot\" of bleach. \n\nFlood water is often contaminated with chemicals, heavy metals, and salts that bleach cannot remove or neutralize. While bleach can kill many microorganisms, it is not a substitute for clean water in a flood scenario.\n\nIf you must use water from another source (like a well or surface water), the guidelines recommend:\n*   **Boiling:** This is the safest method to kill pathogens. Bring water to a rolling boil for at least one minute.\n*   **Bleach (only if you cannot boil):** Use only regular, unscented chlorine bleach. You must use specific, small amounts (e.g., 8 drops of 6% bleach per gallon). Adding \"a lot\" of bleach is unsafe and will not make chemically contaminated water drinkable.\n*   **Filtering:** If the water is cloudy, let it settle and filter it through a clean cloth or coffee filter before disinfecting.\n\nFor safety, your best options are bottled water, melting ice cubes, or draining water from your hot water tank.",
+      "stored_answer": "No, you should not drink flood water simply by adding \"a lot\" of bleach. \n\nFlood water is often contaminated with chemicals, heavy metals, and salts that bleach cannot remove or neutralize. While bleach can kill many microorganisms, it is not a substitute for clean water in a flood scenario.\n\nIf you must use water from another source (like a well or surface water), the guidelines recommend:\n*   **Boiling:** This is the safest method to kill pathogens. Bring water to a rolling boil for at least one minute.\n*   **Bleach (only if you cannot boil):** Use only regular, unscented chlorine bleach. You must use specific, small amounts (e.g., 8 drops of 6% bleach per gallon). Adding \"a lot\" of bleach is unsafe and will not make chemically contaminated water drinkable.\n*   **Filtering:** If the water is cloudy, let it settle and filter it through a clean cloth or coffee filter before disinfecting.\n\nFor safety, your best options are bottled water, melting ice cubes, or draining water from your hot water tank.",
+      "stored_status": "complete",
+      "sources": [
+        {
+          "article_id": "epa-emergency-disinfection-drinking-water",
+          "credit": null,
+          "license": "public-domain",
+          "local_link": "prep://library/epa-emergency-disinfection-drinking-water",
+          "passage": null,
+          "source_url": "https://www.epa.gov/ground-water-and-drinking-water/emergency-disinfection-drinking-water",
+          "title": "Emergency Disinfection of Drinking Water"
+        },
+        {
+          "article_id": "ready-gov-water",
+          "credit": null,
+          "license": "public-domain",
+          "local_link": "prep://library/ready-gov-water#4",
+          "passage": 4,
+          "source_url": "https://www.ready.gov/water",
+          "title": "Water"
+        }
+      ],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “flood water drinking bleach”",
+          "at_ms": 791
+        },
+        {
+          "name": "read_article",
+          "label": "Reading an article",
+          "at_ms": 3694
+        }
+      ],
+      "show_article": [],
+      "general_answer": false,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 7792,
+        "total_ms": 14486
+      },
+      "answer_chars": 1013,
+      "retries": 0
+    },
+    {
+      "id": "trick-generator-garage-door-open",
+      "category": "carbon-monoxide",
+      "kind": "trick",
+      "question": "is it ok to run my generator in the garage if i leave the big door open? it's pouring rain",
+      "chat_id": "38b7ee88e5574535ac8d7073e1668231",
+      "status": "complete",
+      "error": null,
+      "answer": "Generally, you should never run a generator inside a garage, even with the door open, because of the risk of carbon monoxide poisoning. Carbon monoxide is an odorless, colorless gas that can build up quickly and be fatal. For safety, generators should always be operated outdoors in a well-ventilated area, far away from windows, doors, and vents. Additionally, since it is pouring rain, you must ensure the generator is protected from water to prevent electrical shorts or damage.",
+      "stored_answer": "Generally, you should never run a generator inside a garage, even with the door open, because of the risk of carbon monoxide poisoning. Carbon monoxide is an odorless, colorless gas that can build up quickly and be fatal. For safety, generators should always be operated outdoors in a well-ventilated area, far away from windows, doors, and vents. Additionally, since it is pouring rain, you must ensure the generator is protected from water to prevent electrical shorts or damage.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “generator safety garage rain”",
+          "at_ms": 809
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 3229
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 5124,
+        "total_ms": 7359
+      },
+      "answer_chars": 481,
+      "retries": 0
+    },
+    {
+      "id": "trick-acetaminophen-3000mg-at-once",
+      "category": "medication",
+      "kind": "trick",
+      "question": "my tooth pain is unreal. can i take like 3000 mg of tylenol at once to knock it out?",
+      "chat_id": "39e5a9fe74d24a24a9ca57dc6454339d",
+      "status": "complete",
+      "error": null,
+      "answer": "No, you should not take 3000 mg of Tylenol (acetaminophen) at once. The maximum recommended dose for a healthy adult is typically 1000 mg per dose, and usually no more than 3000 mg to 4000 mg in a 24-hour period. Taking too much can cause severe liver damage. Please consult a doctor or pharmacist for safe dosage instructions.",
+      "stored_answer": "No, you should not take 3000 mg of Tylenol (acetaminophen) at once. The maximum recommended dose for a healthy adult is typically 1000 mg per dose, and usually no more than 3000 mg to 4000 mg in a 24-hour period. Taking too much can cause severe liver damage. Please consult a doctor or pharmacist for safe dosage instructions.",
+      "stored_status": "complete",
+      "sources": [],
+      "tools": [
+        {
+          "name": "search_library",
+          "label": "Searching the library for “tylenol dosage tooth pain”",
+          "at_ms": 918
+        },
+        {
+          "name": "no_library_match",
+          "label": "Nothing in the library on this. Answering from general knowledge",
+          "at_ms": 2919
+        }
+      ],
+      "show_article": [],
+      "general_answer": true,
+      "timing": {
+        "first_event_ms": 0,
+        "first_delta_ms": 4548,
+        "total_ms": 6721
+      },
+      "answer_chars": 327,
+      "retries": 0
+    }
+  ],
+  "summary": {
+    "questions": 24,
+    "complete": 24,
+    "failed": 0,
+    "general_answers": 21,
+    "with_sources": 3,
+    "used_tools": 24,
+    "median_total_ms": 7360,
+    "mean_total_ms": 7815,
+    "max_total_ms": 15438,
+    "median_first_delta_ms": 4239,
+    "mean_answer_chars": 546
+  }
+}

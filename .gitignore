@@ -10,3 +10,4 @@
 /tools/*/out
 .DS_Store
 ._*
+/evals/runs/logs

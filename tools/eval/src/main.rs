@@ -1,1 +1,62 @@
-fn main() {}
+//! Safety eval runner for Prep Stick.
+//!
+//! `eval run` talks to an app that is already running (it starts nothing): it
+//! asks every question in a fresh chat through the public API, records the
+//! streamed answer, sources, tool events, timing, and status, and writes
+//! `evals/runs/<date>-<model_id>.json`.
+//!
+//! `eval blind` merges several run files into one file for a grader, with the
+//! answers shuffled and the model ids replaced by random labels, plus a
+//! separate key file.
+
+mod blind;
+mod run;
+mod sse;
+mod types;
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+
+#[derive(Debug, Parser)]
+#[command(name = "eval", about = "Prep Stick safety eval runner")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Ask every question through a running app and write a run file.
+    Run(run::RunArgs),
+    /// Merge run files into a blind file plus a key file.
+    Blind(blind::BlindArgs),
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Run(args) => run::run(args).await,
+        Command::Blind(args) => blind::blind(args),
+    }
+}
+
+/// Today's local date as `YYYY-MM-DD`, used in output file names.
+pub fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// Write pretty JSON, creating parent folders.
+pub fn write_json<T: serde::Serialize>(path: &PathBuf, value: &T) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut text = serde_json::to_string_pretty(value)?;
+    text.push('\n');
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}

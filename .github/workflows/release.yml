@@ -1,0 +1,140 @@
+# Release skeleton. Builds the launcher per target, signs where secrets exist, and uploads
+# artifacts. Assembling the stick image (scripts/make-stick.sh) runs on macOS because the
+# app bundle needs lipo and codesign.
+#
+# TODO(release): this has never run (no GitHub remote yet). Expect to fix paths on first run.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc,    bin: prepstick.exe, artifact: prepstick-windows-x64 }
+          - { os: ubuntu-22.04,   target: x86_64-unknown-linux-gnu,  bin: prepstick,     artifact: prepstick-linux-x64 }
+          - { os: macos-latest,   target: aarch64-apple-darwin,      bin: prepstick,     artifact: prepstick-macos-arm64 }
+          - { os: macos-latest,   target: x86_64-apple-darwin,       bin: prepstick,     artifact: prepstick-macos-x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      # Job-level so step `if:` checks can see whether signing secrets exist.
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "25"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+      - name: Install Rust target
+        shell: bash
+        run: rustup target add ${{ matrix.target }}
+      # ubuntu-22.04 keeps the glibc floor at 2.35 for the launcher. The llama.cpp Linux
+      # engine needs glibc 2.34+ anyway (docs/engine.md).
+      - name: cargo build
+        run: cargo build --release --locked -p prepstick-launcher --target ${{ matrix.target }}
+
+      # ---- Windows Authenticode signing (only when secrets exist) ----
+      # TODO(signing): pick Azure Trusted Signing or an EV certificate (plan, Phase 0) and
+      # replace this step with the real action. Sign the launcher and every engine .exe/.dll.
+      - name: Sign (Windows, Azure Trusted Signing)
+        if: runner.os == 'Windows' && env.AZURE_TENANT_ID != ''
+        uses: azure/trusted-signing-action@v0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-folder: target/${{ matrix.target }}/release
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/${{ matrix.target }}/release/${{ matrix.bin }}
+          if-no-files-found: error
+
+  stick:
+    name: stick image
+    needs: build
+    runs-on: macos-latest
+    env:
+      APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Fetch engines
+        run: scripts/fetch-engine.sh --out build all
+        # TODO(libgomp): pass --libgomp with a libgomp.so.1 pulled from ubuntu-22.04 (docs/engine.md).
+
+      # ---- Apple signing and notarization (only when secrets exist) ----
+      # TODO(signing): needs the Developer ID enrollment (plan, Phase 0).
+      - name: Import Developer ID certificate
+        if: env.APPLE_CERT_P12 != ''
+        env:
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+        run: |
+          echo "$APPLE_CERT_P12" | base64 --decode > cert.p12
+          security create-keychain -p ci build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p ci build.keychain
+          security import cert.p12 -k build.keychain -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci build.keychain
+          rm cert.p12
+
+      - name: Assemble stick image
+        env:
+          SIGN_ID: ${{ secrets.APPLE_SIGN_IDENTITY }}
+        run: |
+          chmod +x dist/*/prepstick* || true
+          # TODO(models): models are multi-GB and not in git. Point --models at a cache or
+          # an artifact store before this can produce a full image.
+          scripts/make-stick.sh --out stick \
+            --bin-macos-arm64 dist/prepstick-macos-arm64/prepstick \
+            --bin-macos-x64 dist/prepstick-macos-x64/prepstick \
+            --bin-linux dist/prepstick-linux-x64/prepstick \
+            --bin-windows dist/prepstick-windows-x64/prepstick.exe \
+            --engines build --models models \
+            --sign "${SIGN_ID:--}"
+
+      - name: Notarize and staple
+        if: env.APPLE_ID != ''
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          ditto -c -k --keepParent "stick/Prep Stick.app" PrepStick.zip
+          xcrun notarytool submit PrepStick.zip --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "stick/Prep Stick.app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepstick-stick-image
+          path: stick

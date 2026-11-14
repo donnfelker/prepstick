@@ -3,6 +3,7 @@
 
 import { ApiError } from './api';
 import type { Here, MapPacks, Pin, PinFile, Place, SpotResponse } from './types';
+import { routeQuery, type Profile, type RouteResponse } from './directions';
 
 async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', signal, headers: {} };
@@ -43,6 +44,8 @@ export const mapsApi = {
       signal,
     ),
   spot: (lat: number, lon: number) => call<SpotResponse>('GET', `/api/maps/spot?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}`),
+  route: (from: { lat: number; lon: number }, to: { lat: number; lon: number }, profile: Profile, signal?: AbortSignal) =>
+    call<RouteResponse>('GET', `/api/maps/route?${routeQuery(from, to, profile)}`, undefined, signal),
   pins: () => call<PinFile>('GET', '/api/maps/pins'),
   addPin: (p: { name: string; note?: string; lat: number; lon: number }) => call<Pin>('POST', '/api/maps/pins', p),
   updatePin: (id: string, p: Partial<{ name: string; note: string; lat: number; lon: number }>) =>

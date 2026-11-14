@@ -308,6 +308,8 @@ export interface MapRegion {
   center: [number, number] | null;
   layers: MapLayer[];
   gazetteer: { file: string; size_bytes: number; place_count: number } | null;
+  /** Road graph for directions. Older servers omit it. */
+  roads?: { file: string; size_bytes: number } | null;
   size_bytes: number;
   attribution: string[];
 }
@@ -376,4 +378,14 @@ export interface ShowPlace {
   lat: number;
   lon: number;
   zoom: number;
+  /** Set by get_directions: link to the route instead of the place. */
+  route?: {
+    /** [lat, lon] */
+    from: [number, number];
+    from_name: string;
+    to: [number, number];
+    profile: 'car' | 'foot';
+    distance_m: number;
+    time_s: number;
+  } | null;
 }

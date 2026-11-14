@@ -40,6 +40,16 @@
     type Toggles,
   } from '../lib/mapstyle';
   import { ElevationSampler, formatElevation } from '../lib/elevation';
+  import PlaceField from '../components/PlaceField.svelte';
+  import {
+    ROUTE_NOTICE,
+    offRoadNotes,
+    routeSummary,
+    stepDistance,
+    type Endpoint,
+    type Profile,
+    type RouteResponse,
+  } from '../lib/directions';
   import { distanceM, formatDistance, pathLengthM, type LonLat } from '../lib/measure';
 
   let { focus }: { focus: MapFocus } = $props();
@@ -54,7 +64,7 @@
   let pins = $state<Pin[]>([]);
   let here = $state<Here | null>(null);
   let toggles = $state<Toggles>(loadToggles());
-  let panel = $state<'layers' | 'pins' | 'spot' | null>(null);
+  let panel = $state<'layers' | 'pins' | 'spot' | 'directions' | null>(null);
   let mode = $state<'pin' | 'here' | null>(null);
   let draft = $state<{ lat: number; lon: number; name: string; note: string } | null>(null);
   let actionError = $state<string | null>(null);
@@ -68,6 +78,17 @@
   let measuring = $state(false);
   let ruler = $state<LonLat[]>([]);
   const rulerTotal = $derived(pathLengthM(ruler));
+  // Directions.
+  let dirFrom = $state<Endpoint | null>(null);
+  let dirTo = $state<Endpoint | null>(null);
+  let dirProfile = $state<Profile>('car');
+  let route = $state<RouteResponse | null>(null);
+  let routing = $state(false);
+  let routeError = $state<string | null>(null);
+  let picking = $state<'from' | 'to' | null>(null);
+  let stepIndex = $state<number | null>(null);
+  let routeAbort: AbortController | null = null;
+  const hasRoads = $derived(regions.some((r) => !!r.roads));
   // "Ask about this spot".
   let spotFacts = $state<SpotFacts | null>(null);
   let spotLoading = $state(false);
@@ -138,9 +159,130 @@
     return fc(features);
   }
 
+  function routeData() {
+    const features: Feature[] = [];
+    if (route) {
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: route.line }, properties: {} });
+      const first = route.line[0];
+      const last = route.line[route.line.length - 1];
+      if (first) features.push(point(first[0], first[1], { role: 'start' }));
+      if (last) features.push(point(last[0], last[1], { role: 'end' }));
+      const s = stepIndex !== null ? route.steps[stepIndex] : null;
+      if (s) features.push(point(s.lon, s.lat, { role: 'step' }));
+    } else {
+      if (dirFrom) features.push(point(dirFrom.lon, dirFrom.lat, { role: 'start' }));
+      if (dirTo) features.push(point(dirTo.lon, dirTo.lat, { role: 'end' }));
+    }
+    return fc(features);
+  }
+
+  function openDirections() {
+    setMeasuring(false);
+    mode = null;
+    draft = null;
+    panel = 'directions';
+  }
+
+  function setEnd(which: 'from' | 'to', e: Endpoint | null) {
+    if (which === 'from') dirFrom = e;
+    else dirTo = e;
+    picking = null;
+    route = null;
+    stepIndex = null;
+    routeError = null;
+    setData('route', routeData());
+    if (dirFrom && dirTo) void getRoute();
+  }
+
+  function swapEnds() {
+    const f = dirFrom;
+    dirFrom = dirTo;
+    dirTo = f;
+    route = null;
+    stepIndex = null;
+    setData('route', routeData());
+    if (dirFrom && dirTo) void getRoute();
+  }
+
+  function setProfile(p: Profile) {
+    dirProfile = p;
+    if (dirFrom && dirTo) void getRoute();
+  }
+
+  async function getRoute() {
+    if (!dirFrom || !dirTo) return;
+    routeAbort?.abort();
+    const ctl = new AbortController();
+    routeAbort = ctl;
+    routing = true;
+    routeError = null;
+    stepIndex = null;
+    try {
+      route = await mapsApi.route(dirFrom, dirTo, dirProfile, ctl.signal);
+      setData('route', routeData());
+      fitRoute();
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      route = null;
+      routeError = e instanceof Error ? e.message : String(e);
+      setData('route', routeData());
+    } finally {
+      if (routeAbort === ctl) routing = false;
+    }
+  }
+
+  function fitRoute() {
+    if (!map || !route || !route.line.length) return;
+    let [w, s, e, n] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [lon, lat] of route.line) {
+      w = Math.min(w, lon);
+      e = Math.max(e, lon);
+      s = Math.min(s, lat);
+      n = Math.max(n, lat);
+    }
+    const narrow = (container?.clientWidth ?? 0) <= 600;
+    const h = container?.clientHeight ?? 400;
+    const padding = narrow
+      ? { top: 30, left: 30, right: 30, bottom: Math.round(h * 0.55) + 20 }
+      : { top: 40, bottom: 40, right: 60, left: 340 };
+    map.fitBounds(
+      [
+        [w, s],
+        [e, n],
+      ],
+      { padding, maxZoom: 16, duration: 400 },
+    );
+  }
+
+  function showStep(i: number) {
+    if (!route) return;
+    const n = route.steps.length;
+    stepIndex = Math.max(0, Math.min(n - 1, i));
+    const st = route.steps[stepIndex];
+    setData('route', routeData());
+    map?.easeTo({ center: [st.lon, st.lat], zoom: Math.max(map.getZoom(), 15) });
+  }
+
+  function clearRoute() {
+    routeAbort?.abort();
+    route = null;
+    dirFrom = null;
+    dirTo = null;
+    stepIndex = null;
+    routeError = null;
+    picking = null;
+    setData('route', routeData());
+  }
+
+  function mapCenter() {
+    const c = map?.getCenter();
+    return c ? { lat: c.lat, lon: c.lng } : null;
+  }
+
   function setMeasuring(on: boolean) {
     measuring = on;
     if (on) {
+      picking = null;
       mode = null;
       draft = null;
       popup?.remove();
@@ -172,6 +314,7 @@
       here: hereData(),
       focus: focusData(),
       ruler: rulerData(),
+      route: routeData(),
     });
   }
 
@@ -283,7 +426,17 @@
       if (start.lat === null && !here && bounds) map.fitBounds(bounds, { padding: 20, duration: 0 });
       const c = map.getCenter();
       void updateReadout(c.lng, c.lat);
+      // Opened from a chat answer with a route.
+      if (start.route) openRoute(start.route);
     });
+  }
+
+  function openRoute(r: NonNullable<MapFocus['route']>) {
+    panel = 'directions';
+    dirFrom = r.from;
+    dirTo = r.to;
+    dirProfile = r.profile;
+    void getRoute();
   }
 
   // Theme changes rebuild the style (sources stay cached).
@@ -291,6 +444,14 @@
     void theme;
     untrack(() => {
       if (map) map.setStyle(style());
+    });
+  });
+
+  // Chat links with a route while the map is already open: open directions.
+  $effect(() => {
+    const r = focus.route;
+    untrack(() => {
+      if (map?.loaded() && r) openRoute(r);
     });
   });
 
@@ -396,6 +557,18 @@
     box.append(el('p', `${lat.toFixed(5)}, ${lng.toFixed(5)}`, 'coords'));
     box.append(
       menuButton('Ask about this spot', () => void askAboutSpot(lng, lat)),
+      ...(hasRoads
+        ? [
+            menuButton('Directions from here', () => {
+              openDirections();
+              setEnd('from', { lat, lon: lng, label: `Point ${lat.toFixed(4)}, ${lng.toFixed(4)}` });
+            }),
+            menuButton('Directions to here', () => {
+              openDirections();
+              setEnd('to', { lat, lon: lng, label: `Point ${lat.toFixed(4)}, ${lng.toFixed(4)}` });
+            }),
+          ]
+        : []),
       menuButton('Measure from here', () => {
         setMeasuring(true);
         ruler = [[lng, lat]];
@@ -540,6 +713,10 @@
     popup?.remove();
     const { lng, lat } = e.lngLat;
     void updateReadout(lng, lat);
+    if (picking) {
+      setEnd(picking, { lat, lon: lng, label: `Point ${lat.toFixed(4)}, ${lng.toFixed(4)}` });
+      return;
+    }
     if (measuring) {
       ruler = [...ruler, [lng, lat]];
       setData('ruler', rulerData());
@@ -718,6 +895,9 @@
       </form>
       <div class="actions">
         <button type="button" class="btn small" aria-pressed={panel === 'layers'} onclick={() => (panel = panel === 'layers' ? null : 'layers')}>Layers</button>
+        {#if hasRoads}
+          <button type="button" class="btn small" aria-pressed={panel === 'directions'} onclick={() => (panel === 'directions' ? (panel = null) : openDirections())}>Directions</button>
+        {/if}
         <button type="button" class="btn small" aria-pressed={measuring} onclick={() => setMeasuring(!measuring)}>Measure</button>
         <button type="button" class="btn small" aria-pressed={mode === 'pin'} onclick={() => { setMeasuring(false); mode = mode === 'pin' ? null : 'pin'; draft = null; }}>Drop pin</button>
         <button type="button" class="btn small" aria-pressed={mode === 'here'} onclick={() => { setMeasuring(false); mode = mode === 'here' ? null : 'here'; }}>I’m here</button>
@@ -733,6 +913,13 @@
       <div class="hint" role="status">
         {mode === 'pin' ? 'Tap the map where the pin should go.' : 'Tap the map where you are. The app has no GPS, so place it yourself.'}
         <button type="button" class="btn small" onclick={() => (mode = null)}>Cancel</button>
+      </div>
+    {/if}
+
+    {#if picking}
+      <div class="hint" role="status">
+        Tap the map for the {picking === 'from' ? 'start' : 'destination'}.
+        <button type="button" class="btn small" onclick={() => (picking = null)}>Cancel</button>
       </div>
     {/if}
 
@@ -752,7 +939,7 @@
       </div>
     {/if}
 
-    {#if focusPoint && !mode && !measuring && !draft && !actionError}
+    {#if focusPoint && !mode && !measuring && !picking && panel !== 'directions' && !draft && !actionError}
       <div class="hint" role="status">
         {focusPoint.name || 'This place'}
         <button
@@ -784,6 +971,49 @@
           {#each regions as r (r.id)}{r.name}{r.built ? `, built ${r.built}` : ''}. {/each}
           {totalMb.toFixed(0)} MB on the stick. Flood zones and shelter sites can be out of date.
         </p>
+      </aside>
+    {:else if panel === 'directions'}
+      <aside class="panel directions" aria-label="Directions">
+        <div class="phead">
+          <h2>Directions</h2>
+          <button type="button" class="btn small" aria-label="Close directions" onclick={() => { picking = null; panel = null; }}>Close</button>
+        </div>
+        <p class="notice" role="note">{ROUTE_NOTICE}</p>
+        <PlaceField label="From" value={dirFrom} {here} picking={picking === 'from'} center={mapCenter} onchange={(e) => setEnd('from', e)} onpickmap={() => (picking = picking === 'from' ? null : 'from')} />
+        <PlaceField label="To" value={dirTo} {here} picking={picking === 'to'} center={mapCenter} onchange={(e) => setEnd('to', e)} onpickmap={() => (picking = picking === 'to' ? null : 'to')} />
+        <div class="dirrow" role="radiogroup" aria-label="Travel by">
+          <button type="button" class="btn small" role="radio" aria-checked={dirProfile === 'car'} onclick={() => setProfile('car')}>Car</button>
+          <button type="button" class="btn small" role="radio" aria-checked={dirProfile === 'foot'} onclick={() => setProfile('foot')}>Walk</button>
+          <span class="grow"></span>
+          <button type="button" class="btn small" disabled={!dirFrom && !dirTo} onclick={swapEnds}>Swap</button>
+          <button type="button" class="btn small" disabled={!dirFrom && !dirTo} onclick={clearRoute}>Clear</button>
+        </div>
+        {#if routing}
+          <p class="small" role="status">Finding a route…</p>
+        {:else if routeError}
+          <p class="error-box" role="alert">{routeError}</p>
+        {:else if route}
+          <p class="summary" role="status"><strong>{routeSummary(route)}</strong></p>
+          {#each offRoadNotes(route) as n, i (i)}
+            <p class="small">{n}</p>
+          {/each}
+          <div class="dirrow">
+            <button type="button" class="btn small" disabled={stepIndex === 0} onclick={() => showStep(stepIndex === null ? 0 : stepIndex - 1)}>Previous step</button>
+            <button type="button" class="btn small" disabled={stepIndex === route.steps.length - 1} onclick={() => showStep(stepIndex === null ? 0 : stepIndex + 1)}>Next step</button>
+          </div>
+          <ol class="steps">
+            {#each route.steps as st, i (i)}
+              <li class:current={stepIndex === i}>
+                <button type="button" class="step" aria-current={stepIndex === i ? 'step' : undefined} onclick={() => showStep(i)}>
+                  <span>{st.instruction}</span>
+                  {#if stepDistance(st)}<span class="sd">{stepDistance(st)}</span>{/if}
+                </button>
+              </li>
+            {/each}
+          </ol>
+        {:else if !dirFrom || !dirTo}
+          <p class="small">Pick a start and a destination. The app has no GPS: use “I’m here” or tap the map.</p>
+        {/if}
       </aside>
     {:else if panel === 'spot'}
       <aside class="panel spot" aria-label="Ask about this spot">
@@ -1018,6 +1248,66 @@
     text-decoration: underline;
     padding: 0;
     text-align: left;
+  }
+  .phead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .notice {
+    margin: 0 0 0.6rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 0.85rem;
+  }
+  .dirrow {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 0.5rem;
+  }
+  .dirrow .grow {
+    flex: 1;
+  }
+  .dirrow [aria-checked='true'] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+  .summary {
+    margin: 0.2rem 0 0.4rem;
+  }
+  .steps {
+    margin: 0;
+    padding-left: 1.4rem;
+  }
+  .steps li {
+    margin: 0.1rem 0;
+  }
+  .step {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: left;
+    padding: 0.3rem 0.4rem;
+    border-radius: 6px;
+    font: inherit;
+  }
+  .step:hover,
+  .step:focus-visible,
+  .steps li.current .step {
+    background: var(--surface-2);
+  }
+  .sd {
+    font-size: 0.8rem;
+    color: var(--text-muted);
   }
   .facts {
     margin: 0 0 0.6rem;

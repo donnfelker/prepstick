@@ -36,6 +36,7 @@ mod lan;
 mod lan_api;
 pub mod library_backend;
 mod maps_api;
+mod photo_rules;
 mod state;
 
 pub use browse::{BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery};

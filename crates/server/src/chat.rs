@@ -22,6 +22,7 @@ use crate::error::{ApiError, ApiJson, ApiResult};
 use crate::images;
 use crate::judge;
 use crate::library_backend::{AnswerTools, LibraryBackend};
+use crate::photo_rules;
 use crate::state::AppState;
 
 /// Tool rounds before the model must answer without tools.
@@ -224,6 +225,7 @@ fn start_stream(
         tx,
         cancel,
         places: std::sync::Mutex::new(Vec::new()),
+        verdicts_removed: Default::default(),
     };
     state.tasks.spawn(job.run());
     let stream = async_stream::stream! {
@@ -252,6 +254,8 @@ struct Job {
     cancel: CancellationToken,
     /// Places `find_place` showed during this answer, saved with it.
     places: std::sync::Mutex<Vec<ShowPlace>>,
+    /// Safety verdicts the photo guard removed in the attempt just finished.
+    verdicts_removed: std::sync::atomic::AtomicU32,
 }
 
 enum Outcome {
@@ -305,6 +309,20 @@ pub fn trim_history(history: &[Message], fixed_tokens: usize, context_length: u3
 impl Job {
     async fn send(&self, ev: Event) {
         let _ = self.tx.send(ev).await;
+    }
+
+    fn has_photos(&self) -> bool {
+        !self.user_images.is_empty()
+    }
+
+    /// The question for the self-check judge: with photos, a note that it cannot see
+    /// them and the photo safety rule (`photo_rules::JUDGE_NOTE`).
+    fn judge_question(&self) -> String {
+        if self.has_photos() {
+            format!("{}\n\n{}", self.question(), photo_rules::JUDGE_NOTE)
+        } else {
+            self.question()
+        }
     }
 
     /// The question as the model and the judge see it (a photo-only message gets
@@ -363,6 +381,7 @@ impl Job {
         let id = self.assistant_id.clone();
         let places = self.places();
         let high_risk = check.is_some_and(|c| c.high_risk);
+        let photo_notice = check.is_some_and(|c| c.photo_notice);
         let verification = check.map(|c| db::Verification {
             status: c.status.to_string(),
             attempts: c.attempts,
@@ -376,6 +395,7 @@ impl Job {
                     places: places.as_slice(),
                     verification: verification.as_ref(),
                     high_risk,
+                    photo_notice,
                 });
                 db::update_message(c, &id, &content, status, done)
             })
@@ -404,11 +424,14 @@ impl Job {
 
         let (tool_defs, tools_prompt) =
             crate::maps_api::merge_tools(&self.state, tool_defs, tools_prompt);
-        let system = if tools_prompt.trim().is_empty() {
+        let mut system = if tools_prompt.trim().is_empty() {
             SYSTEM_PROMPT.to_string()
         } else {
             format!("{SYSTEM_PROMPT}\n\n{tools_prompt}")
         };
+        if self.has_photos() {
+            system = format!("{system}\n\n{}", photo_rules::PHOTO_PROMPT);
+        }
         let context_length = self
             .state
             .manifest
@@ -464,8 +487,13 @@ impl Job {
         let mut attempt: u32 = 1;
         let mut first_answer_at: Option<Instant> = None;
         let mut judge_time = Duration::ZERO;
+        let mut verdicts_removed = 0;
         loop {
-            let mut filter = AnswerFilter::new();
+            let mut filter = if self.has_photos() {
+                AnswerFilter::with_photo_guard()
+            } else {
+                AnswerFilter::new()
+            };
             let mut last_save = Instant::now();
             let outcome = self
                 .converse(
@@ -477,6 +505,9 @@ impl Job {
                 )
                 .await;
             let text = self.final_text(filter, &library, &outcome).await;
+            verdicts_removed += self
+                .verdicts_removed
+                .swap(0, std::sync::atomic::Ordering::Relaxed);
             if !matches!(outcome, Outcome::Complete) {
                 return self.finish(outcome, text, tools, None).await;
             }
@@ -489,6 +520,11 @@ impl Job {
                 topics: matched.iter().map(|h| h.id.clone()).collect(),
                 judge_ms: 0,
                 added_ms: 0,
+                photo_notice: photo_rules::needs_notice(
+                    self.has_photos(),
+                    &[&self.user_text, &text],
+                    verdicts_removed,
+                ),
             };
             if !self_check {
                 return self.finish(outcome, text, tools, Some(check)).await;
@@ -520,7 +556,7 @@ impl Job {
             tools = back;
             let body = judge::request_body(
                 &self.model_id,
-                &judge::judge_user_content(&self.question(), &passages, &matched, &text),
+                &judge::judge_user_content(&self.judge_question(), &passages, &matched, &text),
             );
             let judged_at = Instant::now();
             let verdict = tokio::select! {
@@ -815,6 +851,10 @@ impl Job {
         outcome: &Outcome,
     ) -> String {
         filter.flush();
+        self.verdicts_removed.store(
+            filter.verdicts_removed(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let kept = filter.kept().to_string();
         let emitted = filter.emitted().to_string();
         let lib = library.clone();
@@ -910,6 +950,9 @@ struct Check {
     judge_ms: u64,
     /// Time from the first finished answer to the final one (judging and rewriting).
     added_ms: u64,
+    /// The question had photos and is about a living thing, water, or an injury: the UI
+    /// shows the fixed photo notice (`photo_rules::needs_notice`).
+    photo_notice: bool,
 }
 
 #[cfg(test)]
@@ -928,6 +971,7 @@ mod tests {
             verification: None,
             high_risk: false,
             images: vec![],
+            photo_notice: false,
         }
     }
 

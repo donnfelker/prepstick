@@ -8,9 +8,11 @@
     GENERAL_ANSWER_WARNING,
     HIGH_RISK_NOTICE,
     MAP_SOURCE_LABEL,
+    PHOTO_NOTICE,
     checkStageText,
     isGeneralAnswer,
     showHighRisk,
+    showPhotoNotice,
     verificationText,
   } from '../lib/answer';
   import { mapHref } from '../lib/links';
@@ -18,12 +20,20 @@
 
   let {
     chatId = '',
+    afterPhoto = false,
     message,
     isLast,
     canRegenerate,
     onregenerate,
-  }: { chatId?: string; message: UiMessage; isLast: boolean; canRegenerate: boolean; onregenerate: () => void } =
-    $props();
+  }: {
+    chatId?: string;
+    /** The question this answers had photos. */
+    afterPhoto?: boolean;
+    message: UiMessage;
+    isLast: boolean;
+    canRegenerate: boolean;
+    onregenerate: () => void;
+  } = $props();
 
   /** Stored photos once the chat has loaded them; the just-sent copies until then. */
   const photos = $derived(
@@ -96,6 +106,10 @@
 
       {#if message.verification?.status === 'unverified' && checked}
         <p class="general unverified" role="note"><Icon name="alert" size={16} />{checked}</p>
+      {/if}
+
+      {#if showPhotoNotice(message, afterPhoto)}
+        <p class="general photo" role="note"><Icon name="alert" size={16} />{PHOTO_NOTICE}</p>
       {/if}
 
       {#if showHighRisk(message)}
@@ -265,6 +279,9 @@
     color: var(--warn-text);
     border-left: 3px solid var(--warn-border);
     border-radius: 6px;
+  }
+  .general.photo {
+    font-weight: 600;
   }
   .general :global(svg) {
     flex-shrink: 0;

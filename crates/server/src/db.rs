@@ -45,6 +45,9 @@ pub struct Message {
     pub high_risk: bool,
     /// Photos attached to a user message (`crate::images`). Empty otherwise.
     pub images: Vec<ImageRef>,
+    /// An answer about a photo of a living thing, water, or an injury: the UI shows the
+    /// fixed photo notice.
+    pub photo_notice: bool,
 }
 
 /// How the answer self-check ended for one answer.
@@ -63,6 +66,7 @@ pub struct Done<'a> {
     pub places: &'a [ShowPlace],
     pub verification: Option<&'a Verification>,
     pub high_risk: bool,
+    pub photo_notice: bool,
 }
 
 pub fn now() -> String {
@@ -101,6 +105,8 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE messages ADD COLUMN high_risk INTEGER NOT NULL DEFAULT 0;",
     // 4: photos on user messages (ids and sizes; the files are in data/images/<chat>/).
     "ALTER TABLE messages ADD COLUMN images TEXT NOT NULL DEFAULT '[]';",
+    // 5: the fixed photo notice on an answer.
+    "ALTER TABLE messages ADD COLUMN photo_notice INTEGER NOT NULL DEFAULT 0;",
 ];
 
 impl Db {
@@ -203,6 +209,7 @@ fn message_row(r: &rusqlite::Row) -> rusqlite::Result<Message> {
         }),
         high_risk: r.get::<_, i64>(9)? != 0,
         images: serde_json::from_str(&r.get::<_, String>(10)?).unwrap_or_default(),
+        photo_notice: r.get::<_, i64>(11)? != 0,
     })
 }
 
@@ -252,7 +259,7 @@ pub fn delete_chat(c: &Connection, id: &str) -> rusqlite::Result<bool> {
 pub fn list_messages(c: &Connection, chat_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut st = c.prepare(
         "SELECT id, role, content, sources, status, created_at, places, verification, attempts,
-         high_risk, images FROM messages
+         high_risk, images, photo_notice FROM messages
          WHERE chat_id = ?1 ORDER BY seq",
     )?;
     st.query_map([chat_id], message_row)?.collect()
@@ -276,6 +283,7 @@ pub fn insert_message(
         verification: None,
         high_risk: false,
         images: Vec::new(),
+        photo_notice: false,
     };
     c.execute(
         "INSERT INTO messages (id, chat_id, role, content, status, created_at)
@@ -304,7 +312,7 @@ pub fn update_message(
             let places = serde_json::to_string(d.places).unwrap_or_else(|_| "[]".into());
             c.execute(
                 "UPDATE messages SET content = ?2, status = ?3, sources = ?4, places = ?5,
-                 verification = ?6, attempts = ?7, high_risk = ?8
+                 verification = ?6, attempts = ?7, high_risk = ?8, photo_notice = ?9
                  WHERE id = ?1",
                 params![
                     id,
@@ -314,7 +322,8 @@ pub fn update_message(
                     places,
                     d.verification.map(|v| v.status.as_str()),
                     d.verification.map(|v| v.attempts),
-                    d.high_risk as i64
+                    d.high_risk as i64,
+                    d.photo_notice as i64
                 ],
             )?;
         }
@@ -459,6 +468,7 @@ mod tests {
                         attempts: 3,
                     }),
                     high_risk: true,
+                    photo_notice: true,
                 }),
             )
         })
@@ -473,6 +483,7 @@ mod tests {
         assert_eq!(json["verification"]["status"], "unverified");
         assert_eq!(json["verification"]["attempts"], 3);
         assert_eq!(json["high_risk"], true);
+        assert_eq!(json["photo_notice"], true);
         // A version 1 answer has no self-check result.
         assert!(old[0].verification.is_none() && !old[0].high_risk);
     }

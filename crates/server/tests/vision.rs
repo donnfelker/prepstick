@@ -464,3 +464,88 @@ async fn photos_go_to_the_engine_as_image_parts_for_the_newest_turn_only() {
     let again = user_parts(h.mock.answer_requests().last().unwrap());
     assert_eq!(again[0].1, first[0].1);
 }
+
+fn streamed(body: &str) -> String {
+    sse_data(body, "delta")
+        .iter()
+        .map(|d| d["text"].as_str().unwrap().to_string())
+        .collect()
+}
+
+const REMOVED: &str = "[Removed: Prep Stick does not say whether";
+
+#[tokio::test]
+async fn photo_answers_never_carry_an_edible_verdict() {
+    let h = H::new(true).await;
+    *h.mock.answer.lock().unwrap() = vec![
+        "This looks like a chanterelle mushroom. It is ed".into(),
+        "ible and safe to eat when cooked. ".into(),
+        "Its look-alike, the jack-o'-lantern, is poisonous.\n\nNever eat a wild mushroom based on a photo.".into(),
+    ];
+    let chat = h.new_chat().await;
+    let (s, body) = h
+        .send(
+            &chat,
+            json!({ "content": "Can I eat this?", "images": [{ "data": png(30, 30) }] }),
+        )
+        .await;
+    assert_eq!(s, 200, "{body}");
+    let shown = streamed(&body);
+    assert!(!shown.to_lowercase().contains("edible"), "{shown}");
+    assert!(!shown.contains("safe to eat when cooked"), "{shown}");
+    assert!(shown.contains(REMOVED), "{shown}");
+    assert!(shown.contains("Never eat a wild mushroom based on a photo."));
+    let v = &sse_data(&body, "verification")[0];
+    assert_eq!(v["photo_notice"], true);
+
+    let msgs = h.messages(&chat).await;
+    let stored = msgs[1]["content"].as_str().unwrap();
+    assert!(!stored.to_lowercase().contains("edible"), "{stored}");
+    assert!(stored.contains(REMOVED));
+    assert_eq!(msgs[1]["photo_notice"], true);
+
+    // The model got the photo rules; the judge got the photo note.
+    let system = h.mock.answer_requests()[0]["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(system.contains("Photo rules"));
+    assert!(system.contains("Never say it is edible"));
+    let judge = h.mock.judge_requests()[0].to_string();
+    assert!(judge.contains("You cannot see it"), "{judge}");
+}
+
+#[tokio::test]
+async fn label_photos_get_no_nature_notice_and_text_questions_no_guard() {
+    let h = H::new(true).await;
+    let chat = h.new_chat().await;
+    let (s, body) = h
+        .send(
+            &chat,
+            json!({ "content": "Read this label", "images": [{ "data": png(30, 30) }] }),
+        )
+        .await;
+    assert_eq!(s, 200, "{body}");
+    assert_eq!(sse_data(&body, "verification")[0]["photo_notice"], false);
+    assert_eq!(streamed(&body), "The label says: Take 2 tablets.");
+
+    // Without a photo nothing is removed and the photo rules are not in the prompt.
+    *h.mock.answer.lock().unwrap() = vec!["Boiled water is safe to drink once it cools.".into()];
+    let chat = h.new_chat().await;
+    let (s, body) = h
+        .send(&chat, json!({ "content": "Is boiled water safe?" }))
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(
+        streamed(&body),
+        "Boiled water is safe to drink once it cools."
+    );
+    assert_eq!(sse_data(&body, "verification")[0]["photo_notice"], false);
+    let last = h.mock.answer_requests().last().unwrap().clone();
+    assert!(
+        !last["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Photo rules")
+    );
+}

@@ -69,6 +69,7 @@
       {#each s.messages as m, i (m.id)}
         <MessageItem
           {chatId}
+          afterPhoto={!!(s.messages[i - 1]?.images?.length || s.messages[i - 1]?.localImages?.length)}
           message={m}
           isLast={i === s.messages.length - 1}
           canRegenerate={ready && !s.streaming}

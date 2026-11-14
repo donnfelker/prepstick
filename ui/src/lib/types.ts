@@ -119,6 +119,8 @@ export interface Message {
   high_risk?: boolean;
   /** Photos on a user message. Older servers omit it. */
   images?: ImageRef[];
+  /** An answer about a photo of a living thing, water, or an injury: show the photo notice. */
+  photo_notice?: boolean;
 }
 
 /** A stored chat photo (`GET /api/chats/{id}/images/{image_id}`). */
@@ -139,6 +141,8 @@ export interface Verification {
 /** Data of the `verification` stream event. */
 export interface VerificationEvent extends Verification {
   high_risk: boolean;
+  /** Older servers omit it. */
+  photo_notice?: boolean;
   topics: string[];
   judge_ms: number;
   added_ms: number;

@@ -135,6 +135,9 @@ pub struct AnswerFilter {
     lead_done: bool,
     /// Opening sentences dropped so far.
     dropped: u8,
+    /// For answers about photos: removes safety verdicts before anything else
+    /// (`crate::photo_rules`).
+    guard: Option<crate::photo_rules::VerdictGuard>,
 }
 
 /// Opening sentences that may be dropped as filler before the answer starts.
@@ -336,8 +339,31 @@ impl AnswerFilter {
         Self::default()
     }
 
+    /// A filter for an answer about a photo: it also removes "safe to eat" verdicts.
+    pub fn with_photo_guard() -> Self {
+        Self {
+            guard: Some(Default::default()),
+            ..Self::default()
+        }
+    }
+
+    /// Safety verdicts the photo guard removed.
+    pub fn verdicts_removed(&self) -> u32 {
+        self.guard.as_ref().map_or(0, |g| g.removed)
+    }
+
     /// Add model text. Returns the text that is now safe to show, if any.
     pub fn push(&mut self, s: &str) -> Option<String> {
+        match self.guard.as_mut() {
+            Some(g) => {
+                let passed = g.push(s);
+                self.push_text(&passed)
+            }
+            None => self.push_text(s),
+        }
+    }
+
+    fn push_text(&mut self, s: &str) -> Option<String> {
         if self.cut.is_some() || s.is_empty() {
             return None;
         }
@@ -418,6 +444,15 @@ impl AnswerFilter {
     /// End of the stream: resolve an opening still held back (a one-sentence answer),
     /// dropping it if it is filler and trimming "Based on general knowledge,".
     pub fn flush(&mut self) {
+        if let Some(rest) = self.guard.as_mut().map(|g| g.flush())
+            && !rest.is_empty()
+        {
+            // Not shown yet: `final_text` sends whatever the UI has not seen, so the
+            // text counts as kept but not emitted.
+            if let Some(out) = self.push_text(&rest) {
+                self.emitted -= out.len();
+            }
+        }
         if self.lead_done {
             return;
         }

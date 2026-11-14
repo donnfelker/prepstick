@@ -55,9 +55,10 @@ Not copied, ever: uncensored or abliterated models, medicine dose calculators, "
 
 ## Workstream A: Vision
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-aee8540cd2d00a182`
 
-- [ ] A1. Decision record: vision model and projector. Default: Qwen3.5 4B with `mmproj-F16.gguf` (672 MB, Apache 2.0, unsloth). Check the 9B projector too. Record size, SHA-256, RSS, and image prompt time on the baseline.
+- [x] A1. Decision record: vision model and projector. Default: Qwen3.5 4B with `mmproj-F16.gguf` (672 MB, Apache 2.0, unsloth). Check the 9B projector too. Record size, SHA-256, RSS, and image prompt time on the baseline.
+  _`docs/decisions/2026-11-14-vision-projector.md`: F16 projectors for 4B (672 MB) and 9B (918 MB), SHA-256 recorded; 4B CPU (4 threads) adds 0.9 GB footprint and 11.6 s per photo, 0.9 s on Metal. Projectors downloaded to `dev-stick/models/`._
 - [ ] A2. Launcher: pass `--mmproj` when the projector file is listed in the manifest and present; verify its SHA-256 like models. Library-only and missing-projector cases keep working without vision.
 - [ ] A3. API: chat messages accept image attachments (multipart or base64 JSON; max size; JPEG, PNG, WebP, HEIC converted or refused). Images are stored on the stick next to the chat (small, resized to the model's input size). Document in `docs/api.md`.
 - [ ] A4. Server: send images to llama-server in OpenAI `image_url` content parts. Images go only to the engine on loopback.

@@ -84,9 +84,10 @@ Depends on: nothing (UI composer shared with A5: merge A first or rebase). Branc
 
 ## Workstream C: Phone access over Wi-Fi
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-acd00f2837b19576e`
 
-- [ ] C1. Decision record: exception to loopback only. Opt-in setting, off by default, off again at every launch unless the user turns it on that session (decide and record). Binds the LAN interface on a separate port; the loopback app stays as is.
+- [x] C1. Decision record: exception to loopback only. Opt-in setting, off by default, off again at every launch unless the user turns it on that session (decide and record). Binds the LAN interface on a separate port; the loopback app stays as is.
+  _`docs/decisions/2026-11-14-phone-access-lan-exception.md`: off at every launch, never saved; second in-process listener on one private IPv4, port 47474 or random; plain HTTP stated in the UI._
 - [ ] C2. Pairing: the laptop shows a QR code and a 6-digit code; the phone opens the URL, enters the code, gets its own device token (cookie). Codes expire in 5 minutes; rate limit wrong codes; the laptop lists paired devices and can revoke them. Origin and CSRF checks extend to the LAN origin.
 - [ ] C3. Limits on LAN clients: no `/api/quit`, no settings that change the engine or LAN mode, no model switching. Document the permission split in `docs/api.md`.
 - [ ] C4. UI: settings panel to turn on LAN mode, QR code (generated locally, no network), paired devices list, a banner on the laptop while LAN mode is on.

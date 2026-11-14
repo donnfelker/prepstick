@@ -408,6 +408,30 @@ fn health_client() -> reqwest::Client {
         .expect("reqwest client without TLS")
 }
 
+/// The arguments for one start of `job` on `port`.
+fn job_args(job: &EngineJob, port: u16, layers: GpuLayers) -> Vec<OsString> {
+    match job.kind {
+        EngineKind::Chat => {
+            let mut a = build_args(&job.model, &job.model_path, port, layers);
+            if let Some(p) = &job.mmproj {
+                a.extend(mmproj_args(p));
+            }
+            a
+        }
+        EngineKind::Embedding => build_embedding_args(&job.model, &job.model_path, port),
+    }
+}
+
+/// The Ready state for `job` once its engine answers on `port`.
+fn ready_state(job: &EngineJob, backend: EngineBackend, port: u16) -> EngineState {
+    EngineState::Ready {
+        model_id: job.model.id.clone(),
+        backend,
+        base_url: format!("http://127.0.0.1:{port}"),
+        vision: job.kind == EngineKind::Chat && job.mmproj.is_some(),
+    }
+}
+
 /// Spawn one build and wait until /health returns 200.
 async fn start_once(
     attempt: &Attempt,
@@ -417,16 +441,7 @@ async fn start_once(
 ) -> Result<Running, StartError> {
     let cand = &attempt.cand;
     let port = free_port().map_err(StartError::Spawn)?;
-    let args = match job.kind {
-        EngineKind::Chat => {
-            let mut a = build_args(&job.model, &job.model_path, port, attempt.layers);
-            if let Some(p) = &job.mmproj {
-                a.extend(mmproj_args(p));
-            }
-            a
-        }
-        EngineKind::Embedding => build_embedding_args(&job.model, &job.model_path, port),
-    };
+    let args = job_args(job, port, attempt.layers);
     let engine_dir = cand.exe.parent().unwrap_or(Path::new("."));
     let mut cmd = Command::new(&cand.exe);
     cmd.args(&args)
@@ -558,12 +573,7 @@ pub async fn supervise(
         let step = match start_once(attempt, &job, &state, &cancel).await {
             Ok(Running { mut child, port }) => {
                 tracing::info!(backend = cand.backend.slug(), port, "engine ready");
-                state.send_replace(EngineState::Ready {
-                    model_id: job.model.id.clone(),
-                    backend: cand.backend,
-                    base_url: format!("http://127.0.0.1:{port}"),
-                    vision: job.kind == EngineKind::Chat && job.mmproj.is_some(),
-                });
+                state.send_replace(ready_state(&job, cand.backend, port));
                 tokio::select! {
                     status = child.wait() => {
                         crashed = true;
@@ -923,41 +933,36 @@ mod tests {
     }
 
     /// A job with a projector passes `--mmproj` and reports `vision: true`; without one,
-    /// neither.
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn projector_is_passed_and_reported() {
-        if !have_python() {
-            eprintln!("skipping: python3 not found");
-            return;
-        }
-        for with in [true, false] {
-            let dir = tempfile::tempdir().unwrap();
-            let args_file = dir.path().join("args");
-            let body = format!(
-                "echo \"$@\" > '{}'\n{}",
-                args_file.display(),
-                health_server(false)
-            );
-            let exe = fake_engine(dir.path(), "cpu", &body);
-            let mut job = job_with(vec![(EngineBackend::CpuAvx2, exe)], dir.path());
-            if with {
-                job.mmproj = Some(dir.path().join("p.gguf"));
-            }
-            let (tx, mut rx) = watch::channel(EngineState::NotStarted);
-            let cancel = CancellationToken::new();
-            let task = tokio::spawn(supervise(job, tx, cancel.clone()));
-            wait_ready(&mut rx, EngineBackend::CpuAvx2, Duration::from_secs(20)).await;
-            let vision = matches!(*rx.borrow(), EngineState::Ready { vision: true, .. });
-            let args = std::fs::read_to_string(&args_file).unwrap();
-            assert_eq!(vision, with);
-            assert_eq!(args.contains("--mmproj"), with, "{args}");
-            if with {
-                assert!(args.contains("p.gguf"));
-            }
-            cancel.cancel();
-            task.await.unwrap();
-        }
+    /// or on the embedding engine, neither. (Pure: no processes, so it cannot hold a
+    /// forked file lock that `instance` tests would see.)
+    #[test]
+    fn projector_is_passed_and_reported() {
+        let dir = Path::new("/d");
+        let mut job = job_with(vec![], dir);
+        let plain = s(&job_args(&job, 1, GpuLayers::None)).join(" ");
+        assert!(!plain.contains("--mmproj"));
+        assert!(matches!(
+            ready_state(&job, EngineBackend::CpuAvx2, 1),
+            EngineState::Ready { vision: false, .. }
+        ));
+        job.mmproj = Some(dir.join("p.gguf"));
+        let with = s(&job_args(&job, 1, GpuLayers::None));
+        let i = with.iter().position(|a| a == "--mmproj").unwrap();
+        assert_eq!(with[i + 1], "/d/p.gguf");
+        assert!(matches!(
+            ready_state(&job, EngineBackend::CpuAvx2, 1),
+            EngineState::Ready { vision: true, .. }
+        ));
+        job.kind = EngineKind::Embedding;
+        assert!(
+            !s(&job_args(&job, 1, GpuLayers::None))
+                .join(" ")
+                .contains("--mmproj")
+        );
+        assert!(matches!(
+            ready_state(&job, EngineBackend::CpuAvx2, 1),
+            EngineState::Ready { vision: false, .. }
+        ));
     }
 
     /// A GPU build that hangs (never answers /health) is started once, then the CPU

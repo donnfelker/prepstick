@@ -142,5 +142,53 @@ Region packs live in `maps/` on the stick (see `docs/maps.md`). A missing folder
 
 Chat tool: when a gazetteer is installed, the model also gets `find_place(query, near?)`. It returns up to 5 matches with coordinates and straight-line distances from `near` (a town), or from the "I'm here" spot when `near` is not given, and the stream sends `show_place` for the best match.
 
+### Phone access (LAN)
+Off at every launch, turned on from Settings on the computer. Decisions: `docs/decisions/2026-11-14-phone-access-lan-exception.md`, `2026-11-14-phone-pairing-and-device-tokens.md`.
+
+The server then runs a second listener on one private IPv4 address of the computer (`10/8`, `172.16/12`, `192.168/16`), port 47474 or a random free port when that is taken. The loopback listener does not change. Rules on the LAN listener:
+
+- `Host` must be exactly `<lan ip>:<lan port>`, else `403 bad_host` (`localhost` and other names are refused).
+- Static UI files (`GET`/`HEAD` outside `/api/` and `/maps/`) need no auth, so the page can show the pairing screen. Other methods there: `405`.
+- `POST /api/pair` needs no device but must pass the Origin check below.
+- Everything else under `/api/` and `/maps/` needs cookie `prepstick_device`. Missing, unknown, revoked or idle for 30 days: `401 pair_required`. The loopback session token (`X-Prepstick-Token` or `prepstick_session`) is not accepted.
+- State-changing requests need `Origin: http://<lan ip>:<lan port>`, or `Sec-Fetch-Site: same-origin` when `Origin` is missing. Otherwise `403 bad_origin`. This includes `POST /api/pair`.
+- Same CSP and security headers as loopback. No CORS headers.
+- Turning phone access off, or removing a device, ends that device's open responses (an answer stream, a map file) at once.
+
+Computer only (loopback; a phone gets `403 computer_only`):
+
+- `GET /api/lan` → `LanStatus` = `{ "enabled", "url": "http://<ip>:<port>/" | null, "address" | null, "port" | null, "addresses": [ { "address", "interface" } ], "pairing": { "code", "url", "expires_at", "tries_left", "qr_svg" } | null, "pairing_ended": "paired" | "too_many_tries" | "expired" | "cancelled" | null, "devices": [Device] }`. `addresses` are this computer's private IPv4 addresses, best first (`192.168`, then `10`, then `172.16-31`). `pairing.url` is `http://<ip>:<port>/#/pair?code=<code>`; `pairing.qr_svg` is that URL as an SVG QR code made on the server (the UI shows it as a `data:` image). `pairing_ended` says why the last code stopped. `Device` = `{ "id", "name", "created_at", "last_seen" }`.
+- `PUT /api/lan` body `{ "enabled": bool, "address"?: "<ipv4>" }` → `LanStatus`. With no `address`, the first of `addresses`. An address not in `addresses`: `400`. No private address: `409 no_network`. The port cannot be bound: `409 lan_bind_failed`. Off also ends the pairing code.
+- `POST /api/lan/pairing` → `LanStatus` with a new code (replaces the old one). Phone access off: `409 lan_off`.
+- `DELETE /api/lan/pairing` → `LanStatus` (code ended, `pairing_ended: "cancelled"`).
+- `DELETE /api/lan/devices/{id}` → `204`; `404` for an unknown id.
+
+Phone (LAN listener only; `404` on loopback):
+
+- `POST /api/pair` body `{ "code": "123456", "name"?: string }` → `{ "device": Device }` and `Set-Cookie: prepstick_device=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000`. `name` (up to 60 characters) defaults to a guess from the User-Agent ("iPhone", "iPad", "Android phone", "Phone"). Errors: `403 bad_code` (message says how many tries are left), `403 code_used_up` (the 5th wrong try ends the code), `403 code_expired` (no code, used, or past 5 minutes), `429 too_many_attempts` (more than 10 tries a minute from all clients), `409 too_many_devices` (10 paired).
+
+Permission split (`auth::lan_allowed`, decision `2026-11-14-lan-allow-list.md`). Default deny: a route not in this table is computer only (`403 computer_only` for a paired phone). When you add a route that phones should use, add it to `lan_allowed` and here.
+
+| Route | Computer | Phone |
+|---|---|---|
+| `GET /api/status`, `GET /api/about`, `GET /api/settings` | yes | yes |
+| `POST /api/heartbeat` | yes | yes (own deadline) |
+| `/api/chats` and everything under it (including sending photos and `GET /api/chats/{id}/images/{image_id}`) | yes | yes |
+| `GET` under `/api/library`, `/api/maps`, `/maps` | yes | yes |
+| `/api/documents` and `/api/documents/{id}` | yes | yes |
+| `/api/maps/pins`, `/api/maps/pins/{id}`, `/api/maps/here` | yes | yes |
+| `POST /api/quit` | yes | no |
+| `PUT /api/settings` | yes | no |
+| `POST /api/models/switch` | yes | no |
+| `/api/lan` and everything under it | yes | no |
+| `POST /api/pair` | no (`404`) | yes, before pairing |
+| anything else | yes | no |
+
+`GET /api/status` gains `"lan": { "enabled", "url"?, "client": "computer" | "phone", "device": Device | null }` (`url` only for the computer). An unpaired phone gets `401 pair_required` from `/api/status`; the UI then shows its pairing screen (route `#/pair?code=<code>` fills the code in). The computer shows a banner while `enabled`; a phone hides computer-only controls.
+
+Heartbeats from a phone set that phone's own deadline. Prep Stick quits when the computer's deadline has passed and no phone's deadline is ahead, so a phone in use keeps it running and a phone closing its tab never shortens the computer's deadline.
+
+Device tokens are 32 random bytes (hex). `data/devices.json` keeps only their SHA-256, with id, name, `created_at`, `last_seen` (written at most hourly).
+
 ### UI routes
 The SPA uses hash routes so the server only serves `/`: `#/chat/<id>`, `#/library` (and `#/library?q=<query>`), `#/library/browse?pack=<id>&category=<name>&letter=<A-Z or %23>&title=<prefix>&all=1` (browse; `pack=documents` for the user's files; `all=1` lists a whole pack A to Z instead of its categories; the id `browse` is reserved), `#/library/<id>?p=<passage>`, `#/documents`, `#/map` (and `#/map?lat=<lat>&lon=<lon>&z=<zoom>&name=<label>` to open the map at a place with a marker), `#/settings`, `#/about`. Rendered `prep://library/<id>#<passage>` links are rewritten to `#/library/<id>?p=<passage>`.

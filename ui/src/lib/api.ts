@@ -9,7 +9,9 @@ import type {
   LetterCounts,
   Chat,
   DocumentInfo,
+  LanStatus,
   Message,
+  PairedDevice,
   PackInfo,
   SearchHit,
   Settings,
@@ -57,7 +59,8 @@ async function toError(res: Response): Promise<ApiError> {
   if (code === 'library_unavailable') message = 'The library on the stick could not be opened. Chat still works, but without citations.';
   if (code === 'too_large') message = 'That file is over the 50 MB limit.';
   if (code === 'unsupported_type') message = 'Only PDF, .txt, and .md files can be added.';
-  if (res.status === 401) message = 'This tab lost its session. Open Prep Stick again from its launcher.';
+  if (res.status === 401 && code === 'pair_required') message = 'This phone is not paired. Pair it again from Settings on the computer.';
+  else if (res.status === 401) message = 'This tab lost its session. Open Prep Stick again from its launcher.';
   return new ApiError(res.status, code, message);
 }
 
@@ -123,6 +126,17 @@ export const api = {
   deleteDocument: (id: string) => request<void>('DELETE', `/api/documents/${enc(id)}`),
 
   about: () => request<About>('GET', '/api/about'),
+
+  // Phone access (docs/api.md "Phone access"). The first five are computer only.
+  lan: () => request<LanStatus>('GET', '/api/lan'),
+  setLan: (enabled: boolean, address?: string) =>
+    request<LanStatus>('PUT', '/api/lan', address ? { enabled, address } : { enabled }),
+  newPairingCode: () => request<LanStatus>('POST', '/api/lan/pairing'),
+  cancelPairingCode: () => request<LanStatus>('DELETE', '/api/lan/pairing'),
+  removeDevice: (id: string) => request<void>('DELETE', `/api/lan/devices/${enc(id)}`),
+  /** On a phone: trade the code for a device cookie. */
+  pair: (code: string, name?: string) =>
+    request<{ device: PairedDevice }>('POST', '/api/pair', name ? { code, name } : { code }),
 
   /** Send a message and stream the reply. Abort `signal` to stop. */
   send: (chatId: string, content: string, signal: AbortSignal) =>

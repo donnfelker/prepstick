@@ -60,7 +60,7 @@ Depends on: nothing. Branch: `worktree-agent-aee8540cd2d00a182`
 - [x] A1. Decision record: vision model and projector. Default: Qwen3.5 4B with `mmproj-F16.gguf` (672 MB, Apache 2.0, unsloth). Check the 9B projector too. Record size, SHA-256, RSS, and image prompt time on the baseline.
   _`docs/decisions/2026-11-14-vision-projector.md`: F16 projectors for 4B (672 MB) and 9B (918 MB), SHA-256 recorded; 4B CPU (4 threads) adds 0.9 GB footprint and 11.6 s per photo, 0.9 s on Metal. Projectors downloaded to `dev-stick/models/`. Commit b5f1bf1._
 - [x] A2. Launcher: pass `--mmproj` when the projector file is listed in the manifest and present; verify its SHA-256 like models. Library-only and missing-projector cases keep working without vision.
-  _Manifest `models[].mmproj` (`ProjectorEntry`), checked with the model cache like a model; `--mmproj` added to the chat engine; `EngineState::Ready.vision` says photos work. Missing or changed projector: chat runs without vision (warning logged). Checked on the real 4B (`vision: true`). Also fixed a startup hang (`docs/decisions/2026-11-14-free-space-statvfs.md`, commit 0e6dd06). Commit abd06a1._
+  _Manifest `models[].mmproj` (`ProjectorEntry`), checked with the model cache like a model; `--mmproj` added to the chat engine; `EngineState::Ready.vision` says photos work. Missing or changed projector: chat runs without vision (warning logged). Checked on the real 4B (`vision: true`). Also fixed a startup hang (same fix as `docs/decisions/2026-11-14-free-space-without-disk-listing.md`, 613fec1, which replaced mine in the merge). Commit abd06a1._
 - [x] A3. API: chat messages accept image attachments (multipart or base64 JSON; max size; JPEG, PNG, WebP, HEIC converted or refused). Images are stored on the stick next to the chat (small, resized to the model's input size). Document in `docs/api.md`.
   _Send body takes `images: [{data}]` (base64 or data URL, up to 4, 15 MB each); JPEG/PNG/WebP sniffed, HEIC/AVIF refused (415); EXIF orientation applied, shrunk to 1024 px, re-encoded JPEG q85 without metadata, stored at `data/images/<chat>/<id>.jpg`; `GET /api/chats/{id}/images/{image_id}`; `409 no_vision` without a projector. `crates/server/src/images.rs`, `tests/vision.rs`, `docs/api.md` "Photos", `docs/decisions/2026-11-14-chat-photos.md`. Commit a9c8c56._
 - [x] A4. Server: send images to llama-server in OpenAI `image_url` content parts. Images go only to the engine on loopback.
@@ -88,15 +88,22 @@ Depends on: nothing (UI composer shared with A5: merge A first or rebase). Branc
 
 ## Workstream C: Phone access over Wi-Fi
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-acd00f2837b19576e`
 
-- [ ] C1. Decision record: exception to loopback only. Opt-in setting, off by default, off again at every launch unless the user turns it on that session (decide and record). Binds the LAN interface on a separate port; the loopback app stays as is.
-- [ ] C2. Pairing: the laptop shows a QR code and a 6-digit code; the phone opens the URL, enters the code, gets its own device token (cookie). Codes expire in 5 minutes; rate limit wrong codes; the laptop lists paired devices and can revoke them. Origin and CSRF checks extend to the LAN origin.
-- [ ] C3. Limits on LAN clients: no `/api/quit`, no settings that change the engine or LAN mode, no model switching. Document the permission split in `docs/api.md`.
-- [ ] C4. UI: settings panel to turn on LAN mode, QR code (generated locally, no network), paired devices list, a banner on the laptop while LAN mode is on.
-- [ ] C5. PWA: web app manifest and icons so the phone can add it to the home screen. No service worker caching of chats.
-- [ ] C6. Firewall notes per OS in `packaging/README.txt` (Windows and macOS will prompt).
-- [ ] C7. Tests: pairing flow, expired code, revoked device, LAN client blocked from admin routes, loopback unaffected. Manual test on a real phone added to `docs/needs-donn.md`.
+- [x] C1. Decision record: exception to loopback only. Opt-in setting, off by default, off again at every launch unless the user turns it on that session (decide and record). Binds the LAN interface on a separate port; the loopback app stays as is.
+  _`docs/decisions/2026-11-14-phone-access-lan-exception.md`: off at every launch, never saved; second in-process listener on one private IPv4, port 47474 or random; plain HTTP stated in the UI._
+- [x] C2. Pairing: the laptop shows a QR code and a 6-digit code; the phone opens the URL, enters the code, gets its own device token (cookie). Codes expire in 5 minutes; rate limit wrong codes; the laptop lists paired devices and can revoke them. Origin and CSRF checks extend to the LAN origin.
+  _`crates/server/src/lan.rs`, `lan_api.rs`, LAN guard in `auth.rs`; 6-digit code in the QR fragment, 5 min, single use, dies after 5 wrong tries, 10 tries a minute overall; SHA-256-hashed device tokens in `data/devices.json`; revoke cuts open responses; tests in `crates/server/tests/lan.rs`. Decision `2026-11-14-phone-pairing-and-device-tokens.md`._
+- [x] C3. Limits on LAN clients: no `/api/quit`, no settings that change the engine or LAN mode, no model switching. Document the permission split in `docs/api.md`.
+  _Default-deny allow list `auth::lan_allowed` (`403 computer_only`); phones get chats, library, maps, documents, pins, read-only settings; per-phone heartbeat deadlines. Table in `docs/api.md` "Phone access"; decision `2026-11-14-lan-allow-list.md`._
+- [x] C4. UI: settings panel to turn on LAN mode, QR code (generated locally, no network), paired devices list, a banner on the laptop while LAN mode is on.
+  _`ui/src/components/PhoneAccess.svelte` (toggle, address pick, QR + code with countdown, devices with Remove), `PairPage.svelte` (code from the QR fragment), banner in `App.svelte`; phones hide Quit, model switcher and settings. QR is SVG from the `qrcode` crate (decision `2026-11-14-pairing-qr-code-rust-svg.md`). Checked in headless Chrome against 192.168.40.137:47474._
+- [x] C5. PWA: web app manifest and icons so the phone can add it to the home screen. No service worker caching of chats.
+  _`ui/public/manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png` (also maskable), `apple-touch-icon.png`; links in `ui/index.html`; no service worker. Test `home_screen_manifest_loads_before_pairing`. Decision `2026-11-14-phone-home-screen-no-service-worker.md` (iOS home screen app may need a second pairing; Android makes a shortcut over HTTP)._
+- [x] C6. Firewall notes per OS in `packaging/README.txt` (Windows and macOS will prompt).
+  _New section "Using Prep Stick on a phone" in `packaging/README.txt`: Windows alert (Private only, Public network profile), macOS incoming-connections prompt and how to undo Deny, Linux ufw/firewalld for port 47474, guest Wi-Fi isolation._
+- [x] C7. Tests: pairing flow, expired code, revoked device, LAN client blocked from admin routes, loopback unaffected. Manual test on a real phone added to `docs/needs-donn.md`.
+  _`crates/server/tests/lan.rs` (14 tests, one ignored manual hold on the real address): pairing, wrong and expired codes, rate limit, Host/Origin/CSRF, revoke incl. a live answer stream cut, admin routes blocked, loopback unaffected, phone heartbeats, manifest. Real LAN checked on this Mac (192.168.40.137:47474) with curl and headless Chrome. Real-phone steps in `docs/needs-donn.md`._
 
 ## Workstream D: Original pages with pictures
 

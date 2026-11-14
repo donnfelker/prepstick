@@ -54,7 +54,7 @@
   </nav>
 
   <div class="right">
-    {#if app.chatAvailable}
+    {#if app.chatAvailable && !app.isPhone}
       <span class="model"><ModelSwitcher compact /></span>
     {/if}
     <OfflineBadge />
@@ -73,9 +73,12 @@
         <div class="menu" role="menu">
           <a role="menuitem" href="#/settings" onclick={() => (menuOpen = false)}>Settings</a>
           <a role="menuitem" href="#/about" onclick={() => (menuOpen = false)}>About and licenses</a>
-          <button role="menuitem" type="button" class="quit" onclick={askQuit}>
-            <Icon name="power" size={16} /> Quit Prep Stick
-          </button>
+          {#if !app.isPhone}
+            <!-- Only the computer running Prep Stick can quit it. -->
+            <button role="menuitem" type="button" class="quit" onclick={askQuit}>
+              <Icon name="power" size={16} /> Quit Prep Stick
+            </button>
+          {/if}
         </div>
       {/if}
     </span>

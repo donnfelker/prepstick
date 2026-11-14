@@ -146,3 +146,19 @@ Options:
 ## Verify the Army manual copies
 
 ATP 4-02.11 (2026) and ATP 3-50.21 (2018) in the Essentials pack came from Internet Archive uploads of the PDFs, because armypubs.army.mil did not accept connections from here. Nothing checks those copies against the official PDFs. The Phase 3 verifier found a hypothermia passage in ATP 4-02.11 chapter 8 (para 8-10) that does not read like Army doctrine. Download both manuals from armypubs.army.mil on a normal connection, compare them (hash or text diff) with the copies in `tools/library-build/out/downloads/`, and replace them if they differ. `docs/library-sources.md` lists the exact files.
+
+## Phone access: test on real phones (Workstream C)
+
+Tested by the agent on a Mac at `192.168.40.137:47474` with curl and headless Chrome (emulated iPhone): pairing by QR link and typed code, wrong and expired codes, revoke, phones blocked from Quit and settings. Not tested: a real phone, the OS firewall prompts, and Windows and Linux. Do this once on each OS you can, with one iPhone and one Android phone on the same Wi-Fi.
+
+1. Start Prep Stick from the stick. Settings, Phone access, tick "Let phones on this Wi-Fi use Prep Stick". Check the banner at the top says "Phone access is on at http://<address>:47474/".
+2. Firewall prompt: Windows should show "Windows Security Alert" (tick Private only, Allow); macOS "accept incoming network connections?" (Allow). Note the exact wording if it differs from `packaging/README.txt`.
+3. iPhone: scan the QR code with the Camera app, open the link in Safari. The code should be filled in; tap Pair. Ask a question, open a library article, open the map and pan around. Check the "..." menu has no Quit and Settings says the phone is paired.
+4. Android: open the address in Chrome, type the 6-digit code by hand, pair. Ask a question and check the answer streams.
+5. Wrong code: on a third browser, type a wrong code 5 times. The computer should say the code stopped working.
+6. Remove the Android phone in Settings on the computer while it is streaming an answer. The answer should stop at once and the phone should show the pairing screen on its next request.
+7. Home screen: on iPhone, Share, Add to Home Screen; open it. It may ask to pair again (iOS keeps a separate cookie jar for home screen apps): make a new code and pair. On Android, Chrome menu, Add to Home screen; it opens in Chrome without a second pairing.
+8. Untick phone access on the computer. The phones should stop loading. Quit and start Prep Stick again: phone access should be off. Turn it on: the paired phones should work again without a new code (same address and port).
+9. Guest Wi-Fi: if you can, try a hotel or guest network and note whether it blocks phone to laptop traffic (expected).
+
+Report anything that fails, with the phone model, OS version, and browser.

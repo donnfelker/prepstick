@@ -77,6 +77,54 @@ Keep the stick plugged in while you use it.
 
 
 ---------------------------------------------------------------------
+  USING PREP STICK ON A PHONE  (same Wi-Fi as the computer)
+---------------------------------------------------------------------
+
+  Phones can use Prep Stick over Wi-Fi while the computer runs it.
+  It is off every time Prep Stick starts.
+
+  1. On the computer, open Settings (the "..." menu), Phone access,
+     and tick "Let phones on this Wi-Fi use Prep Stick".
+  2. Scan the QR code with the phone's camera, or type the address
+     shown into the phone's browser and enter the 6-digit code.
+  3. To add Prep Stick to the phone's home screen: on iPhone, tap
+     Share, then Add to Home Screen. On Android, open the Chrome
+     menu, then Add to Home screen.
+
+  The phone and the computer must be on the same network. Hotel,
+  guest, and public Wi-Fi often keep devices apart, so it may not
+  work there. A phone's own hotspot works: join it from the computer.
+  Traffic on the Wi-Fi is not encrypted. Use it on a network you
+  trust. Remove phones you no longer use in Settings, Phone access.
+
+  The first time, the computer's firewall may ask about Prep Stick:
+
+  Windows:
+    A "Windows Security Alert" says the firewall blocked some
+    features of Prep Stick. Tick "Private networks", leave "Public
+    networks" unticked, then click "Allow access". If you clicked
+    Cancel before: Windows Security, Firewall & network protection,
+    Allow an app through firewall, Change settings, then tick
+    Private for Prep Stick. If your Wi-Fi is set to Public, phones
+    cannot connect: Settings, Network & internet, Wi-Fi, your
+    network, and choose Private network.
+
+  Mac:
+    A box asks: Do you want the application "prepstick" to accept
+    incoming network connections? Click Allow. If you clicked Deny
+    before: System Settings, Network, Firewall, Options, find
+    prepstick, and set it to "Allow incoming connections".
+
+  Linux:
+    Most desktops have no firewall turned on. If yours does, allow
+    the port shown in Settings (usually 47474) for this session:
+       ufw:        sudo ufw allow 47474/tcp
+       firewalld:  sudo firewall-cmd --add-port=47474/tcp
+    Remove the ufw rule afterwards with:
+                   sudo ufw delete allow 47474/tcp
+
+
+---------------------------------------------------------------------
   IMPORTANT
 ---------------------------------------------------------------------
 

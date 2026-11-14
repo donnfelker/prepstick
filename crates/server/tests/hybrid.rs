@@ -229,6 +229,7 @@ impl H {
                     license: "MIT".into(),
                     context_length: 512,
                 }),
+                speech: None,
             }),
             engine: erx,
             embedding: Some(embed_rx),

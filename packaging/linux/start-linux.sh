@@ -63,7 +63,7 @@ if [ ! -f "$DEST/.stamp" ] || [ "$(cat "$DEST/.stamp")" != "$WANT" ]; then
     [ -d "$d" ] && cp -R "$d" "$TMP/"
   done
   chmod 755 "$TMP/prepstick"
-  chmod 755 "$TMP"/engine-*/llama-server "$TMP"/engine-*/llama-bench 2>/dev/null || true
+  chmod 755 "$TMP"/engine-*/llama-server "$TMP"/engine-*/llama-bench "$TMP"/engine-*/whisper-server 2>/dev/null || true
   printf '%s' "$WANT" > "$TMP/.stamp"
   # Swap in atomically so a half-finished copy is never used.
   if [ -e "$DEST" ]; then

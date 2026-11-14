@@ -44,5 +44,13 @@
     "size_bytes": 36685152,
     "license": "MIT",
     "context_length": 512
+  },
+  "speech": {
+    "id": "whisper-base.en",
+    "file": "ggml-base.en.bin",
+    "sha256": "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
+    "size_bytes": 147964211,
+    "license": "MIT",
+    "language": "en"
   }
 }

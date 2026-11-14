@@ -51,6 +51,7 @@ pub(crate) mod tests {
             repair_url: "https://example.invalid/repair".into(),
             models: vec![entry("small", Tier::Standard), entry("big", Tier::Large)],
             embedding: None,
+            speech: None,
         }
     }
 

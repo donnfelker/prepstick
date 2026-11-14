@@ -12,7 +12,7 @@ pub mod tier;
 
 pub use engine::{ControlEvent, EngineBackend, EngineState};
 pub use host::{CpuFeatures, GpuInfo, HostInfo};
-pub use manifest::{EmbeddingEntry, Manifest, ModelEntry, ProjectorEntry};
+pub use manifest::{EmbeddingEntry, Manifest, ModelEntry, ProjectorEntry, SpeechEntry};
 pub use paths::{DataPaths, StickPaths};
 pub use settings::{Settings, Theme};
 pub use tier::Tier;

@@ -128,6 +128,7 @@ impl H {
                     mmproj: None,
                 }],
                 embedding: None,
+                speech: None,
             }),
             engine: erx,
             embedding: None,

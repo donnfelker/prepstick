@@ -85,6 +85,7 @@ impl H {
                 repair_url: String::new(),
                 models: vec![],
                 embedding: None,
+                speech: None,
             }),
             engine: erx,
             embedding: None,

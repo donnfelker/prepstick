@@ -751,6 +751,7 @@ mod tests {
                 repair_url: String::new(),
                 models: vec![],
                 embedding: None,
+                speech: None,
             },
             order: vec![],
             forced: None,

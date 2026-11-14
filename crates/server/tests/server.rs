@@ -517,6 +517,7 @@ impl H {
                     model("big-model", Tier::Large),
                 ],
                 embedding: None,
+                speech: None,
             }),
             engine: erx,
             embedding: None,

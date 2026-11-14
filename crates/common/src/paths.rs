@@ -20,6 +20,16 @@ pub const ENGINE_EXE: &str = if cfg!(windows) {
     "llama-server"
 };
 
+/// The speech engine (whisper.cpp `whisper-server`) for voice input.
+pub const SPEECH_EXE: &str = if cfg!(windows) {
+    "whisper-server.exe"
+} else {
+    "whisper-server"
+};
+
+/// Folder of the speech engine, beside the `engine-<backend>/` folders.
+pub const SPEECH_FOLDER: &str = "engine-speech";
+
 /// Env var that overrides stick-root discovery (dev runs, tests).
 pub const ROOT_ENV: &str = "PREPSTICK_ROOT";
 
@@ -140,6 +150,17 @@ impl StickPaths {
         }
         out
     }
+
+    /// Where the speech engine may live, in search order: `bin/<platform>/engine-speech/`
+    /// on the stick, then `engine-speech/` next to the executable (macOS app bundle, or
+    /// the Linux copy in `~/.cache/prepstick/`).
+    pub fn speech_candidates(&self, exe_dir: Option<&Path>) -> Vec<PathBuf> {
+        let mut out = vec![self.bin().join(SPEECH_FOLDER).join(SPEECH_EXE)];
+        if let Some(dir) = exe_dir {
+            out.push(dir.join(SPEECH_FOLDER).join(SPEECH_EXE));
+        }
+        out
+    }
 }
 
 /// Paths inside a data folder (normally `<stick>/data`).
@@ -214,5 +235,20 @@ mod tests {
                 .join(ENGINE_EXE)
         );
         assert_eq!(c[1], Path::new("/exe/engine-cpu-avx2").join(ENGINE_EXE));
+    }
+
+    #[test]
+    fn speech_candidates_order() {
+        let p = StickPaths::new("/stick");
+        let c = p.speech_candidates(Some(Path::new("/exe")));
+        assert_eq!(
+            c[0],
+            Path::new("/stick/bin")
+                .join(PLATFORM_DIR)
+                .join("engine-speech")
+                .join(SPEECH_EXE)
+        );
+        assert_eq!(c[1], Path::new("/exe/engine-speech").join(SPEECH_EXE));
+        assert_eq!(p.speech_candidates(None).len(), 1);
     }
 }

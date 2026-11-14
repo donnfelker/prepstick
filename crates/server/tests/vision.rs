@@ -375,3 +375,92 @@ async fn bad_uploads_are_refused() {
         h.mock.judge_requests(),
     );
 }
+
+/// The user turns' content in an engine request: (text, image URLs) per turn.
+fn user_parts(req: &Value) -> Vec<(String, Vec<String>)> {
+    req["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .map(|m| match &m["content"] {
+            Value::String(t) => (t.clone(), vec![]),
+            Value::Array(parts) => (
+                parts
+                    .iter()
+                    .filter(|p| p["type"] == "text")
+                    .map(|p| p["text"].as_str().unwrap().to_string())
+                    .collect(),
+                parts
+                    .iter()
+                    .filter(|p| p["type"] == "image_url")
+                    .map(|p| p["image_url"]["url"].as_str().unwrap().to_string())
+                    .collect(),
+            ),
+            other => panic!("unexpected content {other}"),
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn photos_go_to_the_engine_as_image_parts_for_the_newest_turn_only() {
+    let h = H::new(true).await;
+    let chat = h.new_chat().await;
+    let (s, body) = h
+        .send(
+            &chat,
+            json!({ "content": "Read this label", "images": [{ "data": png(50, 40) }] }),
+        )
+        .await;
+    assert_eq!(s, 200, "{body}");
+    let reqs = h.mock.answer_requests();
+    let turns = user_parts(&reqs[0]);
+    assert_eq!(turns.len(), 1);
+    assert!(turns[0].0.starts_with("Read this label"));
+    assert_eq!(turns[0].1.len(), 1);
+    assert!(
+        turns[0].1[0].starts_with("data:image/jpeg;base64,/9j/"),
+        "the stored JPEG is sent"
+    );
+    // The judge gets the question as text only.
+    let judge = h.mock.judge_requests()[0].to_string();
+    assert!(judge.contains("Read this label"));
+    assert!(!judge.contains("data:image"));
+
+    // A follow-up: the earlier photo is noted in text, not sent again.
+    let (s, _) = h.send(&chat, json!({ "content": "And the dose?" })).await;
+    assert_eq!(s, 200);
+    let reqs = h.mock.answer_requests();
+    let turns = user_parts(reqs.last().unwrap());
+    assert_eq!(turns.len(), 2);
+    assert!(turns[0].1.is_empty());
+    assert!(turns[0].0.contains("attached a photo"), "{}", turns[0].0);
+    assert!(turns[1].1.is_empty());
+
+    // Regenerate on a photo turn sends the stored photo again.
+    let chat2 = h.new_chat().await;
+    let (s, _) = h
+        .send(
+            &chat2,
+            json!({ "content": "", "images": [{ "data": png(8, 8) }] }),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let first = user_parts(h.mock.answer_requests().last().unwrap());
+    assert_eq!(
+        first[0].0.lines().next(),
+        Some("What does this photo show?")
+    );
+    let r = h
+        .req(
+            reqwest::Method::POST,
+            &format!("/api/chats/{chat2}/regenerate"),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let _ = r.text().await;
+    let again = user_parts(h.mock.answer_requests().last().unwrap());
+    assert_eq!(again[0].1, first[0].1);
+}

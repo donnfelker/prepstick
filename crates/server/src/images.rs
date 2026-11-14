@@ -213,7 +213,6 @@ pub fn delete_chat(data_dir: &Path, chat_id: &str) {
 }
 
 /// A stored photo as a `data:` URL for the engine (`image_url` content part).
-#[allow(dead_code)] // used by the engine request (A4)
 pub fn data_url(jpeg: &[u8]) -> String {
     format!(
         "data:image/jpeg;base64,{}",

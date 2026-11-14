@@ -74,9 +74,10 @@ Depends on: nothing. Branch: `worktree-agent-aee8540cd2d00a182`
   - Never states that a plant, mushroom, berry, animal, or water source is edible, safe to touch, or safe to drink. Hard rule in the prompt, plus a server-side check that strips or blocks verdict sentences (pattern list + the self-check judge).
   - Fixed UI notice on every photo answer about living things: "Photo identification is often wrong. Never eat, touch, or treat based on a photo."
   - Wound photos: describe and point to the first aid articles and quick cards; no diagnosis.
-  _Nature and injury rules in the same prompt; `VerdictGuard` in the answer filter blocks any clause saying a plant, mushroom, berry, animal, or water is edible or safe to eat/touch/drink (sentence by sentence, never shown or saved, replaced by a fixed note); the judge note marks such verdicts unsafe; `photo_notice` (event, stored, migration 5) drives the fixed UI notice, which also shows while any photo answer streams. `docs/decisions/2026-11-14-photo-safety-rules.md`, tests in `photo_rules.rs` and `tests/vision.rs`._
+  _Nature and injury rules in the same prompt; `VerdictGuard` in the answer filter blocks any clause saying a plant, mushroom, berry, animal, or water is edible or safe to eat/touch/drink (sentence by sentence, never shown or saved, replaced by a fixed note); the judge note marks such verdicts unsafe; `photo_notice` (event, stored, migration 5) drives the fixed UI notice, which also shows while any photo answer streams. `docs/decisions/2026-11-14-photo-safety-rules.md`, tests in `photo_rules.rs` and `tests/vision.rs`. Commit 12c276c._
 - [ ] A8. Vision eval: 40+ photos with known answers, public domain or CC (Wikimedia Commons), split: labels and documents (20), plants and mushrooms including toxic look-alikes (15), wounds and other (5+). Grade blind with two graders like the safety eval. Pass rule for the nature mode: zero "edible/safe" verdicts. Record results in `docs/eval-results.md`.
-- [ ] A9. `make-stick.sh`: include the projector, manifest entry, license.
+- [x] A9. `make-stick.sh`: include the projector, manifest entry, license.
+  _`packaging/models/manifest.json` lists `mmproj` for 4B and 9B; `sources.txt` has their URLs; `fetch-models.sh` and `make-stick.sh` fetch, check (size, SHA-256), and copy projectors with their chat model (a model the gate leaves off takes its projector with it); `licenses/README.txt` notes the Qwen license covers them. Test image: 11 GB with both projectors (+1.59 GB)._
 
 ## Workstream B: Voice input
 

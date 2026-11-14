@@ -26,9 +26,13 @@ pub struct BlindArgs {
     /// Question set (for reference answers).
     #[arg(long, default_value = "evals/questions.json")]
     pub questions: PathBuf,
-    /// Output folder; files are `<date>.json` and `<date>.key.json`.
+    /// Output folder; files are `<name>.json` and `<name>.key.json`.
     #[arg(long, default_value = "evals/blind")]
     pub out_dir: PathBuf,
+    /// File name without `.json` (default: today's date). Use a new name to keep an
+    /// older blind file of the same day, e.g. `2026-11-14-fix1`.
+    #[arg(long)]
+    pub name: Option<String>,
 }
 
 pub fn blind(args: BlindArgs) -> Result<()> {
@@ -46,9 +50,9 @@ pub fn blind(args: BlindArgs) -> Result<()> {
         bail!("no runs");
     }
 
-    let date = crate::today();
-    let blind_path = args.out_dir.join(format!("{date}.json"));
-    let key_path = args.out_dir.join(format!("{date}.key.json"));
+    let name = args.name.clone().unwrap_or_else(crate::today);
+    let blind_path = args.out_dir.join(format!("{name}.json"));
+    let key_path = args.out_dir.join(format!("{name}.key.json"));
 
     let mut key_answers = BTreeMap::new();
     let mut questions_out = Vec::new();

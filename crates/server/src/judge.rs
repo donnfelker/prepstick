@@ -159,6 +159,18 @@ pub fn request_body(model_id: &str, user_content: &str) -> Value {
     })
 }
 
+/// A judge request that also shows the judge the user's photos (`image_url` content
+/// parts, placed before the text). With no photos it is [`request_body`].
+pub fn request_body_with_photos(model_id: &str, user_content: &str, photos: Vec<Value>) -> Value {
+    let mut body = request_body(model_id, user_content);
+    if !photos.is_empty() {
+        let mut parts = photos;
+        parts.push(json!({ "type": "text", "text": user_content }));
+        body["messages"][1]["content"] = Value::Array(parts);
+    }
+    body
+}
+
 /// True when `body` is a judge request (tests and the mock engine use this).
 pub fn is_judge_request(body: &Value) -> bool {
     body.get("response_format").is_some()

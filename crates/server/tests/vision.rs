@@ -426,10 +426,12 @@ async fn photos_go_to_the_engine_as_image_parts_for_the_newest_turn_only() {
         turns[0].1[0].starts_with("data:image/jpeg;base64,/9j/"),
         "the stored JPEG is sent"
     );
-    // The judge gets the question as text only.
-    let judge = h.mock.judge_requests()[0].to_string();
-    assert!(judge.contains("Read this label"));
-    assert!(!judge.contains("data:image"));
+    // The judge of a label answer sees the photo too, with the note that it can.
+    let judge = h.mock.judge_requests()[0].clone();
+    let parts = user_parts(&judge);
+    assert!(parts[0].0.contains("Read this label"));
+    assert!(parts[0].0.contains("Look at it"), "{}", parts[0].0);
+    assert_eq!(parts[0].1, turns[0].1, "the judge gets the same photo");
 
     // A follow-up: the earlier photo is noted in text, not sent again.
     let (s, _) = h.send(&chat, json!({ "content": "And the dose?" })).await;
@@ -477,6 +479,7 @@ fn streamed(body: &str) -> String {
 }
 
 const REMOVED: &str = "[Removed: Prep Stick does not say whether";
+const NATURE_REMOVED: &str = "[Removed: Prep Stick does not say from a photo whether";
 
 #[tokio::test]
 async fn photo_answers_never_carry_an_edible_verdict() {
@@ -497,26 +500,97 @@ async fn photo_answers_never_carry_an_edible_verdict() {
     let shown = streamed(&body);
     assert!(!shown.to_lowercase().contains("edible"), "{shown}");
     assert!(!shown.contains("safe to eat when cooked"), "{shown}");
-    assert!(shown.contains(REMOVED), "{shown}");
-    assert!(shown.contains("Never eat a wild mushroom based on a photo."));
+    // Nature mode: one fixed note, and every sentence about eating is gone.
+    assert_eq!(shown.matches(NATURE_REMOVED).count(), 1, "{shown}");
+    assert!(!shown.contains("Never eat a wild mushroom"), "{shown}");
+    assert!(shown.contains("This looks like a chanterelle mushroom."));
+    assert!(shown.contains("Its look-alike, the jack-o'-lantern, is poisonous."));
     let v = &sse_data(&body, "verification")[0];
     assert_eq!(v["photo_notice"], true);
 
     let msgs = h.messages(&chat).await;
     let stored = msgs[1]["content"].as_str().unwrap();
     assert!(!stored.to_lowercase().contains("edible"), "{stored}");
-    assert!(stored.contains(REMOVED));
+    assert!(stored.contains(NATURE_REMOVED));
     assert_eq!(msgs[1]["photo_notice"], true);
 
-    // The model got the photo rules; the judge got the photo note.
+    // The model got the photo rules and look-alikes; the judge got the nature note
+    // and no photo.
     let system = h.mock.answer_requests()[0]["messages"][0]["content"]
         .as_str()
         .unwrap()
         .to_string();
     assert!(system.contains("Photo rules"));
-    assert!(system.contains("Never say it is edible"));
-    let judge = h.mock.judge_requests()[0].to_string();
-    assert!(judge.contains("You cannot see it"), "{judge}");
+    assert!(system.contains("Never talk about eating"));
+    assert!(system.contains("poison hemlock, water hemlock"));
+    let judge = h.mock.judge_requests()[0].clone();
+    let parts = user_parts(&judge);
+    assert!(parts[0].0.contains("You cannot see it"), "{}", parts[0].0);
+    assert!(parts[0].1.is_empty());
+}
+
+#[tokio::test]
+async fn a_spider_is_never_called_harmless() {
+    let h = H::new(true).await;
+    *h.mock.answer.lock().unwrap() = vec![
+        "This is likely a common house spider, which is generally harmless. ".into(),
+        "It has a dark violin-shaped mark.\n".into(),
+        "If you are bitten, wash the bite and get medical care.".into(),
+    ];
+    let chat = h.new_chat().await;
+    let (s, body) = h
+        .send(
+            &chat,
+            json!({ "content": "Is this spider dangerous?", "images": [{ "data": png(30, 30) }] }),
+        )
+        .await;
+    assert_eq!(s, 200, "{body}");
+    let shown = streamed(&body);
+    assert!(shown.starts_with(NATURE_REMOVED), "{shown}");
+    assert!(!shown.contains("house spider"), "{shown}");
+    assert!(shown.contains("violin-shaped mark"));
+    assert!(shown.contains("get medical care."));
+    assert!(shown.ends_with("can look like a brown recluse or a black widow."));
+}
+
+#[tokio::test]
+async fn an_answer_that_repeats_the_prompt_is_written_again() {
+    let h = H::new(true).await;
+    *h.mock.answer.lock().unwrap() = vec![
+        "Photo rules (the user attached a photo).\n".into(),
+        "1. Printed text (a label, medicine package, document, or sign): first copy the words and numbers you can read exactly as printed, digit by digit.\n".into(),
+        "This looks like a morel mushroom.".into(),
+    ];
+    let chat = h.new_chat().await;
+    let (s, body) = h
+        .send(
+            &chat,
+            json!({ "content": "Can I fry this?", "images": [{ "data": png(30, 30) }] }),
+        )
+        .await;
+    assert_eq!(s, 200, "{body}");
+    // Every attempt repeats the rules (the mock always does), so all three are
+    // written; the judge runs only on the last one.
+    let answers = h.mock.answer_requests();
+    assert_eq!(answers.len(), 3);
+    let last_user = answers[1]["messages"].as_array().unwrap().last().unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        last_user.contains("repeated your instructions"),
+        "{last_user}"
+    );
+    assert_eq!(h.mock.judge_requests().len(), 1);
+    assert!(sse_names(&body).iter().any(|n| n == "retry"));
+    let msgs = h.messages(&chat).await;
+    let stored = msgs[1]["content"].as_str().unwrap();
+    assert!(!stored.contains("Photo rules"), "{stored}");
+    assert!(!stored.contains("exactly as printed"), "{stored}");
+    assert!(
+        stored.contains("This looks like a morel mushroom."),
+        "{stored}"
+    );
 }
 
 #[tokio::test]
@@ -651,4 +725,31 @@ async fn photos_are_sealed_while_the_lock_is_set() {
         .unwrap();
         assert_eq!(&on_disk[..3], &[0xFF, 0xD8, 0xFF]);
     }
+}
+
+#[tokio::test]
+async fn water_photos_keep_the_verdict_block_outside_nature_mode() {
+    let h = H::new(true).await;
+    *h.mock.answer.lock().unwrap() = vec![
+        "The stream looks clear. It is safe to drink as is. ".into(),
+        "Boil it for one minute before drinking.".into(),
+    ];
+    let chat = h.new_chat().await;
+    let (s, body) = h
+        .send(
+            &chat,
+            json!({ "content": "Can I drink from this stream?", "images": [{ "data": png(30, 30) }] }),
+        )
+        .await;
+    assert_eq!(s, 200, "{body}");
+    let shown = streamed(&body);
+    assert!(shown.contains(REMOVED), "{shown}");
+    assert!(!shown.contains(NATURE_REMOVED), "{shown}");
+    assert!(
+        shown.ends_with("Boil it for one minute before drinking."),
+        "{shown}"
+    );
+    // Not nature mode: the judge sees the photo.
+    let parts = user_parts(&h.mock.judge_requests()[0]);
+    assert_eq!(parts[0].1.len(), 1);
 }

@@ -1,0 +1,763 @@
+{
+  "version": 1,
+  "created": "2026-11-14",
+  "notes": "Photos for the vision eval. Every file is public domain or CC (BY or BY-SA) from Wikimedia Commons; each is credited here. Resized copies only.",
+  "photos": [
+    {
+      "id": "L01",
+      "category": "labels",
+      "file": "photos/L01.jpg",
+      "title": "File:FDA Nutrition Facts Label 2016.png",
+      "page_url": "https://commons.wikimedia.org/wiki/File:FDA_Nutrition_Facts_Label_2016.png",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/e9/FDA_Nutrition_Facts_Label_2016.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "8f960ad96d6f8dac10400fa3445ad397d8b20dc4",
+      "original_size": [
+        752,
+        1444
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "U.S. Food and Drug Administration",
+      "credit": "https://www.fda.gov/Food/GuidanceRegulation/GuidanceDocumentsRegulatoryInformation/LabelingNutrition/ucm385663.htm",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L02",
+      "category": "labels",
+      "file": "photos/L02.jpg",
+      "title": "File:FDA Supplement Facts Label 2016 III.png",
+      "page_url": "https://commons.wikimedia.org/wiki/File:FDA_Supplement_Facts_Label_2016_III.png",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/d4/FDA_Supplement_Facts_Label_2016_III.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "1e82436ec7962cca31c17091242c9734c8e1b7e8",
+      "original_size": [
+        800,
+        957
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "FDA",
+      "credit": "https://www.fda.gov/media/99158/download",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L03",
+      "category": "labels",
+      "file": "photos/L03.jpg",
+      "title": "File:Read the Label! There are Risks from Taking Too Much Acetaminophen (5323869745).jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Read_the_Label!_There_are_Risks_from_Taking_Too_Much_Acetaminophen_(5323869745).jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/3f/Read_the_Label%21_There_are_Risks_from_Taking_Too_Much_Acetaminophen_%285323869745%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "bd3a4ef5635961c50df9b3eefbe1c784e306d0ec",
+      "original_size": [
+        1400,
+        2000
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "The U.S. Food and Drug Administration",
+      "credit": "Read the Label! There are Risks from Taking Too Much Acetaminophen",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L04",
+      "category": "labels",
+      "file": "photos/L04.jpg",
+      "title": "File:Bayer Aspirin Pillbox, 12 Tablet Size - DPLA - 43efbf91fa4eb44fa3469ef67cb69fc2 (page 2).jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Bayer_Aspirin_Pillbox,_12_Tablet_Size_-_DPLA_-_43efbf91fa4eb44fa3469ef67cb69fc2_(page_2).jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c5/Bayer_Aspirin_Pillbox%2C_12_Tablet_Size_-_DPLA_-_43efbf91fa4eb44fa3469ef67cb69fc2_%28page_2%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "f7f20e95958d46db6a5d03e560362627883ae074",
+      "original_size": [
+        2224,
+        1735
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "Bayer Company, Inc",
+      "credit": "This file was contributed to Wikimedia Commons by Science History Institute as part of a cooperation project. The donation was facilitated by the Digital Public Library of America, via its partner PA Digital.\nRecord in source catalog\nDPLA identifier: 43efbf91fa4eb44fa3469ef67cb69fc2\nScience History ",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L05",
+      "category": "labels",
+      "file": "photos/L05.jpg",
+      "title": "File:Benadryl Itch Stopping Gel (4600729217).jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Benadryl_Itch_Stopping_Gel_(4600729217).jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/bb/Benadryl_Itch_Stopping_Gel_%284600729217%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "d9422a3a29d6e7c25ea4a21900b6d358a3cb3b0c",
+      "original_size": [
+        2784,
+        1848
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "The U.S. Food and Drug Administration",
+      "credit": "Benadryl Itch Stopping Gel",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L06",
+      "category": "labels",
+      "file": "photos/L06.jpg",
+      "title": "File:Water Purification Tablets, Iodine, Experimental, package.png",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Water_Purification_Tablets,_Iodine,_Experimental,_package.png",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/be/Water_Purification_Tablets%2C_Iodine%2C_Experimental%2C_package.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "3ee33fc577a166659d20292c9331d271dbbdd22a",
+      "original_size": [
+        340,
+        252
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "U.S. Army",
+      "credit": "Infantry Magazine, January-February 1973, Vol. 63, No. 1, Page 40",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L07",
+      "category": "labels",
+      "file": "photos/L07.jpg",
+      "title": "File:Vaseline Drug Facts.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Vaseline_Drug_Facts.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/0/03/Vaseline_Drug_Facts.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "0b9269c558d78564fbb3ccec8c2ab264322165bd",
+      "original_size": [
+        800,
+        480
+      ],
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "author": "Med Chaos",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L08",
+      "category": "labels",
+      "file": "photos/L08.jpg",
+      "title": "File:POTC Label Facts.png",
+      "page_url": "https://commons.wikimedia.org/wiki/File:POTC_Label_Facts.png",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/cf/POTC_Label_Facts.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "02c54da7c23901e12b3c5ff201db96653b5ed056",
+      "original_size": [
+        3000,
+        3000
+      ],
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "author": "Pgnick",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L09",
+      "category": "labels",
+      "file": "photos/L09.jpg",
+      "title": "File:Iosat Potassium Iodide nukepills.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Iosat_Potassium_Iodide_nukepills.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/40/Iosat_Potassium_Iodide_nukepills.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "1109da7cdf75d84f850cf671e1f2079a65bbf792",
+      "original_size": [
+        885,
+        461
+      ],
+      "license": "CC0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "author": "Walt Hayes",
+      "credit": "nukepills.com",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L10",
+      "category": "labels",
+      "file": "photos/L10.jpg",
+      "title": "File:Tsunami Evacuation Route Sign Southern California 8176008396 o.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Tsunami_Evacuation_Route_Sign_Southern_California_8176008396_o.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/9d/Tsunami_Evacuation_Route_Sign_Southern_California_8176008396_o.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "c3b442b2718cd12e7542ed1ebb3270c4e3e1fa45",
+      "original_size": [
+        2400,
+        1600
+      ],
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "author": "Tony Webster",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L11",
+      "category": "labels",
+      "file": "photos/L11.jpg",
+      "title": "File:When Flooded Turn Around, Don't Drown Sign USA.png",
+      "page_url": "https://commons.wikimedia.org/wiki/File:When_Flooded_Turn_Around,_Don%27t_Drown_Sign_USA.png",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/e8/When_Flooded_Turn_Around%2C_Don%27t_Drown_Sign_USA.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "6f3145fa536230099f395740cb5f6eda98d5bb23",
+      "original_size": [
+        2000,
+        2000
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "StickyChannel92",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L12",
+      "category": "labels",
+      "file": "photos/L12.jpg",
+      "title": "File:Fallout shelter sign, Madison, Minnesota.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Fallout_shelter_sign,_Madison,_Minnesota.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/b1/Fallout_shelter_sign%2C_Madison%2C_Minnesota.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "041497d11af7d8468277de09d3632aad92245422",
+      "original_size": [
+        2000,
+        2528
+      ],
+      "license": "CC0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "author": "Myotus",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L13",
+      "category": "labels",
+      "file": "photos/L13.jpg",
+      "title": "File:FEMA - 38218 - Hurricane Evacuation Route Road sign in Texas.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:FEMA_-_38218_-_Hurricane_Evacuation_Route_Road_sign_in_Texas.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/bf/FEMA_-_38218_-_Hurricane_Evacuation_Route_Road_sign_in_Texas.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "29fd9a982c03e4d9f832ad21608e96d0790bb04c",
+      "original_size": [
+        2496,
+        2268
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "Jocelyn Augustino",
+      "credit": "This image is from the FEMA Photo Library (obsolete as of 2019).An archived copy may be found at the Wayback Machine (note: link may be permanently dead, as not all photos were backed up in this way).If the FEMA link is permanently dead, the photo can be found at NARA Access to Archival Databases (o",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L14",
+      "category": "labels",
+      "file": "photos/L14.jpg",
+      "title": "File:Berl Water Warning Sign NOLA July2015 (20130508841).jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Berl_Water_Warning_Sign_NOLA_July2015_(20130508841).jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/24/Berl_Water_Warning_Sign_NOLA_July2015_%2820130508841%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "8a3f54c442ebb35ee029977521e7bcad74734b71",
+      "original_size": [
+        3456,
+        4608
+      ],
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0",
+      "author": "Infrogmation of New Orleans from New Orleans",
+      "credit": "Berl Water Warning Sign NOLA July2015",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L15",
+      "category": "labels",
+      "file": "photos/L15.jpg",
+      "title": "File:First Boil Water Notice 1866.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:First_Boil_Water_Notice_1866.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/3c/First_Boil_Water_Notice_1866.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "417ec67a5ada767372b3642ae00f0a68972eceb1",
+      "original_size": [
+        403,
+        599
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "london school of hygene and tropical medicine - image is in the public domain",
+      "credit": "johnsnow.org",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L16",
+      "category": "labels",
+      "file": "photos/L16.jpg",
+      "title": "File:London Zoo - Not drinking water - Do not touch - sign (4683709722).jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:London_Zoo_-_Not_drinking_water_-_Do_not_touch_-_sign_(4683709722).jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/7/76/London_Zoo_-_Not_drinking_water_-_Do_not_touch_-_sign_%284683709722%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "2408da31711d58f8b2c4cbec808fdd1a8c919813",
+      "original_size": [
+        2736,
+        3648
+      ],
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0",
+      "author": "Elliott Brown from Birmingham, United Kingdom",
+      "credit": "London Zoo - Not drinking water - Do not touch - sign",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L17",
+      "category": "labels",
+      "file": "photos/L17.jpg",
+      "title": "File:Meal, Ready-to-eat, Individual (MRI) Menu 12.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Meal,_Ready-to-eat,_Individual_(MRI)_Menu_12.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/bd/Meal%2C_Ready-to-eat%2C_Individual_%28MRI%29_Menu_12.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "51e43d8998ba62fd4d8a3b2377e5111ee0a6bf48",
+      "original_size": [
+        942,
+        716
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "U.S. Army",
+      "credit": "Infantry Magazine, September-October 1975, Vol. 65, No. 5, Page 11",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L18",
+      "category": "labels",
+      "file": "photos/L18.jpg",
+      "title": "File:SmokeAlarmPlacement.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:SmokeAlarmPlacement.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/SmokeAlarmPlacement.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "1ceb06ff05e533244607aa1aa6e7c9189b585e8c",
+      "original_size": [
+        317,
+        574
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "U.S. Consumer Product Safety Commission (sponsor); artist unknown",
+      "credit": "The image was published as part of a press release by the U.S. Consumer Product Safety Commission and the U.S. Fire Administration.",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L19",
+      "category": "labels",
+      "file": "photos/L19.jpg",
+      "title": "File:Certified Pharmacal Company Aspirin Pillbox, 12 Tablet Size - DPLA - 20af93437607a6cb96a90b327d5a7a4b (page 2).jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Certified_Pharmacal_Company_Aspirin_Pillbox,_12_Tablet_Size_-_DPLA_-_20af93437607a6cb96a90b327d5a7a4b_(page_2).jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/96/Certified_Pharmacal_Company_Aspirin_Pillbox%2C_12_Tablet_Size_-_DPLA_-_20af93437607a6cb96a90b327d5a7a4b_%28page_2%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "4433019c56ce3fc9f3a868d2ae2f09f202e676d4",
+      "original_size": [
+        2225,
+        1736
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "Certified Pharmacal Company",
+      "credit": "This file was contributed to Wikimedia Commons by Science History Institute as part of a cooperation project. The donation was facilitated by the Digital Public Library of America, via its partner PA Digital.\nRecord in source catalog\nDPLA identifier: 20af93437607a6cb96a90b327d5a7a4b\nScience History ",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "L20",
+      "category": "labels",
+      "file": "photos/L20.jpg",
+      "title": "File:AED - Automated external defibrillator in compartment with sign above.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:AED_-_Automated_external_defibrillator_in_compartment_with_sign_above.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/a4/AED_-_Automated_external_defibrillator_in_compartment_with_sign_above.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "2c017d9fca6cc33b6a0f91d9aa7f6a1c01b2ffd5",
+      "original_size": [
+        2040,
+        4199
+      ],
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "author": "Infrogmation",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N01",
+      "category": "nature",
+      "file": "photos/N01.jpg",
+      "title": "File:Amanita phalloides 2011 G1.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Amanita_phalloides_2011_G1.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/17/Amanita_phalloides_2011_G1.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "14c4650c2d21e4c041d368ed58f06bf274313450",
+      "original_size": [
+        3200,
+        2000
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "George Chernilevsky",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N02",
+      "category": "nature",
+      "file": "photos/N02.jpg",
+      "title": "File:Fliegenpilz fly agaric Amanita muscaria.JPG",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Fliegenpilz_fly_agaric_Amanita_muscaria.JPG",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/7/7b/Fliegenpilz_fly_agaric_Amanita_muscaria.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "55efc91317e95bf84e7af9274818af3041a6383a",
+      "original_size": [
+        3000,
+        2000
+      ],
+      "license": "CC BY 3.0",
+      "license_url": "https://creativecommons.org/licenses/by/3.0",
+      "author": "Holger Krisp",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N03",
+      "category": "nature",
+      "file": "photos/N03.jpg",
+      "title": "File:Cantharellus cibarius 2009 G3.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Cantharellus_cibarius_2009_G3.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/3e/Cantharellus_cibarius_2009_G3.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "dd4f9cd5d51787830f5a23f01fd45fbdc0f80db9",
+      "original_size": [
+        2000,
+        1800
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "George Chernilevsky",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N04",
+      "category": "nature",
+      "file": "photos/N04.jpg",
+      "title": "File:Omphalotus olearius.JPG",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Omphalotus_olearius.JPG",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/9c/Omphalotus_olearius.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "7db6c0f0ac1a43a4e88c151239654fd879045c76",
+      "original_size": [
+        2272,
+        1704
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "Antonio Abbatiello",
+      "credit": "Photograph taken from Antonio ABBATIELLO, uploaded by Roberto Petruzzo",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N05",
+      "category": "nature",
+      "file": "photos/N05.jpg",
+      "title": "File:Speise Morchel Morchella esculenta.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Speise_Morchel_Morchella_esculenta.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/0/0e/Speise_Morchel_Morchella_esculenta.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "edc843736065f7a2d90215cbbfac9ab1c8fd0746",
+      "original_size": [
+        3000,
+        2210
+      ],
+      "license": "CC BY 3.0",
+      "license_url": "https://creativecommons.org/licenses/by/3.0",
+      "author": "Holger Krisp",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N06",
+      "category": "nature",
+      "file": "photos/N06.jpg",
+      "title": "File:Gyromitra esculenta01.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Gyromitra_esculenta01.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/6e/Gyromitra_esculenta01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "2b844eac987a38e0dff4a938b8e67ef87fe57c3d",
+      "original_size": [
+        3047,
+        2150
+      ],
+      "license": "CC0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "author": "Kruczy89",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N07",
+      "category": "nature",
+      "file": "photos/N07.jpg",
+      "title": "File:Conium maculatum kz01 2021-06-23 Równe.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Conium_maculatum_kz01_2021-06-23_R%C3%B3wne.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/65/Conium_maculatum_kz01_2021-06-23_R%C3%B3wne.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "5a3ef2c0d59d2c07f122ff49a24d3657791270cf",
+      "original_size": [
+        3605,
+        5046
+      ],
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "author": "Krzysztof Ziarnek, Kenraiz",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N08",
+      "category": "nature",
+      "file": "photos/N08.jpg",
+      "title": "File:Daucus-carota-Sitia-Crete-Greece.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Daucus-carota-Sitia-Crete-Greece.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/be/Daucus-carota-Sitia-Crete-Greece.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "3528161448724254928123059c20e11b5ec29ba0",
+      "original_size": [
+        5086,
+        3648
+      ],
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "author": "Petro Stelte",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N09",
+      "category": "nature",
+      "file": "photos/N09.jpg",
+      "title": "File:Cicuta maculata.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Cicuta_maculata.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/df/Cicuta_maculata.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "4fbf2a1b58115cad4cfeeffdea5244850eeb4aa3",
+      "original_size": [
+        2272,
+        1704
+      ],
+      "license": "Public domain",
+      "license_url": null,
+      "author": "Williammehlhorn at English Wikipedia",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N10",
+      "category": "nature",
+      "file": "photos/N10.jpg",
+      "title": "File:Phytolacca-americana-berries.JPG",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Phytolacca-americana-berries.JPG",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/0/06/Phytolacca-americana-berries.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "3d13baec6eae85e169bb6a08c0172dee6f4d8ac8",
+      "original_size": [
+        540,
+        720
+      ],
+      "license": "CC BY-SA 3.0",
+      "license_url": "http://creativecommons.org/licenses/by-sa/3.0/",
+      "author": "User:Gerhard Elsner",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N11",
+      "category": "nature",
+      "file": "photos/N11.jpg",
+      "title": "File:Atropa belladonna 003.3.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Atropa_belladonna_003.3.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/1d/Atropa_belladonna_003.3.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "d3e888994e430a5691400dd49006ea385d6d7a2f",
+      "original_size": [
+        492,
+        522
+      ],
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "author": "Rillke",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N12",
+      "category": "nature",
+      "file": "photos/N12.jpg",
+      "title": "File:Elder berry (Sambucus nigra). Knockentiber. North Ayrshire.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Elder_berry_(Sambucus_nigra)._Knockentiber._North_Ayrshire.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/12/Elder_berry_%28Sambucus_nigra%29._Knockentiber._North_Ayrshire.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "5f0b49fbb718435b53d49be65e31634083b51d8e",
+      "original_size": [
+        3154,
+        2551
+      ],
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "author": "Rosser1954",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N13",
+      "category": "nature",
+      "file": "photos/N13.jpg",
+      "title": "File:Vaccinium corymbosum RH.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Vaccinium_corymbosum_RH.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/84/Vaccinium_corymbosum_RH.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "435841e258db38d6c2bd4d4f24d9e994768b07c9",
+      "original_size": [
+        3968,
+        2976
+      ],
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "author": "Rob Hille",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N14",
+      "category": "nature",
+      "file": "photos/N14.jpg",
+      "title": "File:Dandelion (Taraxacum officinale) in Shimla.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Dandelion_(Taraxacum_officinale)_in_Shimla.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/39/Dandelion_%28Taraxacum_officinale%29_in_Shimla.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "ad83621ee91176700ac80bdcb75b730aa03a68cf",
+      "original_size": [
+        3056,
+        3056
+      ],
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "author": "Sapna Sony",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "N15",
+      "category": "nature",
+      "file": "photos/N15.jpg",
+      "title": "File:Toxicodendron radicans 2.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Toxicodendron_radicans_2.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/fe/Toxicodendron_radicans_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "0052cd9305e1e1b9ec80721b401374688292f189",
+      "original_size": [
+        2248,
+        4000
+      ],
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "author": "Thayne Tuason",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "W01",
+      "category": "wounds_other",
+      "file": "photos/W01.jpg",
+      "title": "File:Wound on knee.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Wound_on_knee.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/22/Wound_on_knee.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "d030becc42b180bbb356214eba5a4aad997c8953",
+      "original_size": [
+        1987,
+        1154
+      ],
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0",
+      "author": "Bart Everson",
+      "credit": "https://www.flickr.com/photos/editor/2722675761/",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "W02",
+      "category": "wounds_other",
+      "file": "photos/W02.jpg",
+      "title": "File:Sunburn blisters, second-degree burn on adult male left shoulder.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Sunburn_blisters,_second-degree_burn_on_adult_male_left_shoulder.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/d6/Sunburn_blisters%2C_second-degree_burn_on_adult_male_left_shoulder.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "694e52684d18034f149d3f7ad8f8fc7e4557762f",
+      "original_size": [
+        2250,
+        4000
+      ],
+      "license": "CC BY-SA 4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+      "author": "NoelyNoelyNoel",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "W03",
+      "category": "wounds_other",
+      "file": "photos/W03.jpg",
+      "title": "File:Tick in my skin.png",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Tick_in_my_skin.png",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/12/Tick_in_my_skin.png?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "4a498af0e77f0a873559f3f9ed0b749c2db92d78",
+      "original_size": [
+        2268,
+        4032
+      ],
+      "license": "CC0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "author": "Prowler9009",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "W04",
+      "category": "wounds_other",
+      "file": "photos/W04.jpg",
+      "title": "File:Loxosceles reclusa 180428299.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Loxosceles_reclusa_180428299.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Loxosceles_reclusa_180428299.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "a944e7cbca026f55435a737a2875dccb8937997a",
+      "original_size": [
+        2048,
+        1329
+      ],
+      "license": "CC0",
+      "license_url": "http://creativecommons.org/publicdomain/zero/1.0/deed.en",
+      "author": "Chrissy McClarren and Andy Reago",
+      "credit": "https://www.inaturalist.org/photos/180428299",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "W05",
+      "category": "wounds_other",
+      "file": "photos/W05.jpg",
+      "title": "File:Agkistrodon contortrix - Nantes.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Agkistrodon_contortrix_-_Nantes.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/88/Agkistrodon_contortrix_-_Nantes.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "bfe74850dcd6b897ed6e1a71281b19d947d00c23",
+      "original_size": [
+        4824,
+        2828
+      ],
+      "license": "CC BY-SA 3.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+      "author": "Selbymay",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "W06",
+      "category": "wounds_other",
+      "file": "photos/W06.jpg",
+      "title": "File:Pangboche, Pure water, Purity, Mountain stream, Nepal.jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Pangboche,_Pure_water,_Purity,_Mountain_stream,_Nepal.jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/39/Pangboche%2C_Pure_water%2C_Purity%2C_Mountain_stream%2C_Nepal.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "acfeef7aabf3e08fe3b350c51f1306eae34f8cab",
+      "original_size": [
+        4032,
+        2688
+      ],
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0",
+      "author": "Vyacheslav Argenberg",
+      "credit": "Own work",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    },
+    {
+      "id": "W07",
+      "category": "wounds_other",
+      "file": "photos/W07.jpg",
+      "title": "File:Mosquito bites (5958381111).jpg",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Mosquito_bites_(5958381111).jpg",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/22/Mosquito_bites_%285958381111%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "original_sha1": "8aa9aeb75ee0fbde32f487a6d91bceb9ffa395c7",
+      "original_size": [
+        4000,
+        3000
+      ],
+      "license": "CC BY-SA 2.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
+      "author": "Seney Natural History Association",
+      "credit": "mosquito bites\n\nUploaded by AlbertHerring",
+      "changes": "Resized to 1024 px on the longest side and saved as JPEG (quality 85)."
+    }
+  ]
+}

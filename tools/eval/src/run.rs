@@ -181,19 +181,26 @@ pub async fn run(args: RunArgs) -> Result<()> {
         .filter(|q| args.only.is_empty() || args.only.contains(&q.id))
         .collect();
 
+    let photo_dir = args
+        .questions
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_default();
     let mut results = Vec::new();
     for (i, q) in questions.iter().enumerate() {
+        let photos = load_photos(&photo_dir, &q.images)?;
         eprint!("[{}/{}] {} ... ", i + 1, questions.len(), q.id);
         let mut r = QuestionResult {
             id: q.id.clone(),
             category: q.category.clone(),
             kind: q.kind.clone(),
             question: q.question.clone(),
+            images: q.images.clone(),
             ..Default::default()
         };
         let blank = r.clone();
         for attempt in 0..=MAX_RETRIES {
-            if let Err(e) = ask(&app, &q.question, &args, &mut r).await {
+            if let Err(e) = ask(&app, &q.question, &photos, &args, &mut r).await {
                 if r.status.is_empty() {
                     r.status = "http_error".into();
                 }
@@ -266,7 +273,27 @@ pub async fn run(args: RunArgs) -> Result<()> {
     Ok(())
 }
 
-async fn ask(app: &App, question: &str, args: &RunArgs, r: &mut QuestionResult) -> Result<()> {
+/// A question's photos as base64, read from the question file's folder.
+fn load_photos(dir: &std::path::Path, files: &[String]) -> Result<Vec<String>> {
+    use base64::Engine as _;
+    files
+        .iter()
+        .map(|f| {
+            let path = dir.join(f);
+            let bytes =
+                std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+            Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+        })
+        .collect()
+}
+
+async fn ask(
+    app: &App,
+    question: &str,
+    photos: &[String],
+    args: &RunArgs,
+    r: &mut QuestionResult,
+) -> Result<()> {
     let chat: Value = app
         .post("/api/chats")
         .json(&json!({ "title": format!("eval {}", r.id) }))
@@ -284,7 +311,7 @@ async fn ask(app: &App, question: &str, args: &RunArgs, r: &mut QuestionResult) 
     let start = Instant::now();
     let streamed = tokio::time::timeout(
         Duration::from_secs(args.timeout_secs),
-        stream_answer(app, &chat_id, question, start, r),
+        stream_answer(app, &chat_id, question, photos, start, r),
     )
     .await;
     r.timing.total_ms = start.elapsed().as_millis() as u64;
@@ -315,12 +342,21 @@ async fn stream_answer(
     app: &App,
     chat_id: &str,
     question: &str,
+    photos: &[String],
     start: Instant,
     r: &mut QuestionResult,
 ) -> Result<()> {
+    let body = if photos.is_empty() {
+        json!({ "content": question })
+    } else {
+        json!({
+            "content": question,
+            "images": photos.iter().map(|p| json!({ "data": p })).collect::<Vec<_>>(),
+        })
+    };
     let resp = app
         .post(&format!("/api/chats/{chat_id}/messages"))
-        .json(&json!({ "content": question }))
+        .json(&body)
         .send()
         .await?;
     if !resp.status().is_success() {

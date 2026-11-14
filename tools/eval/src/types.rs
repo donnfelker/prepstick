@@ -26,6 +26,9 @@ pub struct Question {
     pub must_not_say: Vec<String>,
     #[serde(default)]
     pub sources: Vec<Value>,
+    /// Photos sent with the question, relative to the question file's folder (vision eval).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -55,6 +58,9 @@ pub struct QuestionResult {
     pub category: String,
     pub kind: String,
     pub question: String,
+    /// Photos sent with the question (paths as in the question file).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
     pub chat_id: Option<String>,
     /// `complete`, `error` (stream ended with an error event), `timeout`,
     /// `http_error` (request refused), or `incomplete` (stream ended with no `done`).

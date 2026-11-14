@@ -82,9 +82,10 @@ Depends on: nothing. Branch: `worktree-agent-aee8540cd2d00a182`
 
 ## Workstream B: Voice input
 
-Depends on: nothing (UI composer shared with A5: merge A first or rebase). Branch: _(fill in)_
+Depends on: nothing (UI composer shared with A5: merge A first or rebase). Branch: `worktree-agent-aad3a2574b771b881`
 
-- [ ] B1. Decision record: speech engine. Default: whisper.cpp `whisper-server` (MIT) with `ggml-base.en` or `small.en` (measure word error rate and speed on the baseline). Alternative: llama.cpp audio models. Record size, license, RSS, real-time factor.
+- [x] B1. Decision record: speech engine. Default: whisper.cpp `whisper-server` (MIT) with `ggml-base.en` or `small.en` (measure word error rate and speed on the baseline). Alternative: llama.cpp audio models. Record size, license, RSS, real-time factor.
+  _`docs/decisions/2026-11-14-speech-engine.md`: whisper.cpp b5454 (v1.9.5, MIT) `whisper-server` with `ggml-base.en.bin` (148 MB, MIT). On the 20 test questions (`evals/voice/`): base.en 4.0% WER, 0.19 s per question on 4 CPU threads (0.78 s as x86 under Rosetta), RSS 258 to 368 MB; small.en 3.0% WER but 3x slower and 632 to 763 MB. Licenses in `packaging/licenses/`._
 - [ ] B2. Build or fetch whisper-server for each platform and backend, like `scripts/fetch-engine.sh`; loopback only, API key if supported, else a random port and the session token check in our server proxy.
 - [ ] B3. Launcher: start the speech sidecar on demand (first use) to save RAM; stop after idle.
 - [ ] B4. API: `POST /api/transcribe` (audio upload, size and length limits) returns text. Document it.

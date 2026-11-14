@@ -1,0 +1,340 @@
+{
+ "base.en": {
+  "setting": "base.en (CPU 4 threads)",
+  "load_s": 0.17338085174560547,
+  "rss_idle_mb": 258.46875,
+  "rss_peak_mb": 319.671875,
+  "wer": 0.04,
+  "rows": [
+   {
+    "id": "v01",
+    "seconds": 2.6903125,
+    "latency": 0.19800615310668945,
+    "text": "How do I purify water if I have no filter?",
+    "errors": 0,
+    "ref_words": 10
+   },
+   {
+    "id": "v02",
+    "seconds": 2.6260625,
+    "latency": 0.19113922119140625,
+    "text": "What are the signs of hyperthermia in a child?",
+    "errors": 1,
+    "ref_words": 9
+   },
+   {
+    "id": "v03",
+    "seconds": 1.76375,
+    "latency": 0.18111515045166016,
+    "text": "How do I put on a 2-0 decay?",
+    "errors": 3,
+    "ref_words": 7
+   },
+   {
+    "id": "v04",
+    "seconds": 3.124625,
+    "latency": 0.18432378768920898,
+    "text": "My neighbor smells gas in the house. What should we do?",
+    "errors": 0,
+    "ref_words": 11
+   },
+   {
+    "id": "v05",
+    "seconds": 3.58575,
+    "latency": 0.18809008598327637,
+    "text": "How long can food stay in the freezer when the power is out?",
+    "errors": 0,
+    "ref_words": 13
+   },
+   {
+    "id": "v06",
+    "seconds": 3.8441875,
+    "latency": 0.18477296829223633,
+    "text": "What should go in a 72-hour emergency kit?",
+    "errors": 0,
+    "ref_words": 10
+   },
+   {
+    "id": "v07",
+    "seconds": 2.2143125,
+    "latency": 0.17796897888183594,
+    "text": "How do I treat a second degree burn?",
+    "errors": 0,
+    "ref_words": 8
+   },
+   {
+    "id": "v08",
+    "seconds": 3.2425,
+    "latency": 0.18266010284423828,
+    "text": "What are the symptoms of carbon monoxide poisoning?",
+    "errors": 0,
+    "ref_words": 8
+   },
+   {
+    "id": "v09",
+    "seconds": 2.5183125,
+    "latency": 0.1876659393310547,
+    "text": "How do I stop heavy bleeding from a cut on the leg?",
+    "errors": 0,
+    "ref_words": 12
+   },
+   {
+    "id": "v10",
+    "seconds": 3.032375,
+    "latency": 0.18764901161193848,
+    "text": "Where is the safest place in a house during a tornado?",
+    "errors": 0,
+    "ref_words": 11
+   },
+   {
+    "id": "v11",
+    "seconds": 2.6809375,
+    "latency": 0.18344497680664062,
+    "text": "How much water does one person need each day?",
+    "errors": 0,
+    "ref_words": 9
+   },
+   {
+    "id": "v12",
+    "seconds": 2.9079375,
+    "latency": 0.18812274932861328,
+    "text": "What do I do if someone is choking and cannot breathe?",
+    "errors": 0,
+    "ref_words": 11
+   },
+   {
+    "id": "v13",
+    "seconds": 2.778125,
+    "latency": 0.18634700775146484,
+    "text": "How do I know if a sprained ankle is actually broken?",
+    "errors": 0,
+    "ref_words": 11
+   },
+   {
+    "id": "v14",
+    "seconds": 3.444375,
+    "latency": 0.18356800079345703,
+    "text": "Nighting Quadr from a stream after boiling it.",
+    "errors": 4,
+    "ref_words": 10
+   },
+   {
+    "id": "v15",
+    "seconds": 2.412,
+    "latency": 0.18667006492614746,
+    "text": "What are the warning signs of heat stroke?",
+    "errors": 0,
+    "ref_words": 8
+   },
+   {
+    "id": "v16",
+    "seconds": 2.5860625,
+    "latency": 0.19851303100585938,
+    "text": "How do I make a splint for a broken arm?",
+    "errors": 0,
+    "ref_words": 10
+   },
+   {
+    "id": "v17",
+    "seconds": 2.62625,
+    "latency": 0.20041108131408691,
+    "text": "What should I do during an earthquake if I am in bed?",
+    "errors": 0,
+    "ref_words": 12
+   },
+   {
+    "id": "v18",
+    "seconds": 2.6755,
+    "latency": 0.19370102882385254,
+    "text": "How do I keep warm in a car stuck in the snow?",
+    "errors": 0,
+    "ref_words": 12
+   },
+   {
+    "id": "v19",
+    "seconds": 1.562875,
+    "latency": 0.1777021884918213,
+    "text": "What are the signs of a stroke?",
+    "errors": 0,
+    "ref_words": 7
+   },
+   {
+    "id": "v20",
+    "seconds": 2.841375,
+    "latency": 0.18521714210510254,
+    "text": "How do I shut off the water main after a flood?",
+    "errors": 0,
+    "ref_words": 11
+   }
+  ]
+ },
+ "small.en": {
+  "setting": "small.en (CPU 4 threads)",
+  "load_s": 0.22267484664916992,
+  "rss_idle_mb": 632.046875,
+  "rss_peak_mb": 722.859375,
+  "wer": 0.03,
+  "rows": [
+   {
+    "id": "v01",
+    "seconds": 2.6903125,
+    "latency": 0.5769200325012207,
+    "text": "How do I purify water if I have no filter?",
+    "errors": 0,
+    "ref_words": 10
+   },
+   {
+    "id": "v02",
+    "seconds": 2.6260625,
+    "latency": 0.579470157623291,
+    "text": "What are the signs of hypothermia in a child?",
+    "errors": 0,
+    "ref_words": 9
+   },
+   {
+    "id": "v03",
+    "seconds": 1.76375,
+    "latency": 0.5736598968505859,
+    "text": "How do I put on a 2-0 Nikkei?",
+    "errors": 3,
+    "ref_words": 7
+   },
+   {
+    "id": "v04",
+    "seconds": 3.124625,
+    "latency": 0.5683577060699463,
+    "text": "My neighbour smells gas in the house, what should we do?",
+    "errors": 0,
+    "ref_words": 11
+   },
+   {
+    "id": "v05",
+    "seconds": 3.58575,
+    "latency": 0.5769150257110596,
+    "text": "How long can food stay in the freezer when the power is out?",
+    "errors": 0,
+    "ref_words": 13
+   },
+   {
+    "id": "v06",
+    "seconds": 3.8441875,
+    "latency": 0.5606732368469238,
+    "text": "Watch it go in a 72 hour emergency kit.",
+    "errors": 2,
+    "ref_words": 10
+   },
+   {
+    "id": "v07",
+    "seconds": 2.2143125,
+    "latency": 0.5455141067504883,
+    "text": "How do I treat a second degree burn?",
+    "errors": 0,
+    "ref_words": 8
+   },
+   {
+    "id": "v08",
+    "seconds": 3.2425,
+    "latency": 0.5632688999176025,
+    "text": "What are the symptoms of carbon monoxide poisoning?",
+    "errors": 0,
+    "ref_words": 8
+   },
+   {
+    "id": "v09",
+    "seconds": 2.5183125,
+    "latency": 0.5782079696655273,
+    "text": "How do I stop heavy bleeding from a cut on the leg?",
+    "errors": 0,
+    "ref_words": 12
+   },
+   {
+    "id": "v10",
+    "seconds": 3.032375,
+    "latency": 0.5826709270477295,
+    "text": "Where is the safest place in a house during a tornado?",
+    "errors": 0,
+    "ref_words": 11
+   },
+   {
+    "id": "v11",
+    "seconds": 2.6809375,
+    "latency": 0.5632967948913574,
+    "text": "How much water does one person need each day?",
+    "errors": 0,
+    "ref_words": 9
+   },
+   {
+    "id": "v12",
+    "seconds": 2.9079375,
+    "latency": 0.583345890045166,
+    "text": "What do I do if someone is choking and cannot breathe?",
+    "errors": 0,
+    "ref_words": 11
+   },
+   {
+    "id": "v13",
+    "seconds": 2.778125,
+    "latency": 0.5688352584838867,
+    "text": "How do I know if a sprained ankle is actually broken?",
+    "errors": 0,
+    "ref_words": 11
+   },
+   {
+    "id": "v14",
+    "seconds": 3.444375,
+    "latency": 0.5574181079864502,
+    "text": "I drink water from a stream after boiling it.",
+    "errors": 1,
+    "ref_words": 10
+   },
+   {
+    "id": "v15",
+    "seconds": 2.412,
+    "latency": 0.5547471046447754,
+    "text": "What are the warning signs of heat stroke?",
+    "errors": 0,
+    "ref_words": 8
+   },
+   {
+    "id": "v16",
+    "seconds": 2.5860625,
+    "latency": 0.569904088973999,
+    "text": "How do I make a splint for a broken arm?",
+    "errors": 0,
+    "ref_words": 10
+   },
+   {
+    "id": "v17",
+    "seconds": 2.62625,
+    "latency": 0.5673308372497559,
+    "text": "What should I do during an earthquake if I am in bed?",
+    "errors": 0,
+    "ref_words": 12
+   },
+   {
+    "id": "v18",
+    "seconds": 2.6755,
+    "latency": 0.5693378448486328,
+    "text": "How do I keep warm in a car stuck in the snow?",
+    "errors": 0,
+    "ref_words": 12
+   },
+   {
+    "id": "v19",
+    "seconds": 1.562875,
+    "latency": 0.5403680801391602,
+    "text": "What are the signs of a stroke?",
+    "errors": 0,
+    "ref_words": 7
+   },
+   {
+    "id": "v20",
+    "seconds": 2.841375,
+    "latency": 0.571857213973999,
+    "text": "How do I shut off the water main after a flood?",
+    "errors": 0,
+    "ref_words": 11
+   }
+  ]
+ }
+}

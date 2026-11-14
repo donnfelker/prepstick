@@ -13,7 +13,13 @@ Qwen3.5-LICENSE.txt               Qwen3.5 model weights, Apache License 2.0, as 
 bge-small-en-v1.5-MIT.txt         bge-small-en-v1.5 embedding model (search ranking), MIT
                                   License. Model: https://huggingface.co/BAAI/bge-small-en-v1.5
                                   GGUF: https://huggingface.co/ggml-org/bge-small-en-v1.5-Q8_0-GGUF
-LLVM-OpenMP-LICENSE.txt           libomp.dll in the Windows engine folders (Apache 2.0 with
+whisper.cpp-MIT.txt               whisper.cpp and its ggml (the speech engine, whisper-server in
+                                  bin/<platform>/speech/), MIT License.
+                                  Source: https://github.com/ggml-org/whisper.cpp
+Whisper-models-MIT.txt            OpenAI Whisper model weights (models/ggml-base.en.bin), MIT
+                                  License. Model: https://github.com/openai/whisper
+                                  ggml file: https://huggingface.co/ggerganov/whisper.cpp
+LLVM-OpenMP-LICENSE.txt          libomp.dll in the Windows engine folders (Apache 2.0 with
                                   LLVM Exceptions). Ships in the llama.cpp Windows release.
 libgomp-GCC-RUNTIME-LICENSE.txt   libgomp.so.1 in the Linux engine folders (GPL 3 with the
                                   GCC Runtime Library Exception). From Ubuntu 22.04 libgomp1

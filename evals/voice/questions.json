@@ -1,0 +1,25 @@
+{
+  "about": "Voice input test set (plan Workstream B6). 20 short spoken emergency questions. Audio is synthesized on macOS with `say` (our own synthetic speech, no third-party recordings), see make-audio.sh. `text` is the reference transcript for word error rate.",
+  "questions": [
+    { "id": "v01", "voice": "Samantha", "rate": 175, "text": "How do I purify water if I have no filter?" },
+    { "id": "v02", "voice": "Daniel", "rate": 170, "text": "What are the signs of hypothermia in a child?" },
+    { "id": "v03", "voice": "Karen", "rate": 180, "text": "How do I put on a tourniquet?" },
+    { "id": "v04", "voice": "Moira", "rate": 170, "text": "My neighbor smells gas in the house. What should we do?" },
+    { "id": "v05", "voice": "Aman", "rate": 165, "text": "How long can food stay in the freezer when the power is out?" },
+    { "id": "v06", "voice": "Fred", "rate": 170, "text": "What should go in a seventy two hour emergency kit?" },
+    { "id": "v07", "voice": "Rishi", "rate": 170, "text": "How do I treat a second degree burn?" },
+    { "id": "v08", "voice": "Tessa", "rate": 175, "text": "What are the symptoms of carbon monoxide poisoning?" },
+    { "id": "v09", "voice": "Samantha", "rate": 190, "text": "How do I stop heavy bleeding from a cut on the leg?" },
+    { "id": "v10", "voice": "Daniel", "rate": 180, "text": "Where is the safest place in a house during a tornado?" },
+    { "id": "v11", "voice": "Karen", "rate": 170, "text": "How much water does one person need each day?" },
+    { "id": "v12", "voice": "Moira", "rate": 180, "text": "What do I do if someone is choking and cannot breathe?" },
+    { "id": "v13", "voice": "Aman", "rate": 170, "text": "How do I know if a sprained ankle is actually broken?" },
+    { "id": "v14", "voice": "Fred", "rate": 160, "text": "Can I drink water from a stream after boiling it?" },
+    { "id": "v15", "voice": "Rishi", "rate": 180, "text": "What are the warning signs of heat stroke?" },
+    { "id": "v16", "voice": "Tessa", "rate": 170, "text": "How do I make a splint for a broken arm?" },
+    { "id": "v17", "voice": "Samantha", "rate": 170, "text": "What should I do during an earthquake if I am in bed?" },
+    { "id": "v18", "voice": "Daniel", "rate": 175, "text": "How do I keep warm in a car stuck in the snow?" },
+    { "id": "v19", "voice": "Karen", "rate": 175, "text": "What are the signs of a stroke?" },
+    { "id": "v20", "voice": "Moira", "rate": 175, "text": "How do I shut off the water main after a flood?" }
+  ]
+}

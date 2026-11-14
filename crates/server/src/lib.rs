@@ -67,6 +67,9 @@ pub struct AppConfig {
     pub embedding: Option<watch::Receiver<EngineState>>,
     /// Model switches and Quit go back to the launcher.
     pub control: mpsc::Sender<ControlEvent>,
+    /// Speech to text for voice input (`POST /api/transcribe`). `None`: this stick or
+    /// computer has no speech engine, and the UI shows no microphone.
+    pub speech: Option<Arc<dyn prepstick_common::speech::SpeechService>>,
     /// 0 picks a random free port. Always binds 127.0.0.1.
     pub port: u16,
 }
@@ -281,6 +284,7 @@ pub async fn start_with(
         manifest: config.manifest,
         engine: config.engine,
         control: config.control,
+        speech: config.speech,
         db: Arc::new(db),
         settings: Mutex::new(settings),
         library,

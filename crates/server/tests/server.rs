@@ -522,6 +522,7 @@ impl H {
             engine: erx,
             embedding: None,
             control: ctx,
+            speech: None,
             port: 0,
         };
         let server = prepstick_server::start_with(config, options).await.unwrap();

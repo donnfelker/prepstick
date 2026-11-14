@@ -90,6 +90,7 @@ impl H {
             engine: erx,
             embedding: None,
             control: ctx,
+            speech: None,
             port: 0,
         };
         let options = ServerOptions {

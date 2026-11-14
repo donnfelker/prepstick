@@ -8,6 +8,7 @@ pub mod host;
 pub mod manifest;
 pub mod paths;
 pub mod settings;
+pub mod speech;
 pub mod tier;
 
 pub use engine::{ControlEvent, EngineBackend, EngineState};

@@ -34,9 +34,11 @@ The server agent implements this; the UI agent builds against it. Change it only
   "models": [ /* ModelEntry for every model the host can run */ ],
   "library": { "packs": [ { "id": "essentials", "name": "Essentials", "date": "2026-11-01", "article_count": 0 } ], "available": true, "error": null, "search": { "mode": "hybrid", "embedding_model": "bge-small-en-v1.5-q8_0", "library_vectors": 479238 } },
   "profile_warning": null,
-  "maps": { "available": true, "regions": [ { "id": "buncombe-nc", "name": "Buncombe County, NC", "layers": ["basemap", "hillshade", "contours", "overlays"], "places": true, "size_bytes": 0 } ], "error": null }
+  "maps": { "available": true, "regions": [ { "id": "buncombe-nc", "name": "Buncombe County, NC", "layers": ["basemap", "hillshade", "contours", "overlays"], "places": true, "size_bytes": 0 } ], "error": null },
+  "speech": { "available": true, "engine": { "state": "stopped" } }
 }
 ```
+`speech.available` is true when the stick has the speech model and a speech engine for this computer; the UI shows the microphone only then. `speech.engine` (only when available) is `SpeechState`: `stopped` (not started yet, or stopped after 5 minutes without use), `starting`, `ready`, or `failed` with `message`. The engine starts on the first `POST /api/transcribe` (see "Voice input").
 `library.search.mode` is `hybrid` while the embedding engine is ready and its model matches `library/index/vectors.bin`, else `keyword` (BM25 only). `embedding_model` is the running embedding model or `null`; `library_vectors` is how many library passages have vectors (0 without a vector file). The UI does not show it. See "Hybrid search" below.
 
 `engine` is the serialized `EngineState` from `prepstick-common` (`ready` has `vision`: true when the engine runs with the model's vision projector, so messages may carry photos; the UI shows the photo button only then; `state` is one of `not_started`, `no_model`, `loading`, `ready`, `failed`; `loading` has `progress` and `message`, `failed` has `message`). Leave `base_url` in; the UI ignores it. The UI polls this every second while `state` is `loading` or `not_started`, then every 10 s.

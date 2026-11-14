@@ -160,6 +160,23 @@ Phone (LAN listener only; `404` on loopback):
 
 - `POST /api/pair` body `{ "code": "123456", "name"?: string }` → `{ "device": Device }` and `Set-Cookie: prepstick_device=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000`. `name` (up to 60 characters) defaults to a guess from the User-Agent ("iPhone", "iPad", "Android phone", "Phone"). Errors: `403 bad_code` (message says how many tries are left), `403 code_used_up` (the 5th wrong try ends the code), `403 code_expired` (no code, used, or past 5 minutes), `429 too_many_attempts` (more than 10 tries a minute from all clients), `409 too_many_devices` (10 paired).
 
+Permission split (`auth::lan_allowed`, decision `2026-11-14-lan-allow-list.md`). Default deny: a route not in this table is computer only (`403 computer_only` for a paired phone). When you add a route that phones should use, add it to `lan_allowed` and here.
+
+| Route | Computer | Phone |
+|---|---|---|
+| `GET /api/status`, `GET /api/about`, `GET /api/settings` | yes | yes |
+| `POST /api/heartbeat` | yes | yes (own deadline) |
+| `/api/chats` and everything under it | yes | yes |
+| `GET` under `/api/library`, `/api/maps`, `/maps` | yes | yes |
+| `/api/documents` and `/api/documents/{id}` | yes | yes |
+| `/api/maps/pins`, `/api/maps/pins/{id}`, `/api/maps/here` | yes | yes |
+| `POST /api/quit` | yes | no |
+| `PUT /api/settings` | yes | no |
+| `POST /api/models/switch` | yes | no |
+| `/api/lan` and everything under it | yes | no |
+| `POST /api/pair` | no (`404`) | yes, before pairing |
+| anything else | yes | no |
+
 `GET /api/status` gains `"lan": { "enabled", "client": "computer" | "phone", "device": Device | null }`. The computer shows a banner while `enabled`; a phone hides computer-only controls.
 
 Heartbeats from a phone set that phone's own deadline. Prep Stick quits when the computer's deadline has passed and no phone's deadline is ahead, so a phone in use keeps it running and a phone closing its tab never shortens the computer's deadline.

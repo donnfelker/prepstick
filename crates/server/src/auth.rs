@@ -259,9 +259,26 @@ async fn lan_guard(state: Arc<AppState>, mut req: Request, next: Next) -> Respon
 
 /// What a paired phone may call. Default deny: a new route is computer-only until it is
 /// listed here (see docs/api.md "Phone access").
+///
+/// Not listed, so computer only: `/api/quit`, `PUT /api/settings`, `/api/models/switch`,
+/// `/api/lan*`, and anything unknown.
 pub fn lan_allowed(method: &Method, path: &str) -> bool {
-    let _ = method;
-    !(path == "/api/lan" || path.starts_with("/api/lan/"))
+    let read = matches!(*method, Method::GET | Method::HEAD);
+    let under = |prefix: &str| {
+        path == prefix
+            || path
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('/'))
+    };
+    match path {
+        "/api/status" | "/api/about" | "/api/settings" => read,
+        "/api/heartbeat" => *method == Method::POST,
+        _ if under("/api/chats") => true,
+        _ if under("/api/documents") => true,
+        _ if under("/api/maps/pins") || path == "/api/maps/here" => true,
+        _ if under("/api/library") || under("/api/maps") || under("/maps") => read,
+        _ => false,
+    }
 }
 
 fn lan_error(status: StatusCode, code: &'static str, message: &str) -> Response {
@@ -409,6 +426,34 @@ mod tests {
 
     fn bytes_of(s: &'static str) -> axum::body::Bytes {
         axum::body::Bytes::from_static(s.as_bytes())
+    }
+
+    #[test]
+    fn phones_get_the_allow_list_only() {
+        let ok = |m: Method, p: &str| lan_allowed(&m, p);
+        assert!(ok(Method::GET, "/api/status"));
+        assert!(ok(Method::POST, "/api/heartbeat"));
+        assert!(ok(Method::GET, "/api/chats"));
+        assert!(ok(Method::POST, "/api/chats/abc/messages"));
+        assert!(ok(Method::DELETE, "/api/chats/abc"));
+        assert!(ok(Method::GET, "/api/settings"));
+        assert!(ok(Method::GET, "/api/library/search"));
+        assert!(ok(Method::POST, "/api/documents"));
+        assert!(ok(Method::PUT, "/api/maps/here"));
+        assert!(ok(Method::PATCH, "/api/maps/pins/x"));
+        assert!(ok(Method::GET, "/maps/region.pmtiles"));
+
+        assert!(!ok(Method::POST, "/api/quit"));
+        assert!(!ok(Method::PUT, "/api/settings"));
+        assert!(!ok(Method::POST, "/api/models/switch"));
+        assert!(!ok(Method::GET, "/api/lan"));
+        assert!(!ok(Method::PUT, "/api/lan"));
+        assert!(!ok(Method::POST, "/api/lan/pairing"));
+        assert!(!ok(Method::DELETE, "/api/lan/devices/x"));
+        assert!(!ok(Method::POST, "/api/library/search"));
+        assert!(!ok(Method::GET, "/api/chatsx"));
+        assert!(!ok(Method::GET, "/api/transcribe"));
+        assert!(!ok(Method::GET, "/api/unknown"));
     }
 
     #[test]

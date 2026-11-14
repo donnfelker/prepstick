@@ -90,7 +90,8 @@ Depends on: nothing. Branch: `worktree-agent-acd00f2837b19576e`
   _`docs/decisions/2026-11-14-phone-access-lan-exception.md`: off at every launch, never saved; second in-process listener on one private IPv4, port 47474 or random; plain HTTP stated in the UI._
 - [x] C2. Pairing: the laptop shows a QR code and a 6-digit code; the phone opens the URL, enters the code, gets its own device token (cookie). Codes expire in 5 minutes; rate limit wrong codes; the laptop lists paired devices and can revoke them. Origin and CSRF checks extend to the LAN origin.
   _`crates/server/src/lan.rs`, `lan_api.rs`, LAN guard in `auth.rs`; 6-digit code in the QR fragment, 5 min, single use, dies after 5 wrong tries, 10 tries a minute overall; SHA-256-hashed device tokens in `data/devices.json`; revoke cuts open responses; tests in `crates/server/tests/lan.rs`. Decision `2026-11-14-phone-pairing-and-device-tokens.md`._
-- [ ] C3. Limits on LAN clients: no `/api/quit`, no settings that change the engine or LAN mode, no model switching. Document the permission split in `docs/api.md`.
+- [x] C3. Limits on LAN clients: no `/api/quit`, no settings that change the engine or LAN mode, no model switching. Document the permission split in `docs/api.md`.
+  _Default-deny allow list `auth::lan_allowed` (`403 computer_only`); phones get chats, library, maps, documents, pins, read-only settings; per-phone heartbeat deadlines. Table in `docs/api.md` "Phone access"; decision `2026-11-14-lan-allow-list.md`._
 - [ ] C4. UI: settings panel to turn on LAN mode, QR code (generated locally, no network), paired devices list, a banner on the laptop while LAN mode is on.
 - [ ] C5. PWA: web app manifest and icons so the phone can add it to the home screen. No service worker caching of chats.
 - [ ] C6. Firewall notes per OS in `packaging/README.txt` (Windows and macOS will prompt).

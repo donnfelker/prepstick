@@ -564,3 +564,54 @@ async fn a_phone_in_use_keeps_prep_stick_running() {
     let quit = tokio::time::timeout(Duration::from_secs(3), h.control.recv()).await;
     assert!(matches!(quit, Ok(Some(ControlEvent::Quit))));
 }
+
+#[tokio::test]
+async fn phones_cannot_reach_computer_only_routes() {
+    let mut h = H::new().await;
+    let lan = h.enable().await;
+    let token = h.paired(&lan).await;
+    let (_, before) = h.local(Method::GET, "/api/settings", None).await;
+
+    let settings = json!({ "theme": "dark", "cache_model_locally": true, "self_check": false, "hybrid_search": false, "model_id": null });
+    let blocked: Vec<(Method, &str, Option<Value>)> = vec![
+        (Method::POST, "/api/quit", None),
+        (Method::PUT, "/api/settings", Some(settings)),
+        (
+            Method::POST,
+            "/api/models/switch",
+            Some(json!({ "model_id": "m" })),
+        ),
+        (Method::GET, "/api/lan", None),
+        (Method::PUT, "/api/lan", Some(json!({ "enabled": false }))),
+        (Method::POST, "/api/lan/pairing", None),
+        (Method::DELETE, "/api/lan/pairing", None),
+        (Method::DELETE, "/api/lan/devices/anything", None),
+        (Method::GET, "/api/not-a-route", None),
+    ];
+    for (m, path, body) in blocked {
+        let mut r = h.phone(&lan, m.clone(), path, Some(&token));
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        let (s, v) = read(r.send().await.unwrap()).await;
+        assert_eq!((s, code_of(&v)), (403, "computer_only"), "{m} {path}");
+    }
+    // Nothing happened: no quit or switch, settings unchanged, phone access still on.
+    assert!(h.control.try_recv().is_err());
+    let (_, after) = h.local(Method::GET, "/api/settings", None).await;
+    assert_eq!(before, after);
+    let (_, st) = h.local(Method::GET, "/api/lan", None).await;
+    assert_eq!(st["enabled"], true);
+
+    // Reading settings is fine (the phone shows the theme).
+    let r = h.phone(&lan, Method::GET, "/api/settings", Some(&token));
+    let (s, _) = read(r.send().await.unwrap()).await;
+    assert_eq!(s, 200);
+    // Even with the session token too, a phone cannot quit.
+    let r = h
+        .phone(&lan, Method::POST, "/api/quit", Some(&token))
+        .header("X-Prepstick-Token", TOKEN);
+    let (s, _) = read(r.send().await.unwrap()).await;
+    assert_eq!(s, 403);
+    assert!(h.control.try_recv().is_err());
+}

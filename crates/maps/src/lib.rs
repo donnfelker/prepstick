@@ -618,5 +618,9 @@ mod tests {
         );
         let defs = tools::definitions();
         assert_eq!(defs[0]["function"]["name"], "find_place");
+        // Spot questions are answered only from the facts given.
+        let prompt = tools::system_prompt(&maps);
+        assert!(prompt.contains("Map facts for this spot"), "{prompt}");
+        assert!(prompt.contains("answer only from those facts and the library"));
     }
 }

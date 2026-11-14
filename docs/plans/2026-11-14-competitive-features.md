@@ -118,11 +118,14 @@ Depends on: nothing. Branch: `worktree-agent-ad5c2ff04a86e6029`
 
 ## Workstream E: Map ruler and "ask about this spot"
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-a15e1b22f95448194`
 
-- [ ] E1. Ruler: click points to measure straight-line distance (miles and km), clear, works on touch.
-- [ ] E2. "Ask about this spot": long press or right click on the map opens a menu; "Ask about this spot" starts a chat with the coordinates, nearest place names from the gazetteer, elevation from the Terrain-RGB tiles, and any overlay hits (flood zone, shelter, hospital) as context. The model answers only from that context and the library.
-- [ ] E3. Tests and `docs/maps.md` update.
+- [x] E1. Ruler: click points to measure straight-line distance (miles and km), clear, works on touch.
+  _"Measure" button: tap or click points, running total in mi and km on each point, Undo, Clear, Done; checked with mouse and touch in headless Chrome. `ui/src/lib/measure.ts`, commit 20fe3b4._
+- [x] E2. "Ask about this spot": long press or right click on the map opens a menu; "Ask about this spot" starts a chat with the coordinates, nearest place names from the gazetteer, elevation from the Terrain-RGB tiles, and any overlay hits (flood zone, shelter, hospital) as context. The model answers only from that context and the library.
+  _Right click or 550 ms long press opens a menu. Facts: elevation (Terrain-RGB), FEMA flood zone point-in-polygon, named areas, POIs at the point, and `GET /api/maps/spot` (nearest places and safety places with direction). Sent as the first chat message so the user sees the context; the map prompt limits the answer to it and the library. Commit 09470d6._
+- [x] E3. Tests and `docs/maps.md` update.
+  _Rust: `Maps::spot`, gazetteer `nearest`, compass, `/api/maps/spot` (incl. 400s, phone read access). UI: `measure.test.ts`, `spot.test.ts`, ruler and route layers in the style test. `docs/maps.md` and `docs/api.md` updated._
 
 ## Workstream F: Offline directions
 

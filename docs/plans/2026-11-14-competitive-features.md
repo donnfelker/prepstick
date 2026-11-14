@@ -96,9 +96,10 @@ Depends on: nothing. Branch: _(fill in)_
 
 ## Workstream D: Original pages with pictures
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-ad5c2ff04a86e6029`
 
-- [ ] D1. Decision record: how to keep originals. Default: ship source PDFs as files in each pack (`library/packs/<pack>/originals/`), record the page number for each passage at build time, and open them in the browser's built-in PDF viewer at `#page=N` (served by our server, no network). For HTML sources (CDC, Ready.gov), keep the images referenced by the page and show them inline in the reader.
+- [x] D1. Decision record: how to keep originals. Default: ship source PDFs as files in each pack (`library/packs/<pack>/originals/`), record the page number for each passage at build time, and open them in the browser's built-in PDF viewer at `#page=N` (served by our server, no network). For HTML sources (CDC, Ready.gov), keep the images referenced by the page and show them inline in the reader.
+  _`docs/decisions/2026-11-14-library-originals-and-images.md`: PDFs in `originals/` with a page per passage, opened at `#page=N` through a redirect route; filtered same-host images for HTML pages in `images/`; schema v3; vectors reused by exact text match._
 - [ ] D2. `library-build`: carry page numbers per passage for PDF sources (schema change: bump schema version with a migration path); copy originals; keep HTML images, rewrite their URLs to local paths. Record the added pack size.
 - [ ] D3. Server: serve originals and images with range requests, path checks, correct content types.
 - [ ] D4. UI: "View original page" in the reader and in source citations; images inline for HTML sources with alt text.

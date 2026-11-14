@@ -193,6 +193,7 @@ button:disabled {
 
 input[type='text'],
 input[type='search'],
+input[type='password'],
 select,
 textarea {
   border: 1px solid var(--border);

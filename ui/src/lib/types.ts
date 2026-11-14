@@ -55,6 +55,18 @@ export interface Status {
   maps?: { available: boolean; regions: { id: string; name: string; layers: string[]; places: boolean; size_bytes: number }[]; error: string | null };
   /** Phone access. Older servers omit it. */
   lan?: LanBrief;
+  /** Passphrase lock. Older servers omit it. */
+  lock?: { enabled: boolean; locked: boolean };
+}
+
+/** `GET /api/lock` and the lock routes (computer only). */
+export interface LockStatus {
+  enabled: boolean;
+  locked: boolean;
+  /** `null` when no passphrase is set. 0 means never. */
+  auto_lock_minutes: number | null;
+  auto_lock_choices: number[];
+  min_passphrase_chars: number;
 }
 
 /** `status.lan`: is phone access on, and is this page the computer or a phone. */

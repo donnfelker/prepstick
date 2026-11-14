@@ -177,6 +177,9 @@ async fn loopback_guard(state: Arc<AppState>, mut req: Request, next: Next) -> R
         return forbidden_origin();
     }
 
+    if let Some(resp) = crate::lock_api::gate(&state, req.method(), &path) {
+        return finish(resp);
+    }
     req.extensions_mut().insert(Client::Local);
     let resp = next.run(req).await;
     let mut resp = if path.starts_with("/api/") {
@@ -251,6 +254,9 @@ async fn lan_guard(state: Arc<AppState>, mut req: Request, next: Next) -> Respon
             "computer_only",
             "This can only be done on the computer running Prep Stick.",
         ));
+    }
+    if let Some(resp) = crate::lock_api::gate(&state, &method, &path) {
+        return finish(resp);
     }
     req.extensions_mut().insert(Client::Phone { device_id });
     let resp = json_error_body(next.run(req).await).await;
@@ -448,6 +454,10 @@ mod tests {
         assert!(ok(Method::GET, "/maps/region.pmtiles"));
 
         assert!(!ok(Method::POST, "/api/quit"));
+        assert!(!ok(Method::GET, "/api/lock"));
+        assert!(!ok(Method::POST, "/api/lock/unlock"));
+        assert!(!ok(Method::POST, "/api/lock/lock"));
+        assert!(!ok(Method::PUT, "/api/lock/settings"));
         assert!(!ok(Method::PUT, "/api/settings"));
         assert!(!ok(Method::POST, "/api/models/switch"));
         assert!(!ok(Method::GET, "/api/lan"));

@@ -223,7 +223,9 @@
     {:else if id === null}
       <div class="placeholder">
         <p>Pick a note on the left, or start a new one.</p>
-        <p class="muted small">Notes are plain text saved on the stick.</p>
+        <p class="muted small">
+          Notes are plain text saved on the stick. Set a passphrase in Settings to lock them with your chats.
+        </p>
       </div>
     {/if}
   </section>

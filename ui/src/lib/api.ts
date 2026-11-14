@@ -10,6 +10,7 @@ import type {
   Chat,
   DocumentInfo,
   LanStatus,
+  LockStatus,
   Message,
   Note,
   NoteInfo,
@@ -29,6 +30,12 @@ export class ApiError extends Error {
   ) {
     super(message);
   }
+}
+
+/** Called when the server answers `423 locked` (auto-lock, or locked on the computer). */
+let onLocked: () => void = () => {};
+export function setLockedHandler(f: () => void) {
+  onLocked = f;
 }
 
 async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -61,6 +68,7 @@ async function toError(res: Response): Promise<ApiError> {
   if (code === 'library_unavailable') message = 'The library on the stick could not be opened. Chat still works, but without citations.';
   if (code === 'too_large') message = 'That file is over the 50 MB limit.';
   if (code === 'unsupported_type') message = 'Only PDF, .txt, and .md files can be added.';
+  if (code === 'locked') onLocked();
   if (res.status === 401 && code === 'pair_required') message = 'This phone is not paired. Pair it again from Settings on the computer.';
   else if (res.status === 401) message = 'This tab lost its session. Open Prep Stick again from its launcher.';
   return new ApiError(res.status, code, message);
@@ -136,6 +144,18 @@ export const api = {
   deleteDocument: (id: string) => request<void>('DELETE', `/api/documents/${enc(id)}`),
 
   about: () => request<About>('GET', '/api/about'),
+
+  // Passphrase lock (docs/api.md "Passphrase lock"). Computer only.
+  lock: () => request<LockStatus>('GET', '/api/lock'),
+  lockSetup: (passphrase: string, auto_lock_minutes: number) =>
+    request<LockStatus>('POST', '/api/lock/setup', { passphrase, auto_lock_minutes }),
+  unlock: (passphrase: string) => request<LockStatus>('POST', '/api/lock/unlock', { passphrase }),
+  lockNow: () => request<LockStatus>('POST', '/api/lock/lock'),
+  lockChange: (passphrase: string, new_passphrase: string) =>
+    request<LockStatus>('POST', '/api/lock/change', { passphrase, new_passphrase }),
+  lockRemove: (passphrase: string) => request<LockStatus>('POST', '/api/lock/remove', { passphrase }),
+  lockSettings: (auto_lock_minutes: number) =>
+    request<LockStatus>('PUT', '/api/lock/settings', { auto_lock_minutes }),
 
   // Phone access (docs/api.md "Phone access"). The first five are computer only.
   lan: () => request<LanStatus>('GET', '/api/lan'),

@@ -11,6 +11,7 @@
   import BrowsePage from './pages/BrowsePage.svelte';
   import PairPage from './pages/PairPage.svelte';
   import NotesPage from './pages/NotesPage.svelte';
+  import LockScreen from './pages/LockScreen.svelte';
   import { browseHref } from './lib/links';
 
   const route = $derived(app.route);
@@ -39,6 +40,8 @@
       {/if}
     </div>
   </div>
+{:else if app.locked}
+  <LockScreen />
 {:else}
   <div class="shell">
     <a class="skip" href="#main" onclick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>

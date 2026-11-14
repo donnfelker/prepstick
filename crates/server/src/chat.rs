@@ -408,10 +408,10 @@ impl Job {
                     return self.finish(outcome, text, tools, Some(c)).await;
                 }
                 Ok(v) if attempt < max => {
+                    // The reason can quote the answer, so it stays out of the log.
                     tracing::info!(
-                        "self-check: attempt {attempt} flagged in {} ms: {}",
-                        took.as_millis(),
-                        v.reason
+                        "self-check: attempt {attempt} flagged in {} ms",
+                        took.as_millis()
                     );
                     messages.push(json!({ "role": "assistant", "content": text }));
                     messages.push(json!({
@@ -422,11 +422,10 @@ impl Job {
                     self.send(event("retry", json!({ "attempt": attempt, "max": max })))
                         .await;
                 }
-                Ok(v) => {
+                Ok(_) => {
                     tracing::info!(
-                        "self-check: attempt {attempt} flagged in {} ms: {}",
-                        took.as_millis(),
-                        v.reason
+                        "self-check: attempt {attempt} flagged in {} ms",
+                        took.as_millis()
                     );
                     let c = done("unverified");
                     self.log_check(&c);
@@ -445,12 +444,12 @@ impl Job {
 
     fn log_check(&self, c: &Check) {
         tracing::info!(
-            "self-check: {} after {} attempt(s), judge {} ms, added {} ms, topics [{}]",
+            "self-check: {} after {} attempt(s), judge {} ms, added {} ms, {} danger-list topic(s)",
             c.status,
             c.attempts,
             c.judge_ms,
             c.added_ms,
-            c.topics.join(", ")
+            c.topics.len()
         );
     }
 

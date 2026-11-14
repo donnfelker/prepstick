@@ -87,6 +87,7 @@ pub async fn status(State(state): S, Extension(client): Extension<Client>) -> Js
         "profile_warning": state.profile_warning,
         "maps": crate::maps_api::status(&state),
         "lan": crate::lan_api::status_brief(&state, &client),
+        "lock": crate::lock_api::status_brief(&state),
     }))
 }
 

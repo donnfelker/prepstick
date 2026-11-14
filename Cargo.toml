@@ -56,8 +56,20 @@ tempfile = "3.27.0"
 if-addrs = "0.15.0"
 # QR code for phone pairing, drawn as SVG on this computer (no image crates).
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
+# Chat and notes lock (pure Rust RustCrypto; no TLS). See docs/decisions/2026-11-14-encrypted-chats-and-notes.md.
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+zeroize = "1.9.1"
+base64 = "0.23.1"
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+# Argon2id (passphrase lock) is very slow unoptimized; keep debug builds usable.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

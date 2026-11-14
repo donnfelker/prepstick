@@ -74,6 +74,11 @@
         <div class="menu" role="menu">
           <a role="menuitem" href="#/settings" onclick={() => (menuOpen = false)}>Settings</a>
           <a role="menuitem" href="#/about" onclick={() => (menuOpen = false)}>About and licenses</a>
+          {#if !app.isPhone && app.lockEnabled}
+            <button role="menuitem" type="button" onclick={() => ((menuOpen = false), app.lockNow())}>
+              <Icon name="lock" size={16} /> Lock now
+            </button>
+          {/if}
           {#if !app.isPhone}
             <!-- Only the computer running Prep Stick can quit it. -->
             <button role="menuitem" type="button" class="quit" onclick={askQuit}>

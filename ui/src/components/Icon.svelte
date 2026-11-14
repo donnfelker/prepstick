@@ -17,6 +17,7 @@
     power: 'M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0',
     back: 'M15 5l-7 7 7 7',
     file: 'M6 3h8l4 4v14H6zM14 3v4h4',
+    lock: 'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3',
     upload: 'M12 16V4M7 9l5-5 5 5M4 20h16',
     chat: 'M4 5h16v11H9l-5 4V5z',
     alert: 'M12 3l10 18H2L12 3zM12 10v5M12 18h.01',

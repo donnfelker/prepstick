@@ -17,6 +17,9 @@
         <li>
           <a href={href(s)} class="title">{s.title}</a>
           {#if s.passage !== null && s.passage !== undefined}<span class="muted"> (passage {s.passage + 1})</span>{/if}
+          {#if s.original_url && s.original_url.startsWith('/library/original/')}
+            <a class="orig" href={s.original_url} target="_blank" rel="noopener" title="Opens the original PDF at this page in a new tab">View original page</a>
+          {/if}
           <div class="meta">
             {#if s.source_url}
               <span class="url">
@@ -55,6 +58,11 @@
   }
   .title {
     font-weight: 600;
+  }
+  .orig {
+    margin-left: 0.5rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
   }
   .meta {
     display: flex;

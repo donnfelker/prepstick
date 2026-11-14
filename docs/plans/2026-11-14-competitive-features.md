@@ -111,13 +111,18 @@ Depends on: nothing. Branch: `worktree-agent-acd00f2837b19576e`
 
 ## Workstream D: Original pages with pictures
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-ad5c2ff04a86e6029`
 
-- [ ] D1. Decision record: how to keep originals. Default: ship source PDFs as files in each pack (`library/packs/<pack>/originals/`), record the page number for each passage at build time, and open them in the browser's built-in PDF viewer at `#page=N` (served by our server, no network). For HTML sources (CDC, Ready.gov), keep the images referenced by the page and show them inline in the reader.
-- [ ] D2. `library-build`: carry page numbers per passage for PDF sources (schema change: bump schema version with a migration path); copy originals; keep HTML images, rewrite their URLs to local paths. Record the added pack size.
-- [ ] D3. Server: serve originals and images with range requests, path checks, correct content types.
-- [ ] D4. UI: "View original page" in the reader and in source citations; images inline for HTML sources with alt text.
-- [ ] D5. Rebuild the Essentials pack and vectors; check licenses for every shipped original (public domain or CC; note any exception).
+- [x] D1. Decision record: how to keep originals. Default: ship source PDFs as files in each pack (`library/packs/<pack>/originals/`), record the page number for each passage at build time, and open them in the browser's built-in PDF viewer at `#page=N` (served by our server, no network). For HTML sources (CDC, Ready.gov), keep the images referenced by the page and show them inline in the reader.
+  _`docs/decisions/2026-11-14-library-originals-and-images.md`: PDFs in `originals/` with a page per passage, opened at `#page=N` through a redirect route; filtered same-host images for HTML pages in `images/`; schema v3; vectors reused by exact text match._
+- [x] D2. `library-build`: carry page numbers per passage for PDF sources (schema change: bump schema version with a migration path); copy originals; keep HTML images, rewrite their URLs to local paths. Record the added pack size.
+  _Schema v3 (`articles.original`, `passages.page`, `passage_images`; v1 and v2 still read, documents index migrated, newer refused). `library-build` writes page markers, cuts ATP 3-50.21 Chapter 2 from its PDF with qpdf, keeps filtered same-host pictures (`--no-images` to skip), and `embed --reuse` copies unchanged vectors. Added pack size 200.6 MB (PDFs 53.3 MB, 626 pictures 147.1 MB); see `docs/library-sources.md`._
+- [x] D3. Server: serve originals and images with range requests, path checks, correct content types.
+  _`crates/server/src/originals.rs`: `GET /library/files/<pack>/{originals,images}/<file>` with ranges, ETag, fixed content types, pack and path checks, no symlinks; `GET /library/original/<id>?p=` redirects to the PDF at `#page=N`. Tests in `crates/server/tests/originals.rs`; `docs/api.md` "Library originals"._
+- [x] D4. UI: "View original page" in the reader and in source citations; images inline for HTML sources with alt text.
+  _Reader and chat panel show pictures inline (`PassageBody.svelte`, `lib/originals.ts`) and "View original page" (toolbar, per-page links, header); chat sources link to the PDF page. Checked in headless Chrome: Ready.gov water pictures load under the app CSP; USDA Guide 4 part 6 opens page 8 and an ATP 4-02.11 hypothermia source opens page 104, both the cited text._
+- [x] D5. Rebuild the Essentials pack and vectors; check licenses for every shipped original (public domain or CC; note any exception).
+  _Essentials rebuilt as `essentials-2026-11-14` (65,799 articles, 474,611 passages; with MedlinePlus 479,351) and installed in `dev-stick/library`; vectors reused for 478,776 passages, 575 embedded (9 s); danger list 36 of 36 still match. Licenses checked: 11 PDFs (HQDA x2 approved for public release, FEMA, USDA x8) and 626 pictures (CDC 481, Ready.gov 125, EPA 19, NHLBI 1), all US federal; exception for review: possible unmarked stock photos and one product photo on a CDC page (`docs/library-sources.md`). Old index, vectors, LICENSES.md, and essentials-2026-11-05 kept in `dev-stick/backups/library-2026-11-05/`._
 
 ## Workstream E: Map ruler and "ask about this spot"
 
@@ -141,12 +146,16 @@ Depends on: E (shares the map page). Branch: _(fill in)_
 
 ## Workstream G: Encrypted chats and notes
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-af9a8b52acbff7577`
 
-- [ ] G1. Decision record: encryption design. Default: optional passphrase lock; Argon2id key derivation; XChaCha20-Poly1305 or AES-256-GCM from RustCrypto (pure Rust, not a TLS crate; check `cargo deny`); encrypt message content, chat titles, notes and pins at the field level so SQLite WAL and small writes still work. No recovery: a lost passphrase loses the data, said plainly in the UI. Uploaded documents: decide whether they are covered (their search index holds plain text).
-- [ ] G2. Notes: a simple notes page (create, edit, delete, search titles), stored on the stick.
-- [ ] G3. Lock flow: set, change, remove passphrase; unlock screen at start; auto-lock after idle; migrate existing plain data on first set.
-- [ ] G4. Tests: wrong passphrase, migration, change passphrase, data unreadable on disk without the key.
+- [x] G1. Decision record: encryption design. Default: optional passphrase lock; Argon2id key derivation; XChaCha20-Poly1305 or AES-256-GCM from RustCrypto (pure Rust, not a TLS crate; check `cargo deny`); encrypt message content, chat titles, notes and pins at the field level so SQLite WAL and small writes still work. No recovery: a lost passphrase loses the data, said plainly in the UI. Uploaded documents: decide whether they are covered (their search index holds plain text).
+  _`docs/decisions/2026-11-14-encrypted-chats-and-notes.md`: Argon2id 128 MiB, 3 passes, 1 lane (140 ms on an M3 Max, about 0.5 to 1 s expected on the baseline); XChaCha20-Poly1305 per field with row-bound associated data; random data key wrapped by the passphrase key (the wrapped key is the check value); chat titles, message text, sources, places, notes and the whole pins file sealed; uploaded documents not covered, said in the UI._
+- [x] G2. Notes: a simple notes page (create, edit, delete, search titles), stored on the stick.
+  _`notes` table (migration 4) in `data/prepstick.sqlite`, `crates/server/src/notes.rs` (`/api/notes`, phones allowed), `ui/src/pages/NotesPage.svelte` (`#/notes/<id>`, list plus editor, saves 1.2 s after typing stops, one pane on phones); tests `notes_crud_search_and_limits`, `db::tests::notes_crud_and_title_search`; checked in Chrome on a temp stick._
+- [x] G3. Lock flow: set, change, remove passphrase; unlock screen at start; auto-lock after idle; migrate existing plain data on first set.
+  _`crates/server/src/vault.rs` (Argon2id, XChaCha20-Poly1305, zeroized keys), sealing in `db.rs` through a `Conn` wrapper (chat.rs only lost two log fields), `lock_api.rs` (`/api/lock*`, computer only; `423 locked` gate for chats, notes, pins on computer and phones; auto-lock 5/15/30/60/never, default 15, not while an answer is written), pins file sealed whole in `maps_api.rs`; UI `LockScreen.svelte`, `LockSettings.svelte` (what is and is not encrypted, no recovery), "Lock now" in the menu. Checked on a temp stick with the real 4B engine: set in Chrome, sqlite3 and grep found no message, title, note or pin text in the db, WAL, pins file or logs; restart started locked, wrong passphrase refused, unlock showed everything, a new answer was sealed, auto-lock fired after 5 idle minutes and the page showed the lock screen; change and remove in Settings worked (old passphrase refused, plain text back on disk after remove)._
+- [x] G4. Tests: wrong passphrase, migration, change passphrase, data unreadable on disk without the key.
+  _`crates/server/tests/lock.rs` (6 tests: plain data sealed on first set and unreadable with a separate SQLite connection and raw byte search, restart locked plus 423s and wrong passphrases, change keeps data and kills the old passphrase, remove stores plain text, auto-lock and settings, short passphrase), `lan.rs` `a_locked_stick_refuses_phones_and_only_the_computer_unlocks`, `vault` unit tests (tamper, moved field, rewrap)._
 
 ## Workstream H: Full Wikipedia pack
 

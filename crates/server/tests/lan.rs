@@ -628,6 +628,31 @@ async fn phones_cannot_reach_computer_only_routes() {
     assert!(h.control.try_recv().is_err());
 }
 
+/// Library originals and pictures (`/library/...`) need a paired phone, then are
+/// read-only like the rest of the library.
+#[tokio::test]
+async fn library_files_need_a_paired_phone() {
+    let h = H::new().await;
+    let lan = h.enable().await;
+    for path in [
+        "/library/files/essentials/originals/a.pdf",
+        "/library/original/usda-guide-4?p=1",
+    ] {
+        let r = h.phone(&lan, Method::GET, path, None);
+        let (s, v) = read(r.send().await.unwrap()).await;
+        assert_eq!((s, code_of(&v)), (401, "pair_required"), "{path}");
+    }
+    let token = h.paired(&lan).await;
+    // Allowed through to the route (this test stick has no library, so: not found).
+    let r = h.phone(
+        &lan,
+        Method::GET,
+        "/library/files/essentials/originals/a.pdf",
+        Some(&token),
+    );
+    assert_eq!(r.send().await.unwrap().status().as_u16(), 404);
+}
+
 /// An engine that sends one word of an answer and then never finishes.
 async fn endless_engine() -> String {
     async fn completions() -> axum::response::Response {
@@ -809,4 +834,66 @@ async fn real_lan_address() {
     println!("ADDRESSES {}", lan["addresses"]);
     tokio::time::sleep(Duration::from_secs(hold)).await;
     server.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_locked_stick_refuses_phones_and_only_the_computer_unlocks() {
+    let mut options = ServerOptions {
+        lock_kdf: prepstick_server::TEST_KDF,
+        ..Default::default()
+    };
+    let h = H::in_dir(tempfile::tempdir().unwrap(), &mut options).await;
+    let lan = h.enable().await;
+    let token = h.paired(&lan).await;
+    let (s, _) = h
+        .local(
+            Method::POST,
+            "/api/lock/setup",
+            Some(json!({ "passphrase": "phone test pass" })),
+        )
+        .await;
+    assert_eq!(s, 200);
+    // Unlocked: notes work for the phone, lock routes do not.
+    let r = h
+        .phone(&lan, Method::POST, "/api/notes", Some(&token))
+        .json(&json!({ "title": "Rally point" }));
+    let (s, _) = read(r.send().await.unwrap()).await;
+    assert_eq!(s, 200);
+    for (m, path) in [
+        (Method::GET, "/api/lock"),
+        (Method::POST, "/api/lock/lock"),
+        (Method::POST, "/api/lock/unlock"),
+        (Method::PUT, "/api/lock/settings"),
+    ] {
+        let r = h
+            .phone(&lan, m.clone(), path, Some(&token))
+            .json(&json!({ "passphrase": "phone test pass", "auto_lock_minutes": 0 }));
+        let (s, v) = read(r.send().await.unwrap()).await;
+        assert_eq!((s, code_of(&v)), (403, "computer_only"), "{m} {path}");
+    }
+
+    let (s, _) = h.local(Method::POST, "/api/lock/lock", None).await;
+    assert_eq!(s, 200);
+    for path in ["/api/chats", "/api/notes", "/api/maps/pins"] {
+        let r = h.phone(&lan, Method::GET, path, Some(&token));
+        let (s, v) = read(r.send().await.unwrap()).await;
+        assert_eq!((s, code_of(&v)), (423, "locked"), "{path}");
+    }
+    let r = h.phone(&lan, Method::GET, "/api/status", Some(&token));
+    let (s, st) = read(r.send().await.unwrap()).await;
+    assert_eq!(s, 200);
+    assert_eq!(st["lock"], json!({ "enabled": true, "locked": true }));
+
+    let (s, _) = h
+        .local(
+            Method::POST,
+            "/api/lock/unlock",
+            Some(json!({ "passphrase": "phone test pass" })),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let r = h.phone(&lan, Method::GET, "/api/notes", Some(&token));
+    let (s, notes) = read(r.send().await.unwrap()).await;
+    assert_eq!(s, 200);
+    assert_eq!(notes[0]["title"], "Rally point");
 }

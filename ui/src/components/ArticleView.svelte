@@ -2,7 +2,8 @@
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
   import type { Article } from '../lib/types';
-  import Markdown from './Markdown.svelte';
+  import { hasPdfOriginal, originalPageUrl } from '../lib/originals';
+  import PassageBody from './PassageBody.svelte';
   import { tick } from 'svelte';
 
   let { articleId, passage = null, inPanel = false }: { articleId: string; passage?: number | null; inPanel?: boolean } =
@@ -69,6 +70,14 @@
         {/if}
         {#if article.license}<div><dt>License</dt><dd>{article.license}</dd></div>{/if}
         {#if article.credit}<div><dt>Credit</dt><dd>{article.credit}</dd></div>{/if}
+        {#if hasPdfOriginal(article)}
+          <div>
+            <dt>Original</dt>
+            <dd>
+              <a href={originalPageUrl(article.id, passage)} target="_blank" rel="noopener" title="Opens the original PDF in a new tab">View original page</a>
+            </dd>
+          </div>
+        {/if}
       </dl>
     </header>
     {#each article.passages as p (p.index)}
@@ -80,7 +89,7 @@
         tabindex="-1"
         aria-label={p.index === passage ? `Cited passage ${p.index + 1}` : undefined}
       >
-        <Markdown source={p.text} />
+        <PassageBody text={p.text} images={p.images} pack={article.pack} />
       </section>
     {/each}
   {/if}

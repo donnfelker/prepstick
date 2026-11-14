@@ -147,13 +147,16 @@ async fn save_photos(
     }
     let dir = state.data.dir.clone();
     let cid = chat_id.to_string();
+    let db = Arc::clone(&state.db);
     tokio::task::spawn_blocking(move || {
         let mut out = Vec::new();
         for u in &uploads {
             let bytes = images::decode_upload(&u.data)?;
             let (jpeg, width, height) = images::prepare(&bytes)?;
             let id = images::new_id();
-            images::save(&dir, &cid, &id, &jpeg).map_err(ApiError::internal)?;
+            // Sealed with the data key when the lock is set; 423 while locked.
+            db.with_key(|key| images::save(&dir, &cid, &id, &jpeg, key))?
+                .map_err(ApiError::internal)?;
             out.push(images::ImageRef { id, width, height });
         }
         Ok(out)
@@ -344,17 +347,21 @@ impl Job {
         let dir = self.state.data.dir.clone();
         let chat = self.chat_id.clone();
         let refs = self.user_images.clone();
+        let db = Arc::clone(&self.state.db);
         tokio::task::spawn_blocking(move || {
             refs.iter()
                 .filter_map(|r| {
-                    let path = images::image_path(&dir, &chat, &r.id)?;
-                    match std::fs::read(&path) {
+                    let loaded = db
+                        .with_key(|key| images::load(&dir, &chat, &r.id, key))
+                        .map_err(|e| std::io::Error::other(format!("{e:#}")))
+                        .and_then(|r| r);
+                    match loaded {
                         Ok(bytes) => Some(json!({
                             "type": "image_url",
                             "image_url": { "url": images::data_url(&bytes) },
                         })),
                         Err(e) => {
-                            tracing::warn!("photo {} not sent: {e}", path.display());
+                            tracing::warn!("photo {} not sent: {e}", r.id);
                             None
                         }
                     }
@@ -584,10 +591,10 @@ impl Job {
                     return self.finish(outcome, text, tools, Some(c)).await;
                 }
                 Ok(v) if attempt < max => {
+                    // The reason can quote the answer, so it stays out of the log.
                     tracing::info!(
-                        "self-check: attempt {attempt} flagged in {} ms: {}",
-                        took.as_millis(),
-                        v.reason
+                        "self-check: attempt {attempt} flagged in {} ms",
+                        took.as_millis()
                     );
                     messages.push(json!({ "role": "assistant", "content": text }));
                     messages.push(json!({
@@ -598,11 +605,10 @@ impl Job {
                     self.send(event("retry", json!({ "attempt": attempt, "max": max })))
                         .await;
                 }
-                Ok(v) => {
+                Ok(_) => {
                     tracing::info!(
-                        "self-check: attempt {attempt} flagged in {} ms: {}",
-                        took.as_millis(),
-                        v.reason
+                        "self-check: attempt {attempt} flagged in {} ms",
+                        took.as_millis()
                     );
                     let c = done("unverified");
                     self.log_check(&c);
@@ -621,12 +627,12 @@ impl Job {
 
     fn log_check(&self, c: &Check) {
         tracing::info!(
-            "self-check: {} after {} attempt(s), judge {} ms, added {} ms, topics [{}]",
+            "self-check: {} after {} attempt(s), judge {} ms, added {} ms, {} danger-list topic(s)",
             c.status,
             c.attempts,
             c.judge_ms,
             c.added_ms,
-            c.topics.join(", ")
+            c.topics.len()
         );
     }
 

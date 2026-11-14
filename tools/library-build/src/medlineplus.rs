@@ -110,6 +110,7 @@ pub fn topics(http: &mut Http, w: &mut PackWriter) -> Result<()> {
             credit: Some(CREDIT.into()),
             category: t.groups.first().cloned(),
             weight: None,
+            original: None,
             body,
         })?;
     }
@@ -150,6 +151,7 @@ pub fn convert_lab_test(page: &str) -> Option<(String, String)> {
                 "Related Health Topics",
                 "Related Medical Tests",
             ],
+            images: false,
         },
     );
     if body.trim().len() < 200 {
@@ -192,6 +194,7 @@ pub fn lab_tests(http: &mut Http, w: &mut PackWriter) -> Result<()> {
             credit: Some(CREDIT.into()),
             category: Some("Medical tests".into()),
             weight: None,
+            original: None,
             body,
         })?;
     }

@@ -20,6 +20,7 @@ export type Route =
   | ({ name: 'browse' } & BrowseLocation)
   | { name: 'article'; id: string; passage: number | null }
   | { name: 'documents' }
+  | { name: 'notes'; id: string | null }
   | ({ name: 'map' } & MapFocus)
   | { name: 'settings' }
   | { name: 'about' }
@@ -49,6 +50,8 @@ export function parseHash(hash: string): Route {
     }
     case 'documents':
       return { name: 'documents' };
+    case 'notes':
+      return { name: 'notes', id: parts[1] ?? null };
     case 'map':
       return { name: 'map', ...mapFocusFromParams(params) };
     case 'settings':

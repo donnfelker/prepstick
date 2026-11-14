@@ -140,21 +140,99 @@ pub async fn places(State(state): S, ApiQuery(q): ApiQuery<PlaceQuery>) -> ApiRe
 
 // ---------- pins ----------
 
+/// Associated data for the sealed pins file.
+const PINS_AAD: &str = "pins";
+
+/// Read `data/pins.json`, opening it when it is sealed (passphrase lock). A missing file
+/// is an empty one. A plain file is read even with the lock set (left by a stick pulled
+/// while the lock was set or removed); it is sealed again on the next save or unlock.
+fn read_pins(state: &AppState, path: &std::path::Path) -> anyhow::Result<PinFile> {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(PinFile {
+                version: 1,
+                ..Default::default()
+            });
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if !bytes.starts_with(crate::vault::PREFIX.as_bytes()) {
+        return Ok(serde_json::from_slice(&bytes)?);
+    }
+    let sealed = std::str::from_utf8(&bytes)?.trim();
+    match state.db.with_key(|k| k.map(|k| k.open(PINS_AAD, sealed)))? {
+        Some(plain) => Ok(serde_json::from_slice(&plain?)?),
+        None => anyhow::bail!("the pins file is sealed but no passphrase is set"),
+    }
+}
+
+/// Save `data/pins.json`, sealed when the passphrase lock is set.
+fn write_pins(state: &AppState, path: &std::path::Path, file: &PinFile) -> anyhow::Result<()> {
+    let json = zeroize::Zeroizing::new(serde_json::to_vec_pretty(file)?);
+    match state.db.with_key(|k| k.map(|k| k.seal(PINS_AAD, &json)))? {
+        Some(sealed) => prepstick_maps::pins::write_atomic(path, sealed.as_bytes()),
+        None => prepstick_maps::pins::write_atomic(path, &json),
+    }
+}
+
+fn pins_error(path: &std::path::Path, e: anyhow::Error) -> ApiError {
+    if crate::db::is_locked_error(&e) {
+        ApiError::locked()
+    } else {
+        ApiError::internal(format!("pins file {} is damaged: {e:#}", path.display()))
+    }
+}
+
 async fn with_pins<T: Send + 'static>(
-    state: &AppState,
+    state: &Arc<AppState>,
     f: impl FnOnce(&mut PinFile) -> Result<(T, bool), ApiError> + Send + 'static,
 ) -> ApiResult<T> {
     let _lock = PINS_LOCK.lock().await;
     let path = state.data.pins();
+    let state = Arc::clone(state);
     tokio::task::spawn_blocking(move || {
-        let mut file = PinFile::load(&path).map_err(|e| {
-            ApiError::internal(format!("pins file {} is damaged: {e:#}", path.display()))
-        })?;
+        let mut file = read_pins(&state, &path).map_err(|e| pins_error(&path, e))?;
         let (out, changed) = f(&mut file)?;
         if changed {
-            file.save(&path).map_err(ApiError::from)?;
+            write_pins(&state, &path, &file).map_err(ApiError::from)?;
         }
         Ok(out)
+    })
+    .await
+    .map_err(ApiError::internal)?
+}
+
+/// After the passphrase is set or Prep Stick is unlocked: seal a plain pins file.
+pub async fn reseal_pins(state: &Arc<AppState>) -> ApiResult<()> {
+    let _lock = PINS_LOCK.lock().await;
+    let path = state.data.pins();
+    let state = Arc::clone(state);
+    tokio::task::spawn_blocking(move || {
+        let plain = std::fs::read(&path)
+            .map(|b| !b.starts_with(crate::vault::PREFIX.as_bytes()))
+            .unwrap_or(false);
+        if plain {
+            let file = read_pins(&state, &path).map_err(|e| pins_error(&path, e))?;
+            write_pins(&state, &path, &file).map_err(ApiError::from)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(ApiError::internal)?
+}
+
+/// Before the passphrase is removed: store the pins file as plain JSON again.
+pub async fn unseal_pins(state: &Arc<AppState>) -> ApiResult<()> {
+    let _lock = PINS_LOCK.lock().await;
+    let path = state.data.pins();
+    let state = Arc::clone(state);
+    tokio::task::spawn_blocking(move || {
+        if !path.exists() {
+            return Ok(());
+        }
+        let file = read_pins(&state, &path).map_err(|e| pins_error(&path, e))?;
+        file.save(&path).map_err(ApiError::from)
     })
     .await
     .map_err(ApiError::internal)?
@@ -460,16 +538,13 @@ pub async fn find_place(state: &AppState, arguments: &str) -> (String, Option<Sh
             None,
         );
     };
-    let pins = state.data.pins();
+    // The pins file is small; it is read here because it may need the data key.
+    let here = read_pins(state, &state.data.pins())
+        .ok()
+        .and_then(|f| f.here)
+        .map(|h| (h.lat, h.lon));
     let args = arguments.to_string();
-    match tokio::task::spawn_blocking(move || {
-        let here = PinFile::load(&pins)
-            .ok()
-            .and_then(|f| f.here)
-            .map(|h| (h.lat, h.lon));
-        prepstick_maps::tools::execute(&m, &args, here)
-    })
-    .await
+    match tokio::task::spawn_blocking(move || prepstick_maps::tools::execute(&m, &args, here)).await
     {
         Ok(out) => (out.content, out.show),
         Err(e) => {

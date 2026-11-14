@@ -20,6 +20,10 @@ pub struct Source {
     pub source_url: Option<String>,
     pub license: Option<String>,
     pub credit: Option<String>,
+    /// `/library/original/<id>?p=<passage>` when the article's source PDF is on the
+    /// stick: the app server redirects it to that PDF at the passage's page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_url: Option<String>,
 }
 
 /// One passage the model was shown, with the text exactly as the tool returned it.
@@ -461,6 +465,10 @@ fn source_for(library: &Library, id: &str, passage: Option<u32>) -> anyhow::Resu
         return Ok(None);
     };
     let passage = passage.filter(|p| *p < info.passage_count.max(1));
+    let original_url = library
+        .original(&info.id)?
+        .filter(|o| o.kind == "pdf")
+        .map(|_| original_link(&info.id, passage));
     Ok(Some(Source {
         article_id: info.id.clone(),
         passage,
@@ -469,7 +477,17 @@ fn source_for(library: &Library, id: &str, passage: Option<u32>) -> anyhow::Resu
         source_url: info.source_url,
         license: info.license,
         credit: info.credit,
+        original_url,
     }))
+}
+
+/// `/library/original/<id>?p=<passage>`: the app server route that opens the
+/// article's source PDF at the page where the passage starts.
+pub fn original_link(article_id: &str, passage: Option<u32>) -> String {
+    match passage {
+        Some(p) => format!("/library/original/{article_id}?p={p}"),
+        None => format!("/library/original/{article_id}"),
+    }
 }
 
 /// `prep://library/<id>#<passage>`, or `prep://library/<id>` with no passage.

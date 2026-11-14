@@ -4,6 +4,10 @@
 //! in `data/images/<chat id>/<image id>.jpg`. Re-encoding drops all metadata (EXIF,
 //! GPS position). The engine gets the saved JPEG as a `data:` URL on loopback only.
 //! See `docs/decisions/2026-11-14-chat-photos.md`.
+//!
+//! With the passphrase lock set, each file holds the JPEG sealed with the data key
+//! (`vault::DataKey::seal`, bound to `img:<chat id>:<image id>`) instead of the JPEG, so
+//! photos are encrypted like chat text (`docs/decisions/2026-11-14-encrypted-chats-and-notes.md`).
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -191,15 +195,112 @@ pub fn image_path(data_dir: &Path, chat_id: &str, image_id: &str) -> Option<Path
     Some(chat_dir(data_dir, chat_id)?.join(format!("{image_id}.jpg")))
 }
 
-/// Write a photo with a temp file and a rename, so a crash never leaves half a file.
-pub fn save(data_dir: &Path, chat_id: &str, image_id: &str, jpeg: &[u8]) -> std::io::Result<()> {
-    let path = image_path(data_dir, chat_id, image_id)
-        .ok_or_else(|| std::io::Error::other("bad image id"))?;
+fn seal_aad(chat_id: &str, image_id: &str) -> String {
+    format!("img:{chat_id}:{image_id}")
+}
+
+/// A stored file holds a sealed photo (it starts with the vault prefix, never a JPEG).
+fn is_sealed(bytes: &[u8]) -> bool {
+    bytes.starts_with(crate::vault::PREFIX.as_bytes())
+}
+
+/// Write `bytes` with a temp file and a rename, so a crash never leaves half a file.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().expect("image path has a folder");
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{image_id}.tmp"));
-    std::fs::write(&tmp, jpeg)?;
-    std::fs::rename(&tmp, &path)
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("photo");
+    let tmp = dir.join(format!(".{name}.tmp"));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Save a photo: sealed with `key` when the lock is set, else the plain JPEG.
+pub fn save(
+    data_dir: &Path,
+    chat_id: &str,
+    image_id: &str,
+    jpeg: &[u8],
+    key: Option<&crate::vault::DataKey>,
+) -> std::io::Result<()> {
+    let path = image_path(data_dir, chat_id, image_id)
+        .ok_or_else(|| std::io::Error::other("bad image id"))?;
+    match key {
+        Some(k) => write_atomic(&path, k.seal(&seal_aad(chat_id, image_id), jpeg).as_bytes()),
+        None => write_atomic(&path, jpeg),
+    }
+}
+
+/// Read a stored photo as JPEG bytes. A sealed file needs `key`.
+pub fn load(
+    data_dir: &Path,
+    chat_id: &str,
+    image_id: &str,
+    key: Option<&crate::vault::DataKey>,
+) -> std::io::Result<Vec<u8>> {
+    let path = image_path(data_dir, chat_id, image_id)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "bad image id"))?;
+    let bytes = std::fs::read(&path)?;
+    if !is_sealed(&bytes) {
+        return Ok(bytes);
+    }
+    let key = key.ok_or_else(|| std::io::Error::other("the photo is sealed and no key is set"))?;
+    let text = std::str::from_utf8(&bytes).map_err(std::io::Error::other)?;
+    key.open(&seal_aad(chat_id, image_id), text)
+        .map(|b| b.to_vec())
+        .map_err(|e| std::io::Error::other(format!("the photo did not open: {e}")))
+}
+
+/// Every stored photo as `(chat id, image id, path)`.
+fn all_photos(data_dir: &Path) -> Vec<(String, String, PathBuf)> {
+    let mut out = Vec::new();
+    let Ok(chats) = std::fs::read_dir(data_dir.join("images")) else {
+        return out;
+    };
+    for chat in chats.flatten() {
+        let chat_id = chat.file_name().to_string_lossy().to_string();
+        if !valid_id(&chat_id) {
+            continue;
+        }
+        let Ok(files) = std::fs::read_dir(chat.path()) else {
+            continue;
+        };
+        for f in files.flatten() {
+            let name = f.file_name().to_string_lossy().to_string();
+            if let Some(id) = name.strip_suffix(".jpg")
+                && valid_id(id)
+            {
+                out.push((chat_id.clone(), id.to_string(), f.path()));
+            }
+        }
+    }
+    out
+}
+
+/// Lock set (or unlocked after a stick was pulled mid-change): seal every plain photo.
+/// Returns how many were sealed.
+pub fn seal_all(data_dir: &Path, key: &crate::vault::DataKey) -> std::io::Result<usize> {
+    let mut n = 0;
+    for (chat, id, path) in all_photos(data_dir) {
+        let bytes = std::fs::read(&path)?;
+        if !is_sealed(&bytes) {
+            save(data_dir, &chat, &id, &bytes, Some(key))?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+/// Lock removed: store every sealed photo as a plain JPEG again. Returns how many.
+pub fn unseal_all(data_dir: &Path, key: &crate::vault::DataKey) -> std::io::Result<usize> {
+    let mut n = 0;
+    for (chat, id, path) in all_photos(data_dir) {
+        if is_sealed(&std::fs::read(&path)?) {
+            let jpeg = load(data_dir, &chat, &id, Some(key))?;
+            save(data_dir, &chat, &id, &jpeg, None)?;
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 /// Remove a chat's photo folder (no error when it has none).

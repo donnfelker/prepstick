@@ -134,9 +134,11 @@ impl H {
             control: ctx,
             port: 0,
         };
-        let server = prepstick_server::start_with(config, ServerOptions::default())
-            .await
-            .unwrap();
+        let options = ServerOptions {
+            lock_kdf: prepstick_server::TEST_KDF,
+            ..ServerOptions::default()
+        };
+        let server = prepstick_server::start_with(config, options).await.unwrap();
         let base = format!("http://{}", server.addr);
         Self {
             _server: server,
@@ -548,4 +550,103 @@ async fn label_photos_get_no_nature_notice_and_text_questions_no_guard() {
             .unwrap()
             .contains("Photo rules")
     );
+}
+
+#[tokio::test]
+async fn photos_are_sealed_while_the_lock_is_set() {
+    let h = H::new(true).await;
+    let post = |path: &'static str, body: Value| {
+        let r = h.req(reqwest::Method::POST, path).json(&body);
+        async move { r.send().await.unwrap().status().as_u16() }
+    };
+    // A photo stored before the lock is set gets sealed when it is set.
+    let before = h.new_chat().await;
+    let (s, _) = h
+        .send(
+            &before,
+            json!({ "content": "x", "images": [{ "data": png(20, 20) }] }),
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(
+        post(
+            "/api/lock/setup",
+            json!({ "passphrase": "correct horse battery" })
+        )
+        .await,
+        200
+    );
+
+    let chat = h.new_chat().await;
+    let (s, body) = h
+        .send(
+            &chat,
+            json!({ "content": "x", "images": [{ "data": png(20, 20) }] }),
+        )
+        .await;
+    assert_eq!(s, 200, "{body}");
+    let mut ids = Vec::new();
+    for c in [&before, &chat] {
+        let msgs = h.messages(c).await;
+        let id = msgs[0]["images"][0]["id"].as_str().unwrap().to_string();
+        let on_disk = std::fs::read(
+            h.dir
+                .path()
+                .join("data/images")
+                .join(c)
+                .join(format!("{id}.jpg")),
+        )
+        .unwrap();
+        assert!(on_disk.starts_with(b"e1:"), "sealed on disk");
+        assert!(!on_disk.windows(3).any(|w| w == [0xFF, 0xD8, 0xFF]));
+        // Served (and sent to the engine) as the JPEG while unlocked.
+        let r = h
+            .req(reqwest::Method::GET, &format!("/api/chats/{c}/images/{id}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        assert_eq!(&r.bytes().await.unwrap()[..3], &[0xFF, 0xD8, 0xFF]);
+        ids.push((c.to_string(), id));
+    }
+    let sent = user_parts(h.mock.answer_requests().last().unwrap());
+    assert!(sent[0].1[0].starts_with("data:image/jpeg;base64,/9j/"));
+
+    // Locked: 423 for the photo and for sending one.
+    assert_eq!(post("/api/lock/lock", json!({})).await, 200);
+    let (c, id) = &ids[1];
+    let r = h
+        .req(reqwest::Method::GET, &format!("/api/chats/{c}/images/{id}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 423);
+    let (s, _) = h
+        .send(
+            c,
+            json!({ "content": "x", "images": [{ "data": png(4, 4) }] }),
+        )
+        .await;
+    assert_eq!(s, 423);
+
+    // Removing the passphrase stores them as plain JPEGs again.
+    assert_eq!(
+        post(
+            "/api/lock/remove",
+            json!({ "passphrase": "correct horse battery" })
+        )
+        .await,
+        200
+    );
+    for (c, id) in &ids {
+        let on_disk = std::fs::read(
+            h.dir
+                .path()
+                .join("data/images")
+                .join(c)
+                .join(format!("{id}.jpg")),
+        )
+        .unwrap();
+        assert_eq!(&on_disk[..3], &[0xFF, 0xD8, 0xFF]);
+    }
 }

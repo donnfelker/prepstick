@@ -25,16 +25,25 @@
 //! pack: seed            (optional; must match the folder's pack)
 //! weight: 1.5           (optional; defaults to 1.5 for .gov/.mil, else 1.0)
 //! category: Water       (optional; browse group, "Other" when missing)
+//! original: originals/guide.pdf   (optional; the source file, kept in the pack)
 //! ---
 //! # Water
 //! ...
 //! ```
 //!
+//! The body may hold two kinds of marker blocks, each on its own between blank lines
+//! (see [`crate::chunk::chunk_annotated`]): `<!-- page N -->` where PDF page N starts,
+//! and `![alt](images/<file> "<source url>")` for a picture kept from the original
+//! page. They are taken out of the passage text; the page and pictures are stored next
+//! to it. Files named by `original:` and by picture markers must be in the pack's
+//! `originals/` and `images/` folders.
+//!
 //! # Output
 //!
 //! ```text
 //! <out>/index/library.sqlite
-//! <out>/packs/<pack>-<date>/   copies of the pack's source files
+//! <out>/packs/<pack>-<date>/   copies of the pack's source files, plus the
+//!                              originals/ and images/ files the articles use
 //! <out>/LICENSES.md
 //! ```
 
@@ -66,6 +75,9 @@ pub struct SourceArticle {
     pub weight: Option<f64>,
     /// Browse category (front matter `category`); `None` is listed as "Other".
     pub category: Option<String>,
+    /// Source file kept in the pack, relative to the pack folder
+    /// (`originals/<file>.pdf`, front matter `original`).
+    pub original: Option<String>,
     /// Markdown body after the front matter.
     pub body: String,
 }
@@ -148,6 +160,7 @@ pub fn load_pack(dir: &Path) -> Result<PackSource> {
             );
         }
         validate_article(&a).with_context(|| format!("in {}", f.display()))?;
+        check_article_files(dir, &a).with_context(|| format!("in {}", f.display()))?;
         articles.push((f, a));
     }
     if articles.is_empty() {
@@ -159,6 +172,68 @@ pub fn load_pack(dir: &Path) -> Result<PackSource> {
         manifest_file,
         articles,
     })
+}
+
+/// Folder in a pack for original source files.
+pub const ORIGINALS_DIR: &str = "originals";
+/// Folder in a pack for pictures kept from original pages.
+pub const IMAGES_DIR: &str = "images";
+/// File types an original may have.
+pub const ORIGINAL_EXTENSIONS: &[&str] = &["pdf"];
+/// File types a picture may have (no SVG: opened on its own it can run script).
+pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
+
+fn extension(name: &str) -> String {
+    name.rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default()
+}
+
+/// Is `path` a plain file in one of the pack's file folders, with an allowed type?
+/// (`originals/<file>.pdf` or `images/<file>.<png|jpg|...>`)
+pub fn pack_file_ok(path: &str) -> bool {
+    let Some((dir, name)) = path.split_once('/') else {
+        return false;
+    };
+    let ext = extension(name);
+    crate::chunk::is_plain_file_name(name)
+        && match dir {
+            ORIGINALS_DIR => ORIGINAL_EXTENSIONS.contains(&ext.as_str()),
+            IMAGES_DIR => IMAGE_EXTENSIONS.contains(&ext.as_str()),
+            _ => false,
+        }
+}
+
+/// Files in the pack folder an article uses: its original and its pictures.
+pub fn article_files(a: &SourceArticle) -> Vec<String> {
+    let mut out: Vec<String> = a.original.iter().cloned().collect();
+    for block in a.body.split("\n\n") {
+        if let Some((path, _)) = crate::chunk::image_marker(block) {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// The article's original and pictures must be allowed types and present in the pack.
+fn check_article_files(dir: &Path, a: &SourceArticle) -> Result<()> {
+    if let Some(o) = &a.original
+        && !(o.starts_with(&format!("{ORIGINALS_DIR}/")) && pack_file_ok(o))
+    {
+        bail!("original must be {ORIGINALS_DIR}/<file>.pdf with a plain file name, got {o:?}");
+    }
+    for f in article_files(a) {
+        if !pack_file_ok(&f) {
+            bail!("{f:?} is not an allowed original or picture (types: pdf; png, jpg, gif, webp)");
+        }
+        let p = dir.join(&f);
+        let meta =
+            std::fs::symlink_metadata(&p).with_context(|| format!("{} is missing", p.display()))?;
+        if !meta.is_file() {
+            bail!("{} is not a regular file", p.display());
+        }
+    }
+    Ok(())
 }
 
 /// Parse `key = "value"` lines (the subset of TOML a pack manifest needs).
@@ -249,6 +324,7 @@ pub fn parse_article(text: &str) -> Result<SourceArticle> {
         pack: opt("pack"),
         weight,
         category: opt("category"),
+        original: opt("original"),
         body: body.to_string(),
     })
 }
@@ -491,8 +567,20 @@ pub fn build_library(pack_dirs: &[PathBuf], out: &Path) -> Result<BuildReport> {
         std::fs::create_dir_all(&dest)?;
         let name = p.manifest_file.file_name().context("manifest name")?;
         std::fs::copy(&p.manifest_file, dest.join(name))?;
-        for (f, _) in &p.articles {
+        let mut copied = HashSet::new();
+        for (f, a) in &p.articles {
             std::fs::copy(f, dest.join(f.file_name().context("file name")?))?;
+            for rel in article_files(a) {
+                if !copied.insert(rel.clone()) {
+                    continue;
+                }
+                let to = dest.join(&rel);
+                if let Some(parent) = to.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::copy(p.dir.join(&rel), &to)
+                    .with_context(|| format!("copying {}", p.dir.join(&rel).display()))?;
+            }
         }
     }
 
@@ -532,7 +620,7 @@ pub fn write_index(packs: &[PackSource], path: &Path) -> Result<Vec<usize>> {
         let mut n = 0;
         for (_, a) in &p.articles {
             let license = normalize_license(&a.license)?;
-            let passages = crate::chunk::chunk_text(&a.body);
+            let passages = crate::chunk::chunk_annotated(&a.body);
             n += passages.len();
             schema::insert_article(
                 &tx,
@@ -546,6 +634,7 @@ pub fn write_index(packs: &[PackSource], path: &Path) -> Result<Vec<usize>> {
                     origin: schema::ORIGIN_LIBRARY,
                     weight: article_weight(a),
                     category: a.category.as_deref(),
+                    original: a.original.as_deref(),
                 },
                 &passages,
             )?;
@@ -595,12 +684,12 @@ pub fn licenses_md(packs: &[PackSource]) -> String {
          The app is proprietary software; the library content keeps the licenses listed here. \
          Each article below lists its license, its required credit line, and its original source URL.\n\n\
          Library articles were converted from their original web pages to markdown text and split into passages for search. \
-         Links, images, and page navigation were removed.\n\n## Notices\n\n",
+         Links and page navigation were removed. Pictures were removed too, except the ones listed under \"Original files and pictures\" below.\n\n## Notices\n\n",
     );
     if any_pd {
         s.push_str(
             "- **Public domain.** Works of the United States federal government are not subject to copyright in the United States (17 U.S.C. 105). \
-             Articles marked public-domain may be copied and shared freely. Images and third-party material on the original pages are not included.\n",
+             Articles marked public-domain may be copied and shared freely. Third-party material on the original pages is not included on purpose; see \"Original files and pictures\" for the files that are.\n",
         );
     }
     if any_medline {
@@ -640,6 +729,94 @@ pub fn licenses_md(packs: &[PackSource]) -> String {
             ));
         }
     }
+    s.push_str(&files_md(packs));
+    s
+}
+
+/// The quoted source URL of a picture marker (`![alt](images/x.png "<url>")`).
+fn image_source(block: &str) -> Option<String> {
+    // After the link target's "](", so quotes in the alt text do not count.
+    let t = block.trim();
+    let link = t.find("](")? + 2;
+    let start = t[link..].find(" \"")? + link + 2;
+    let end = t[start..].find('"')? + start;
+    Some(t[start..end].to_string())
+}
+
+#[cfg(test)]
+mod image_source_tests {
+    #[test]
+    fn source_url_ignores_quotes_in_alt_text() {
+        assert_eq!(
+            super::image_source(r#"![A "quoted" spray](images/a.jpg "https://www.cdc.gov/a.jpg")"#)
+                .as_deref(),
+            Some("https://www.cdc.gov/a.jpg")
+        );
+        assert_eq!(super::image_source("![x](images/a.jpg)"), None);
+    }
+}
+
+/// `LICENSES.md` section listing every original file and picture kept in a pack.
+fn files_md(packs: &[PackSource]) -> String {
+    let mut s = String::new();
+    for p in packs {
+        let mut originals: Vec<(String, String, String)> = Vec::new();
+        let mut images: Vec<(String, String, String)> = Vec::new();
+        let mut seen = HashSet::new();
+        for (_, a) in &p.articles {
+            if let Some(o) = &a.original
+                && seen.insert(o.clone())
+            {
+                originals.push((
+                    o.clone(),
+                    a.source_url.clone(),
+                    a.credit.clone().unwrap_or_default(),
+                ));
+            }
+            for block in a.body.split("\n\n") {
+                if let Some((path, _)) = crate::chunk::image_marker(block)
+                    && seen.insert(path.clone())
+                {
+                    images.push((
+                        path,
+                        image_source(block).unwrap_or_default(),
+                        a.source_url.clone(),
+                    ));
+                }
+            }
+        }
+        if originals.is_empty() && images.is_empty() {
+            continue;
+        }
+        s.push_str(&format!(
+            "\n## Original files and pictures: {} ({}, {})\n\n\
+             These files are kept as published by their source, a US federal agency (public domain in the US, 17 U.S.C. 105). \
+             Chapters the library leaves out are cut from the PDF too. Paths are relative to `packs/{}-{}/`.\n",
+            p.manifest.name, p.manifest.id, p.manifest.date, p.manifest.id, p.manifest.date
+        ));
+        if !originals.is_empty() {
+            s.push_str("\n| Original file | Source | Credit |\n|---|---|---|\n");
+            for (f, url, credit) in &originals {
+                s.push_str(&format!(
+                    "| {} | {} | {} |\n",
+                    md_cell(f),
+                    md_cell(url),
+                    md_cell(credit)
+                ));
+            }
+        }
+        if !images.is_empty() {
+            s.push_str("\n| Picture | Image source | Page |\n|---|---|---|\n");
+            for (f, src, page) in &images {
+                s.push_str(&format!(
+                    "| {} | {} | {} |\n",
+                    md_cell(f),
+                    md_cell(src),
+                    md_cell(page)
+                ));
+            }
+        }
+    }
     s
 }
 
@@ -663,6 +840,7 @@ mod tests {
             pack: None,
             weight: None,
             category: None,
+            original: None,
             body: "Text.".into(),
         }
     }

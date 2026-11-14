@@ -68,6 +68,34 @@ pub struct SearchHit {
 pub struct Passage {
     pub index: u32,
     pub text: String,
+    /// PDF page (1-based) of the article's original where this passage starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+    /// Pictures from the original page shown with this passage.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<PassageImage>,
+}
+
+/// A picture kept from an article's original web page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PassageImage {
+    /// Relative to the pack folder: `images/<file>`.
+    pub path: String,
+    /// Alt text from the original page; empty for a decorative picture.
+    pub alt: String,
+    /// Shown before this paragraph of the passage text (paragraphs are separated by a
+    /// blank line); the paragraph count means after the last one.
+    pub at: u32,
+}
+
+/// The source file an article was made from, kept in its pack.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Original {
+    pub pack: String,
+    /// Relative to the pack folder: `originals/<file>.pdf`.
+    pub path: String,
+    /// File type: "pdf".
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,6 +110,9 @@ pub struct Article {
     /// Required credit line, e.g. for MedlinePlus.
     pub credit: Option<String>,
     pub passages: Vec<Passage>,
+    /// The source file kept on the stick, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original: Option<Original>,
 }
 
 /// An article's metadata without its passages (cheap; used for citations).
@@ -173,6 +204,8 @@ pub struct Library {
     bundled: Option<Mutex<Connection>>,
     /// The bundled index has the schema v2 browse columns and `browse_counts`.
     bundled_browse: bool,
+    /// The bundled index has the schema v3 originals, pages, and pictures.
+    bundled_originals: bool,
     /// `meta.built_at` and passage count of the bundled index (vector files must match).
     bundled_identity: Option<(Option<String>, u64)>,
     documents: Mutex<Connection>,
@@ -222,25 +255,28 @@ pub fn document_id(file_name: &str) -> String {
 
 impl Library {
     pub fn open(library_index: &Path, documents_index: &Path) -> anyhow::Result<Self> {
-        let (bundled, bundled_browse, bundled_identity) = if library_index.is_file() {
-            let conn = open_read_only(library_index)?;
-            schema::check_version(&conn, "the library index")?;
-            let browse = schema::has_browse_columns(&conn)?;
-            let built_at: Option<String> = conn
-                .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            let passages: i64 =
-                conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?;
-            (
-                Some(Mutex::new(conn)),
-                browse,
-                Some((built_at, passages.max(0) as u64)),
-            )
-        } else {
-            (None, false, None)
-        };
+        let (bundled, bundled_browse, bundled_originals, bundled_identity) =
+            if library_index.is_file() {
+                let conn = open_read_only(library_index)?;
+                schema::check_version(&conn, "the library index")?;
+                let browse = schema::has_browse_columns(&conn)?;
+                let originals = schema::has_original_columns(&conn)?;
+                let built_at: Option<String> = conn
+                    .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                let passages: i64 =
+                    conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?;
+                (
+                    Some(Mutex::new(conn)),
+                    browse,
+                    originals,
+                    Some((built_at, passages.max(0) as u64)),
+                )
+            } else {
+                (None, false, false, None)
+            };
 
         if let Some(parent) = documents_index.parent()
             && !parent.as_os_str().is_empty()
@@ -264,6 +300,7 @@ impl Library {
         Ok(Self {
             bundled,
             bundled_browse,
+            bundled_originals,
             bundled_identity,
             documents: Mutex::new(conn),
             hybrid: RwLock::new(HybridState::default()),
@@ -561,16 +598,54 @@ impl Library {
         let conn = lock(conn);
         let info = article_info(&conn, id, self.browse_for(id))?;
         let Some(info) = info else { return Ok(None) };
-        let mut stmt =
-            conn.prepare("SELECT idx, text FROM passages WHERE article_id = ?1 ORDER BY idx")?;
-        let passages = stmt
+        let originals = self.originals_for(id);
+        let sql = if originals {
+            "SELECT idx, text, page, pid FROM passages WHERE article_id = ?1 ORDER BY idx"
+        } else {
+            "SELECT idx, text, NULL, pid FROM passages WHERE article_id = ?1 ORDER BY idx"
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let rows = stmt
             .query_map([id], |r| {
-                Ok(Passage {
-                    index: r.get::<_, i64>(0)? as u32,
-                    text: r.get(1)?,
-                })
+                Ok((
+                    Passage {
+                        index: r.get::<_, i64>(0)? as u32,
+                        text: r.get(1)?,
+                        page: r
+                            .get::<_, Option<i64>>(2)?
+                            .and_then(|p| u32::try_from(p).ok()),
+                        images: Vec::new(),
+                    },
+                    r.get::<_, i64>(3)?,
+                ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        let mut passages = Vec::with_capacity(rows.len());
+        if originals {
+            let mut img = conn.prepare_cached(
+                "SELECT path, alt, at FROM passage_images WHERE pid = ?1 ORDER BY ord",
+            )?;
+            for (mut p, pid) in rows {
+                p.images = img
+                    .query_map([pid], |r| {
+                        Ok(PassageImage {
+                            path: r.get(0)?,
+                            alt: r.get(1)?,
+                            at: r.get::<_, i64>(2)?.max(0) as u32,
+                        })
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                passages.push(p);
+            }
+        } else {
+            passages.extend(rows.into_iter().map(|(p, _)| p));
+        }
+        let original = if originals {
+            original_of(&conn, id)?
+        } else {
+            None
+        };
         Ok(Some(Article {
             id: info.id,
             title: info.title,
@@ -579,7 +654,37 @@ impl Library {
             license: info.license,
             credit: info.credit,
             passages,
+            original,
         }))
+    }
+
+    /// The source file kept on the stick for an article, if any.
+    pub fn original(&self, id: &str) -> anyhow::Result<Option<Original>> {
+        if !self.originals_for(id) {
+            return Ok(None);
+        }
+        let Some(conn) = self.db_for(id) else {
+            return Ok(None);
+        };
+        original_of(&lock(conn), id)
+    }
+
+    /// The PDF page a passage starts on, when the article has a paged original.
+    pub fn passage_page(&self, id: &str, passage: u32) -> anyhow::Result<Option<u32>> {
+        if !self.originals_for(id) {
+            return Ok(None);
+        }
+        let Some(conn) = self.db_for(id) else {
+            return Ok(None);
+        };
+        let page: Option<Option<i64>> = lock(conn)
+            .query_row(
+                "SELECT page FROM passages WHERE article_id = ?1 AND idx = ?2",
+                params![id, passage as i64],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(page.flatten().and_then(|p| u32::try_from(p).ok()))
     }
 
     /// How many passages (bundled library plus user documents) contain each word, and
@@ -631,7 +736,15 @@ impl Library {
             bail!("{file_name} is not a file");
         }
         let text = extract::extract_text(path)?;
-        let passages = chunk::chunk_text(&text);
+        // User text is never read for page or picture markers.
+        let passages: Vec<chunk::Chunk> = chunk::chunk_text(&text)
+            .into_iter()
+            .map(|text| chunk::Chunk {
+                text,
+                page: None,
+                images: Vec::new(),
+            })
+            .collect();
         let id = document_id(&file_name);
         let title = Path::new(&file_name)
             .file_stem()
@@ -667,6 +780,7 @@ impl Library {
                 origin: schema::ORIGIN_DOCUMENTS,
                 weight: schema::WEIGHT_DOCUMENTS,
                 category: None,
+                original: None,
             },
             &passages,
         )?;
@@ -963,6 +1077,11 @@ impl Library {
         id.starts_with(DOC_PREFIX) || self.bundled_browse
     }
 
+    /// Does the database holding `id` have the schema v3 originals columns?
+    fn originals_for(&self, id: &str) -> bool {
+        id.starts_with(DOC_PREFIX) || self.bundled_originals
+    }
+
     fn db_for(&self, id: &str) -> Option<&Mutex<Connection>> {
         if id.starts_with(DOC_PREFIX) {
             Some(&self.documents)
@@ -970,6 +1089,25 @@ impl Library {
             self.bundled.as_ref()
         }
     }
+}
+
+/// `articles.original` of one article as an [`Original`] (schema v3 databases only).
+fn original_of(conn: &Connection, id: &str) -> Result<Option<Original>> {
+    let row: Option<(Option<String>, Option<String>)> = conn
+        .query_row(
+            "SELECT pack, original FROM articles WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(match row {
+        Some((Some(pack), Some(path))) if build::pack_file_ok(&path) => Some(Original {
+            pack,
+            kind: path.rsplit('.').next().unwrap_or("").to_ascii_lowercase(),
+            path,
+        }),
+        _ => None,
+    })
 }
 
 /// Remove every user document's index rows (the files are untouched).

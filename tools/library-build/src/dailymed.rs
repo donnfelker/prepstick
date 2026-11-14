@@ -195,6 +195,7 @@ pub fn fetch(http: &mut Http, w: &mut PackWriter) -> Result<()> {
                 credit: Some(CREDIT.into()),
                 category: Some("Medicines".into()),
                 weight: None,
+                original: None,
                 body,
             })?;
         }

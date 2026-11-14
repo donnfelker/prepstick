@@ -5,7 +5,7 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-use crate::html::{self, Options};
+use crate::html::{self, ImageRef, Options};
 use crate::http::Http;
 use crate::pack::{NewArticle, PackWriter};
 use crate::pdf;
@@ -35,11 +35,44 @@ pub fn manuals(http: &mut Http, w: &mut PackWriter, list: &[Manual]) -> Result<(
                 body: md,
             }]
         };
-        for (i, s) in sections.into_iter().enumerate() {
-            if m.skip_chapters.iter().any(|p| s.title.starts_with(p)) {
-                println!("{}: left out {:?}", m.slug, s.title);
+        let skipped = |s: &pdf::Section| m.skip_chapters.iter().any(|p| s.title.starts_with(p));
+        // Pages of chapters left out: from a left-out chapter's first page to the page
+        // before the next chapter starts. They are cut from the shipped PDF too.
+        let total = pdf::page_count(&path)?;
+        let mut cut: Vec<(u32, u32)> = Vec::new();
+        for (i, s) in sections.iter().enumerate() {
+            if !skipped(s) {
                 continue;
             }
+            let start = pdf::first_page(&s.body)
+                .with_context(|| format!("{}: {:?} has no page", m.slug, s.title))?;
+            let end = sections
+                .get(i + 1)
+                .and_then(|n| pdf::first_page(&n.body))
+                .map_or(total, |n| n.saturating_sub(1));
+            if end >= start {
+                cut.push((start, end));
+            }
+        }
+        let original = if cut.is_empty() {
+            std::fs::read(&path)?
+        } else {
+            pdf::cut_pages(&path, total, &cut)?
+        };
+        let original = w.save_original(m.slug, &original)?;
+        let renumber = |n: u32| n - pdf::pages_cut_before(&cut, n);
+        for (i, s) in sections.into_iter().enumerate() {
+            if skipped(&s) {
+                println!(
+                    "{}: left out {:?} (and its PDF pages {cut:?})",
+                    m.slug, s.title
+                );
+                continue;
+            }
+            let s = pdf::Section {
+                body: pdf::renumber_pages(&s.body, renumber),
+                ..s
+            };
             let title = if s.title.is_empty() {
                 m.title.to_string()
             } else {
@@ -58,6 +91,7 @@ pub fn manuals(http: &mut Http, w: &mut PackWriter, list: &[Manual]) -> Result<(
                 credit: Some(m.credit.into()),
                 category: Some(m.category.into()),
                 weight: Some(OFFICIAL),
+                original: Some(original.clone()),
                 body: s.body,
             })?;
         }
@@ -75,6 +109,7 @@ pub fn usda(http: &mut Http, w: &mut PackWriter) -> Result<()> {
             }
         };
         let body = pdf::pdf_to_markdown(&path)?;
+        let original = w.save_original(slug, &std::fs::read(&path)?)?;
         w.write(NewArticle {
             slug: (*slug).into(),
             title: format!("USDA Complete Guide to Home Canning, {title}"),
@@ -83,6 +118,7 @@ pub fn usda(http: &mut Http, w: &mut PackWriter) -> Result<()> {
             credit: Some(sources::USDA_CREDIT.into()),
             category: Some(sources::USDA_CATEGORY.into()),
             weight: Some(OFFICIAL),
+            original: Some(original),
             body,
         })?;
     }
@@ -97,14 +133,22 @@ fn page_title(page: &str) -> Option<String> {
     })
 }
 
-/// Convert one government HTML page. Returns (title, markdown).
-pub fn convert_page(page: &str, roots: &[&str]) -> Option<(String, String)> {
+/// Convert one government HTML page. Returns (title, markdown, pictures); with
+/// `images` false the picture list is empty and the markdown has no placeholders.
+pub fn convert_page(
+    page: &str,
+    roots: &[&str],
+    images: bool,
+) -> Option<(String, String, Vec<ImageRef>)> {
     let title = page_title(page)?;
-    let body = html::to_markdown(
+    let (body, pictures) = html::to_markdown_with_images(
         page,
         &Options {
             roots,
+            images,
             drop: &[
+                // The CDC page header photo: decorative, and often licensed stock.
+                "#page-summary-image",
                 ".usa-breadcrumb",
                 ".breadcrumb",
                 ".usa-sidenav",
@@ -151,7 +195,171 @@ pub fn convert_page(page: &str, roots: &[&str]) -> Option<(String, String)> {
     } else {
         format!("# {title}\n\n{body}")
     };
-    Some((title, body))
+    Some((title, body, pictures))
+}
+
+/// Largest and smallest picture kept (smaller ones are icons and spacers).
+const MAX_IMAGE_BYTES: usize = 3_000_000;
+const MIN_IMAGE_BYTES: usize = 2_000;
+/// Path parts of site chrome (themes, icons, logos), not page content.
+const CHROME_PATHS: &[&str] = &[
+    "/themes/",
+    "/profiles/",
+    "/modules/",
+    "/core/",
+    "icon",
+    "logo",
+    "sprite",
+    "spacer",
+    "pixel",
+    "badge",
+    "button",
+    "banner",
+];
+/// File name marks of stock photo agencies, whose pictures are licensed, not public domain.
+const STOCK_MARKS: &[&str] = &[
+    "getty",
+    "istock",
+    "shutterstock",
+    "adobestock",
+    "adobe-stock",
+    "adobe_stock",
+    "dreamstime",
+    "alamy",
+    "123rf",
+    "depositphotos",
+    "stocksy",
+];
+
+fn scheme_host(url: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    Some((scheme, host))
+}
+
+/// Absolute URL of `src` on the page at `base`.
+pub fn resolve_url(base: &str, src: &str) -> Option<String> {
+    let src = src.trim();
+    if src.starts_with("http://") || src.starts_with("https://") {
+        return Some(src.to_string());
+    }
+    let (scheme, host) = scheme_host(base)?;
+    if let Some(rest) = src.strip_prefix("//") {
+        return Some(format!("{scheme}://{rest}"));
+    }
+    if src.starts_with('/') {
+        return Some(format!("{scheme}://{host}{src}"));
+    }
+    let path = base.split(['?', '#']).next()?;
+    let dir = &path[..path.rfind('/')? + 1];
+    Some(format!("{dir}{src}"))
+}
+
+/// Why a picture URL is not kept, or `None` to keep it. `host` is the page's own host.
+pub fn picture_refused(url: &str, host: &str) -> Option<&'static str> {
+    let Some((_, h)) = scheme_host(url) else {
+        return Some("not a web address");
+    };
+    if !h.eq_ignore_ascii_case(host) {
+        return Some("on another host");
+    }
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
+    let file = path.rsplit('/').next().unwrap_or("");
+    let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    if !prepstick_library::build::IMAGE_EXTENSIONS.contains(&ext) {
+        return Some("not a PNG, JPEG, GIF, or WebP file");
+    }
+    if CHROME_PATHS.iter().any(|c| path.contains(c)) {
+        return Some("site chrome");
+    }
+    if STOCK_MARKS.iter().any(|m| path.contains(m)) {
+        return Some("a stock photo");
+    }
+    None
+}
+
+/// File extension from the picture's first bytes, or `None` if it is not a raster
+/// image this app serves.
+pub fn image_kind(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// Replace each picture placeholder in `body` with a saved picture, or remove it.
+/// `base` is the URL the page was fetched from (for relative links) and `host` the
+/// page's own host. A picture used twice in one article is kept once.
+fn keep_pictures(
+    http: &mut Http,
+    w: &mut PackWriter,
+    base: &str,
+    host: &str,
+    body: &str,
+    pictures: &[ImageRef],
+) -> String {
+    let mut done: Vec<Option<String>> = Vec::with_capacity(pictures.len());
+    let mut seen = std::collections::HashSet::new();
+    for pic in pictures {
+        let block = (|| {
+            if !w.keep_images {
+                return None;
+            }
+            let url = resolve_url(base, &pic.src)?;
+            if let Some(why) = picture_refused(&url, host) {
+                w.pictures_refused.push((url, why.to_string()));
+                return None;
+            }
+            if !seen.insert(url.clone()) {
+                return None;
+            }
+            let bytes = match http.get_bytes(&url) {
+                Ok(b) => b,
+                Err(e) => {
+                    w.pictures_refused.push((url, format!("{e:#}")));
+                    return None;
+                }
+            };
+            let Some(kind) = image_kind(&bytes) else {
+                w.pictures_refused.push((url, "not an image".into()));
+                return None;
+            };
+            if !(MIN_IMAGE_BYTES..=MAX_IMAGE_BYTES).contains(&bytes.len()) {
+                w.pictures_refused
+                    .push((url, format!("{} bytes", bytes.len())));
+                return None;
+            }
+            let rel = w.save_image(&bytes, kind).ok()?;
+            Some(format!(
+                "![{}]({rel} \"{}\")",
+                pic.alt,
+                url.replace('"', "%22")
+            ))
+        })();
+        done.push(block);
+    }
+    let blocks: Vec<String> = body
+        .split("\n\n")
+        .filter_map(|b| {
+            let t = b.trim();
+            match (0..pictures.len()).find(|n| t == ImageRef::placeholder(*n)) {
+                Some(n) => done[n].clone(),
+                None => Some(b.to_string()),
+            }
+        })
+        .collect();
+    blocks.join("\n\n")
 }
 
 fn html_pages(
@@ -169,11 +377,15 @@ fn html_pages(
                 continue;
             }
         };
-        let Some((title, body)) = convert_page(&page, roots) else {
+        let Some((title, body, pictures)) = convert_page(&page, roots, w.keep_images) else {
             w.skipped
                 .push((url.clone(), "no main content found".into()));
             continue;
         };
+        let host = scheme_host(url)
+            .map(|(_, h)| h.to_string())
+            .unwrap_or_default();
+        let body = keep_pictures(http, w, url, &host, &body, &pictures);
         let slug = url
             .trim_end_matches('/')
             .rsplit('/')
@@ -188,6 +400,7 @@ fn html_pages(
             credit: credit.map(Into::into),
             category: Some((*category).into()),
             weight: None,
+            original: None,
             body,
         })?;
     }
@@ -232,11 +445,15 @@ pub fn first_aid(http: &mut Http, w: &mut PackWriter) -> Result<()> {
                 continue;
             }
         };
-        let Some((title, body)) = convert_page(&page, p.roots) else {
+        let Some((title, body, pictures)) = convert_page(&page, p.roots, w.keep_images) else {
             w.skipped
                 .push((p.source_url.into(), "no main content found".into()));
             continue;
         };
+        let host = scheme_host(p.source_url)
+            .map(|(_, h)| h.to_string())
+            .unwrap_or_default();
+        let body = keep_pictures(http, w, p.fetch_url, &host, &body, &pictures);
         w.write(NewArticle {
             slug: p.slug.into(),
             title,
@@ -246,6 +463,7 @@ pub fn first_aid(http: &mut Http, w: &mut PackWriter) -> Result<()> {
             category: Some(p.category.into()),
             // Federal health agencies; the archived CDC page is not on .gov.
             weight: Some(OFFICIAL),
+            original: None,
             body,
         })?;
     }
@@ -342,11 +560,15 @@ pub fn cdc(http: &mut Http, w: &mut PackWriter) -> Result<()> {
             }
         };
         let page = format!("<html><body><main>{content}</main></body></html>");
-        let Some((title, body)) = convert_page(&page, &["main"]) else {
+        let Some((title, body, pictures)) = convert_page(&page, &["main"], w.keep_images) else {
             w.skipped
                 .push((item.source_url.clone(), "no content".into()));
             continue;
         };
+        let host = scheme_host(&item.source_url)
+            .map(|(_, h)| h.to_string())
+            .unwrap_or_default();
+        let body = keep_pictures(http, w, &item.source_url, &host, &body, &pictures);
         let slug = item
             .source_url
             .trim_start_matches("https://www.cdc.gov/")
@@ -365,6 +587,7 @@ pub fn cdc(http: &mut Http, w: &mut PackWriter) -> Result<()> {
             credit: Some("Centers for Disease Control and Prevention".into()),
             category: Some(category.into()),
             weight: None,
+            original: None,
             body,
         })?;
     }
@@ -384,9 +607,10 @@ mod tests {
 
     #[test]
     fn converts_a_ready_gov_page() {
-        let (title, body) = convert_page(
+        let (title, body, _) = convert_page(
             &sample("ready-gov-water.html"),
             &["main .region-content", "main"],
+            false,
         )
         .unwrap();
         assert_eq!(title, "Water");
@@ -402,7 +626,7 @@ mod tests {
             "<html><body><main>{}</main></body></html>",
             content.results.content
         );
-        let (title, body) = convert_page(&page, &["main"]).unwrap();
+        let (title, body, _) = convert_page(&page, &["main"], false).unwrap();
         assert!(!title.is_empty());
         assert!(body.starts_with("# "), "{body}");
         assert!(body.to_lowercase().contains("botulism"), "{body}");
@@ -417,6 +641,57 @@ mod tests {
             let federal = host.ends_with(".gov") || p.fetch_url.contains("/https://blogs.cdc.gov/");
             assert!(federal, "{}", p.source_url);
         }
+    }
+
+    #[test]
+    fn ready_gov_pictures_are_found() {
+        let (_, body, pics) = convert_page(
+            &sample("ready-gov-water.html"),
+            &["main .region-content", "main"],
+            true,
+        )
+        .unwrap();
+        assert!(!pics.is_empty());
+        for (n, _) in pics.iter().enumerate() {
+            assert!(body.contains(&ImageRef::placeholder(n)), "{body}");
+        }
+    }
+
+    #[test]
+    fn picture_rules() {
+        let page = "https://www.ready.gov/water";
+        assert_eq!(
+            resolve_url(page, "/sites/default/files/a.png").as_deref(),
+            Some("https://www.ready.gov/sites/default/files/a.png")
+        );
+        assert_eq!(
+            resolve_url("https://www.epa.gov/a/b.html", "c.jpg").as_deref(),
+            Some("https://www.epa.gov/a/c.jpg")
+        );
+        assert_eq!(
+            resolve_url(page, "//www.ready.gov/x.png").as_deref(),
+            Some("https://www.ready.gov/x.png")
+        );
+        let host = "www.cdc.gov";
+        assert_eq!(
+            picture_refused("https://www.cdc.gov/lyme/media/images/EM-rashes.jpg", host),
+            None
+        );
+        assert!(
+            picture_refused("https://www.cdc.gov/flu/media/GettyImages-123.jpg", host).is_some()
+        );
+        assert!(picture_refused("https://www2a.cdc.gov/x.jpg", host).is_some());
+        assert!(picture_refused("https://www.cdc.gov/x.svg", host).is_some());
+        assert!(
+            picture_refused(
+                "https://www.cdc.gov/profiles/readyd8_gov/themes/img/arrow.png",
+                host
+            )
+            .is_some()
+        );
+        assert_eq!(image_kind(b"\x89PNG\r\n\x1a\nxxxx"), Some("png"));
+        assert_eq!(image_kind(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("jpg"));
+        assert_eq!(image_kind(b"<svg"), None);
     }
 
     #[test]

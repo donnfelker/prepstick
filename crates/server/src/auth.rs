@@ -177,6 +177,9 @@ async fn loopback_guard(state: Arc<AppState>, mut req: Request, next: Next) -> R
         return forbidden_origin();
     }
 
+    if let Some(resp) = crate::lock_api::gate(&state, req.method(), &path) {
+        return finish(resp);
+    }
     req.extensions_mut().insert(Client::Local);
     let resp = next.run(req).await;
     let mut resp = if path.starts_with("/api/") {
@@ -211,7 +214,9 @@ async fn lan_guard(state: Arc<AppState>, mut req: Request, next: Next) -> Respon
     let origin = format!("http://{host}");
     let path = req.uri().path().to_string();
     let method = req.method().clone();
-    let is_api = path.starts_with("/api/") || path.starts_with("/maps/");
+    // `/library/` serves pack files (original PDFs, pictures): paired phones only.
+    let is_api =
+        path.starts_with("/api/") || path.starts_with("/maps/") || path.starts_with("/library/");
 
     // The UI files hold no user data; the page needs them to show the pairing screen.
     if !is_api {
@@ -252,6 +257,9 @@ async fn lan_guard(state: Arc<AppState>, mut req: Request, next: Next) -> Respon
             "This can only be done on the computer running Prep Stick.",
         ));
     }
+    if let Some(resp) = crate::lock_api::gate(&state, &method, &path) {
+        return finish(resp);
+    }
     req.extensions_mut().insert(Client::Phone { device_id });
     let resp = json_error_body(next.run(req).await).await;
     finish(cut_on(resp, stop, Some(revoked)))
@@ -274,9 +282,12 @@ pub fn lan_allowed(method: &Method, path: &str) -> bool {
         "/api/status" | "/api/about" | "/api/settings" => read,
         "/api/heartbeat" => *method == Method::POST,
         _ if under("/api/chats") => true,
+        _ if under("/api/notes") => true,
         _ if under("/api/documents") => true,
         _ if under("/api/maps/pins") || path == "/api/maps/here" => true,
-        _ if under("/api/library") || under("/api/maps") || under("/maps") => read,
+        _ if under("/api/library") || under("/api/maps") || under("/maps") || under("/library") => {
+            read
+        }
         _ => false,
     }
 }
@@ -438,14 +449,28 @@ mod tests {
         assert!(ok(Method::DELETE, "/api/chats/abc"));
         // Photos come from the phone's file input, so phones may send and view them.
         assert!(ok(Method::GET, "/api/chats/abc/images/def"));
+        assert!(ok(Method::GET, "/api/notes"));
+        assert!(ok(Method::PATCH, "/api/notes/note-1"));
+        assert!(ok(Method::DELETE, "/api/notes/note-1"));
         assert!(ok(Method::GET, "/api/settings"));
         assert!(ok(Method::GET, "/api/library/search"));
         assert!(ok(Method::POST, "/api/documents"));
         assert!(ok(Method::PUT, "/api/maps/here"));
         assert!(ok(Method::PATCH, "/api/maps/pins/x"));
+        assert!(ok(
+            Method::GET,
+            "/library/files/essentials/originals/army-atp-4-02-11.pdf"
+        ));
+        assert!(ok(Method::GET, "/library/original/usda-guide-4"));
+        assert!(!ok(Method::POST, "/library/original/usda-guide-4"));
+        assert!(!ok(Method::GET, "/libraryx/files"));
         assert!(ok(Method::GET, "/maps/region.pmtiles"));
 
         assert!(!ok(Method::POST, "/api/quit"));
+        assert!(!ok(Method::GET, "/api/lock"));
+        assert!(!ok(Method::POST, "/api/lock/unlock"));
+        assert!(!ok(Method::POST, "/api/lock/lock"));
+        assert!(!ok(Method::PUT, "/api/lock/settings"));
         assert!(!ok(Method::PUT, "/api/settings"));
         assert!(!ok(Method::POST, "/api/models/switch"));
         assert!(!ok(Method::GET, "/api/lan"));
@@ -454,6 +479,7 @@ mod tests {
         assert!(!ok(Method::DELETE, "/api/lan/devices/x"));
         assert!(!ok(Method::POST, "/api/library/search"));
         assert!(!ok(Method::GET, "/api/chatsx"));
+        assert!(!ok(Method::GET, "/api/notesx"));
         assert!(!ok(Method::GET, "/api/transcribe"));
         assert!(!ok(Method::GET, "/api/unknown"));
     }

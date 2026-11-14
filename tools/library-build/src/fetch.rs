@@ -47,6 +47,8 @@ pub struct FetchArgs {
     pub zim: Option<PathBuf>,
     pub limit: usize,
     pub work: PathBuf,
+    /// Leave out the pictures of HTML pages.
+    pub no_images: bool,
 }
 
 /// Default work folder (downloads cache, venv): `tools/library-build/out`.
@@ -64,6 +66,7 @@ pub fn fetch(a: &FetchArgs) -> Result<()> {
     }
     let mut http = Http::new(&a.work.join("cache"), Duration::from_millis(600))?;
     let mut w = PackWriter::open(&a.out, &a.pack, &a.pack_name, &a.date, &a.source)?;
+    w.keep_images = !a.no_images;
     match a.source.as_str() {
         "army" => gov::manuals(&mut http, &mut w, sources::MILITARY)?,
         "fema" => gov::manuals(&mut http, &mut w, sources::FEMA)?,

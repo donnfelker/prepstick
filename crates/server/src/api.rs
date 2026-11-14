@@ -87,6 +87,7 @@ pub async fn status(State(state): S, Extension(client): Extension<Client>) -> Js
         "profile_warning": state.profile_warning,
         "maps": crate::maps_api::status(&state),
         "lan": crate::lan_api::status_brief(&state, &client),
+        "lock": crate::lock_api::status_brief(&state),
     }))
 }
 
@@ -213,11 +214,20 @@ pub async fn chat_image(
     State(state): S,
     Path((chat_id, image_id)): Path<(String, String)>,
 ) -> ApiResult<Response> {
-    let path = crate::images::image_path(&state.data.dir, &chat_id, &image_id)
-        .ok_or_else(|| ApiError::not_found("No photo with that id."))?;
-    let bytes = tokio::fs::read(&path)
-        .await
-        .map_err(|_| ApiError::not_found("No photo with that id."))?;
+    if crate::images::image_path(&state.data.dir, &chat_id, &image_id).is_none() {
+        return Err(ApiError::not_found("No photo with that id."));
+    }
+    let dir = state.data.dir.clone();
+    let db = Arc::clone(&state.db);
+    let bytes = tokio::task::spawn_blocking(move || {
+        db.with_key(|key| crate::images::load(&dir, &chat_id, &image_id, key))
+    })
+    .await
+    .map_err(ApiError::internal)??
+    .map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => ApiError::not_found("No photo with that id."),
+        _ => ApiError::internal(e),
+    })?;
     Ok((
         [
             (axum::http::header::CONTENT_TYPE, "image/jpeg"),

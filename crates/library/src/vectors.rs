@@ -181,6 +181,24 @@ impl VectorIndex {
         &self.map[at..at + self.record]
     }
 
+    /// The stored record of passage `pid` without its pid (scale and values), for
+    /// copying into another vector file with [`PartialWriter::push_raw`]. Records are
+    /// sorted by pid, so this is a binary search.
+    pub fn raw_record(&self, pid: u32) -> Option<&[u8]> {
+        let (mut lo, mut hi) = (0usize, self.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let r = self.rec(mid);
+            let p = u32::from_le_bytes([r[0], r[1], r[2], r[3]]);
+            match p.cmp(&pid) {
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+                std::cmp::Ordering::Equal => return Some(&r[4..]),
+            }
+        }
+        None
+    }
+
     /// The `k` passages most similar to `query` (unit length, `dims` values), best
     /// first, as (pid, cosine similarity).
     pub fn search(&self, query: &[f32], k: usize) -> Vec<(i64, f32)> {
@@ -410,6 +428,21 @@ impl PartialWriter {
         Ok(())
     }
 
+    /// Append a record copied from another file of the same model and quantization
+    /// ([`VectorIndex::raw_record`]) under a new pid.
+    pub fn push_raw(&mut self, pid: u32, raw: &[u8]) -> Result<()> {
+        if raw.len() + 4 != self.quant.record_bytes(self.dims) {
+            bail!(
+                "copied record has {} bytes, expected {}",
+                raw.len() + 4,
+                self.quant.record_bytes(self.dims)
+            );
+        }
+        self.out.write_all(&pid.to_le_bytes())?;
+        self.out.write_all(raw)?;
+        Ok(())
+    }
+
     pub fn flush(&mut self) -> Result<()> {
         self.out.flush()?;
         self.out.get_ref().sync_data()?;
@@ -505,6 +538,33 @@ pub(crate) mod tests {
             assert!((x - *qi as f32 * scale).abs() <= scale / 2.0 + 1e-6);
         }
         assert_eq!(quantize(&[0.0, 0.0]), (0.0, vec![0, 0]));
+    }
+
+    #[test]
+    fn records_copy_under_new_pids() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old.bin");
+        let recs = vec![
+            (3, unit(&[1.0, 0.0, 0.0])),
+            (9, unit(&[0.0, 1.0, 0.0])),
+            (4, unit(&[0.6, 0.8, 0.0])),
+        ];
+        write(&old, &meta(3, Quant::Int8), &recs).unwrap();
+        let old = VectorIndex::open(&old).unwrap();
+        assert!(old.raw_record(5).is_none());
+        let partial = dir.path().join("new.bin.partial");
+        let (mut w, _) = open_partial(&partial, &meta(3, Quant::Int8)).unwrap();
+        w.push_raw(1, old.raw_record(9).unwrap()).unwrap();
+        w.push_raw(2, old.raw_record(4).unwrap()).unwrap();
+        assert!(w.push_raw(3, &[0u8; 2]).is_err());
+        w.flush().unwrap();
+        drop(w);
+        let out = dir.path().join("new.bin");
+        finish(&partial, &out, meta(3, Quant::Int8)).unwrap();
+        let new = VectorIndex::open(&out).unwrap();
+        assert_eq!(new.raw_record(1), old.raw_record(9));
+        assert_eq!(new.raw_record(2), old.raw_record(4));
+        assert_eq!(new.search(&unit(&[0.0, 1.0, 0.0]), 1)[0].0, 1);
     }
 
     #[test]

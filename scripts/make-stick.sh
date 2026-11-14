@@ -343,8 +343,15 @@ PY
       [[ -x "$e" ]] && { engine="$e"; break; }
     done
     if [[ -x "$LIBRARY_BUILD" && -n "$engine" ]]; then
-      log "   vectors $vec_state for this index; embedding every passage with $EMBED_ID (about 40 minutes for Essentials)"
+      # Passages whose text is unchanged keep the source library's vectors; only the
+      # rest are embedded (all of them, about 40 minutes for Essentials, without one).
+      reuse=()
+      if [[ -n "$LIBRARY" && -f "$LIBRARY/index/vectors.bin" && -f "$LIBRARY/index/library.sqlite" ]]; then
+        reuse=(--reuse "$LIBRARY/index/vectors.bin" --reuse-index "$LIBRARY/index/library.sqlite")
+      fi
+      log "   vectors $vec_state for this index; embedding with $EMBED_ID${reuse[*]:+ (reusing $LIBRARY/index/vectors.bin for unchanged passages)}"
       "$LIBRARY_BUILD" embed --index "$OUT/library/index/library.sqlite" --engine "$engine" \
+        ${reuse[@]+"${reuse[@]}"} \
         --model-file "$MODELS/$EMBED_ID" \
         --model-id "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["embedding"]["id"])' "$OUT/models/manifest.json")" \
         --query-prefix "Represent this sentence for searching relevant passages: " >&2

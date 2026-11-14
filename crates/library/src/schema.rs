@@ -5,9 +5,10 @@
 //! ```sql
 //! meta(key TEXT PRIMARY KEY, value TEXT)            -- schema_version, built_at
 //! packs(id, name, date, article_count)              -- bundled index only
-//! articles(id, pack, title, source_url, license, credit, origin, weight, category, letter)
+//! articles(id, pack, title, source_url, license, credit, origin, weight, category, letter, original)
 //! browse_counts(pack, category, letter, n)          -- bundled index only, filled by the builder
-//! passages(pid INTEGER PRIMARY KEY, article_id, idx, text)   UNIQUE(article_id, idx)
+//! passages(pid INTEGER PRIMARY KEY, article_id, idx, text, page)   UNIQUE(article_id, idx)
+//! passage_images(pid, ord, path, alt, at)          -- pictures shown with a passage
 //! passages_src  VIEW (pid, title, text)             -- passages joined to their title
 //! passages_fts  FTS5(title, text)                   -- external content = passages_src
 //! documents(id, file_name, size_bytes, mtime_ns, passage_count, added_at)  -- documents index only
@@ -25,6 +26,10 @@
 //!   stored once while `snippet()` still works. The tokenizer is
 //!   `porter unicode61 remove_diacritics 2`. Rows are ranked with
 //!   `bm25(passages_fts, 2.0, 1.0)`, which counts a title match twice.
+//! - `original` is the source file kept on the stick, relative to the pack folder
+//!   (`originals/<file>.pdf`), or NULL. `passages.page` is the 1-based PDF page the
+//!   passage starts on. `passage_images.path` is relative to the pack folder
+//!   (`images/<file>`) and `at` is the paragraph of the passage text it comes before.
 //! - Deleting a passage needs the FTS5 `'delete'` command with the old title and text
 //!   (see `Library::remove_document`).
 
@@ -32,9 +37,13 @@ use anyhow::{Context, Result, bail};
 use rusqlite::Connection;
 
 /// Version 2 added `articles.category`, `articles.letter`, browse indexes, and
-/// `browse_counts`. Version 1 indexes are still read (browse treats every article as
-/// "Other"); a version 1 documents index is migrated in place.
-pub const SCHEMA_VERSION: &str = "2";
+/// `browse_counts`. Version 3 added `articles.original`, `passages.page`, and
+/// `passage_images`. Version 1 and 2 bundled indexes are still read (read-only, so not
+/// migrated: no browse columns in 1, no originals or pictures in either); a version 1
+/// or 2 documents index is migrated in place.
+pub const SCHEMA_VERSION: &str = "3";
+/// Every schema this build can read, oldest first.
+pub const READABLE_VERSIONS: &[&str] = &["1", "2", "3"];
 /// Oldest schema this build can read.
 pub const OLDEST_READABLE_VERSION: &str = "1";
 /// Category reported for articles with none.
@@ -71,13 +80,15 @@ CREATE TABLE IF NOT EXISTS articles (
     origin     TEXT NOT NULL,
     weight     REAL NOT NULL DEFAULT 1.0,
     category   TEXT NOT NULL DEFAULT 'Other',
-    letter     TEXT NOT NULL DEFAULT '#'
+    letter     TEXT NOT NULL DEFAULT '#',
+    original   TEXT
 );
 CREATE TABLE IF NOT EXISTS passages (
     pid        INTEGER PRIMARY KEY,
     article_id TEXT NOT NULL,
     idx        INTEGER NOT NULL,
     text       TEXT NOT NULL,
+    page       INTEGER,
     UNIQUE (article_id, idx)
 );
 CREATE VIEW IF NOT EXISTS passages_src AS
@@ -108,6 +119,18 @@ CREATE TABLE IF NOT EXISTS browse_counts (
 );
 "#;
 
+/// Pictures per passage (schema v3). Run after `CORE` and the v2 to v3 migration.
+const ORIGINALS: &str = r#"
+CREATE TABLE IF NOT EXISTS passage_images (
+    pid  INTEGER NOT NULL,
+    ord  INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    alt  TEXT NOT NULL DEFAULT '',
+    at   INTEGER NOT NULL,
+    PRIMARY KEY (pid, ord)
+);
+"#;
+
 const DOCUMENTS: &str = r#"
 CREATE TABLE IF NOT EXISTS documents (
     id            TEXT PRIMARY KEY,
@@ -125,6 +148,8 @@ pub fn create_library(conn: &Connection) -> Result<()> {
         .context("creating library schema")?;
     conn.execute_batch(BROWSE)
         .context("creating library browse indexes")?;
+    conn.execute_batch(ORIGINALS)
+        .context("creating library picture table")?;
     set_text_normalization(conn)?;
     set_version(conn)
 }
@@ -165,8 +190,11 @@ pub fn create_documents(conn: &Connection) -> Result<()> {
     conn.execute_batch(CORE)
         .context("creating documents schema")?;
     migrate_v1_articles(conn)?;
+    migrate_v2_originals(conn)?;
     conn.execute_batch(BROWSE)
         .context("creating documents browse indexes")?;
+    conn.execute_batch(ORIGINALS)
+        .context("creating documents picture table")?;
     conn.execute_batch(DOCUMENTS)
         .context("creating documents schema")?;
     set_version(conn)
@@ -184,6 +212,39 @@ fn article_columns(conn: &Connection) -> Result<Vec<String>> {
 pub fn has_browse_columns(conn: &Connection) -> Result<bool> {
     let cols = article_columns(conn)?;
     Ok(cols.iter().any(|c| c == "category") && cols.iter().any(|c| c == "letter"))
+}
+
+fn passage_columns(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT name FROM pragma_table_info('passages')")?;
+    let cols = stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(cols)
+}
+
+/// Does this database have the version 3 columns (`articles.original`,
+/// `passages.page`) and the `passage_images` table?
+pub fn has_original_columns(conn: &Connection) -> Result<bool> {
+    let images: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'passage_images'",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(images > 0
+        && article_columns(conn)?.iter().any(|c| c == "original")
+        && passage_columns(conn)?.iter().any(|c| c == "page"))
+}
+
+/// Add `articles.original` and `passages.page` (both nullable) to a version 1 or 2
+/// database. `passage_images` is created by the caller.
+fn migrate_v2_originals(conn: &Connection) -> Result<()> {
+    if !article_columns(conn)?.iter().any(|c| c == "original") {
+        conn.execute_batch("ALTER TABLE articles ADD COLUMN original TEXT")?;
+    }
+    if !passage_columns(conn)?.iter().any(|c| c == "page") {
+        conn.execute_batch("ALTER TABLE passages ADD COLUMN page INTEGER")?;
+    }
+    Ok(())
 }
 
 /// Add `category` and `letter` to a version 1 `articles` table and fill `letter`.
@@ -278,10 +339,10 @@ pub fn check_version(conn: &Connection, what: &str) -> Result<()> {
         )
         .ok();
     match v.as_deref() {
-        Some(SCHEMA_VERSION) | Some(OLDEST_READABLE_VERSION) => Ok(()),
-        Some(other) => {
-            bail!("{what} uses schema version {other}, this build reads version {SCHEMA_VERSION}")
-        }
+        Some(v) if READABLE_VERSIONS.contains(&v) => Ok(()),
+        Some(other) => bail!(
+            "{what} uses schema version {other}, but this version of Prep Stick reads versions {OLDEST_READABLE_VERSION} to {SCHEMA_VERSION}. Use a library built for this version of Prep Stick (library-build build), or a newer Prep Stick"
+        ),
         None => bail!("{what} is not a Prep Stick index (no schema version)"),
     }
 }
@@ -290,13 +351,13 @@ pub fn check_version(conn: &Connection, what: &str) -> Result<()> {
 pub(crate) fn insert_article(
     conn: &Connection,
     row: &ArticleRow<'_>,
-    passages: &[String],
+    passages: &[crate::chunk::Chunk],
 ) -> Result<()> {
     let title = normalize_text(row.title);
     conn.execute(
         "INSERT INTO articles
-             (id, pack, title, source_url, license, credit, origin, weight, category, letter)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             (id, pack, title, source_url, license, credit, origin, weight, category, letter, original)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         rusqlite::params![
             row.id,
             row.pack,
@@ -307,19 +368,29 @@ pub(crate) fn insert_article(
             row.origin,
             row.weight,
             normalize_category(row.category),
-            title_letter(&title)
+            title_letter(&title),
+            row.original
         ],
     )
     .with_context(|| format!("inserting article {}", row.id))?;
-    let mut ins_p =
-        conn.prepare_cached("INSERT INTO passages (article_id, idx, text) VALUES (?1, ?2, ?3)")?;
+    let mut ins_p = conn.prepare_cached(
+        "INSERT INTO passages (article_id, idx, text, page) VALUES (?1, ?2, ?3, ?4)",
+    )?;
     let mut ins_f =
         conn.prepare_cached("INSERT INTO passages_fts (rowid, title, text) VALUES (?1, ?2, ?3)")?;
-    for (i, text) in passages.iter().enumerate() {
-        let text = normalize_text(text);
-        ins_p.execute(rusqlite::params![row.id, i as i64, text])?;
+    let mut ins_i = conn.prepare_cached(
+        "INSERT INTO passage_images (pid, ord, path, alt, at) VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for (i, chunk) in passages.iter().enumerate() {
+        let text = normalize_text(&chunk.text);
+        ins_p.execute(rusqlite::params![row.id, i as i64, text, chunk.page])?;
         let pid = conn.last_insert_rowid();
         ins_f.execute(rusqlite::params![pid, title, text])?;
+        for (ord, img) in chunk.images.iter().enumerate() {
+            ins_i.execute(rusqlite::params![
+                pid, ord as i64, img.path, img.alt, img.at
+            ])?;
+        }
     }
     Ok(())
 }
@@ -340,8 +411,10 @@ pub(crate) fn delete_article(conn: &Connection, id: &str) -> Result<()> {
         let mut del = conn.prepare_cached(
             "INSERT INTO passages_fts (passages_fts, rowid, title, text) VALUES ('delete', ?1, ?2, ?3)",
         )?;
+        let mut del_i = conn.prepare_cached("DELETE FROM passage_images WHERE pid = ?1")?;
         for (pid, text) in rows {
             del.execute(rusqlite::params![pid, title, text])?;
+            del_i.execute([pid])?;
         }
     }
     conn.execute("DELETE FROM passages WHERE article_id = ?1", [id])?;
@@ -360,6 +433,8 @@ pub(crate) struct ArticleRow<'a> {
     pub weight: f64,
     /// Browse category; `None` is stored as "Other".
     pub category: Option<&'a str>,
+    /// Original file relative to the pack folder (`originals/<file>.pdf`).
+    pub original: Option<&'a str>,
 }
 
 #[cfg(test)]

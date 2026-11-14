@@ -99,6 +99,17 @@ Each accepted photo is turned upright from its EXIF orientation, flattened onto 
 
 When the engine is not ready: `409 { "error": { "code": "engine_not_ready" } }`. When the host is library-only: `409 { "error": { "code": "no_model" } }`.
 
+### Voice input
+`POST /api/transcribe`, `multipart/form-data` with the recording in field `audio` → `{ "text": "How do I purify water?", "seconds": 2.7 }`. The UI puts `text` in the composer for the user to check; nothing is sent to the chat. Decisions: `docs/decisions/2026-11-14-speech-engine.md`, `2026-11-14-speech-on-demand.md`, `2026-11-14-transcribe-api.md`.
+
+- Formats, by their first bytes: WAV (PCM or float), MP4/M4A (AAC-LC), MP3, FLAC, Ogg Vorbis. The UI converts what the browser records to 16 kHz mono WAV first, so the server gets WebM/Opus only when that fails; WebM and anything else is `415 unsupported_type`.
+- The server decodes in memory (symphonia), mixes to mono, resamples to 16 kHz (windowed sinc), and hands a 16-bit WAV to the speech engine on loopback. The audio is never written to disk and never logged; the log gets its size, length, time and word count only.
+- Limits: 25 MB upload (`413 too_large`), 2 minutes of audio (`413 too_long`), at least 0.3 s (`400 bad_request`). A recording whose loudest 30 ms is under about -46 dBFS, or whose text is only a sound tag like `[BLANK_AUDIO]`, is `422 no_speech` ("No speech was heard. Try again, closer to the microphone.").
+- No speech engine on this stick or computer (`status.speech.available` false): `503 speech_unavailable`. The engine could not start (damaged model, no build that runs): `503 speech_unavailable` with its message. The engine stopped or gave no readable answer: `503 speech_failed`. The first request after launch or after 5 idle minutes starts the engine and takes a second or more longer.
+- One transcription at a time; others wait.
+- Text is trimmed, with bracketed sound tags removed.
+- Phones may call it (see "Phone access"). While the passphrase lock is set and locked: `423 locked`, like chats.
+
 ### Settings and models
 - `GET /api/settings` → `Settings` from `prepstick-common` (`model_id`, `cache_model_locally`, `theme`, `self_check`, `hybrid_search`). `hybrid_search` turns hybrid search on or off; no UI control. The launcher reads it at start and runs the embedding engine only when it is on, so turning it on takes effect at the next launch; turning it off takes effect at once. A settings file without it reads as the default in `prepstick_common::settings::HYBRID_SEARCH_DEFAULT`. `self_check` (default `true`) turns the answer self-check on or off; there is no UI control, the safety eval sets it (`eval run --self-check on|off`). A settings file without it reads as `true`.
 - `PUT /api/settings` body `Settings` → saved settings. A `model_id` this host cannot run: `400`.
@@ -153,7 +164,7 @@ Optional. Decision: `docs/decisions/2026-11-14-encrypted-chats-and-notes.md`. Wi
 
 The data key is in memory only while unlocked. Prep Stick starts locked when a passphrase is set.
 
-While locked, `/api/chats` and everything under it, `/api/notes` and everything under it, `/api/maps/pins*` and `/api/maps/here` answer `423 { "error": { "code": "locked" } }`, on the computer and on phones. Everything else works (library, maps, documents, settings). `GET /api/status` has `"lock": { "enabled", "locked" }` for every client; the UI shows its lock screen while `locked` (a phone says to unlock on the computer and checks again every 3 s). Any `423 locked` answer also shows the lock screen at once.
+While locked, `/api/chats` and everything under it, `/api/notes` and everything under it, `/api/maps/pins*`, `/api/maps/here` and `POST /api/transcribe` answer `423 { "error": { "code": "locked" } }`, on the computer and on phones. Everything else works (library, maps, documents, settings). `GET /api/status` has `"lock": { "enabled", "locked" }` for every client; the UI shows its lock screen while `locked` (a phone says to unlock on the computer and checks again every 3 s). Any `423 locked` answer also shows the lock screen at once.
 
 Auto-lock: after `auto_lock_minutes` (0 never, 5, 15, 30, 60; default 15) with no request that counts as use, the server drops the key. `GET /api/status`, `POST /api/heartbeat`, `GET /api/lock` and `GET /api/lan` do not count; every other API request from the computer or a phone does. It never locks while an answer is being written.
 
@@ -222,6 +233,7 @@ Permission split (`auth::lan_allowed`, decision `2026-11-14-lan-allow-list.md`).
 | `POST /api/heartbeat` | yes | yes (own deadline) |
 | `/api/chats` and everything under it (including sending photos and `GET /api/chats/{id}/images/{image_id}`) | yes | yes |
 | `/api/notes` and everything under it | yes | yes |
+| `POST /api/transcribe` (voice input; the phone records with its file input) | yes | yes |
 | `/api/lock` and everything under it | yes | no |
 | `GET` under `/api/library`, `/api/maps`, `/maps` | yes | yes |
 | `GET /library/files/...`, `GET /library/original/{id}` (original PDFs and pictures, "Library originals") | yes | yes |

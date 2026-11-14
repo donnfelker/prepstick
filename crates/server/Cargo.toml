@@ -37,6 +37,9 @@ argon2.workspace = true
 chacha20poly1305.workspace = true
 zeroize.workspace = true
 base64.workspace = true
+# Voice input: decode phone recordings (M4A/AAC, MP3, FLAC, Ogg Vorbis, WAV) in pure Rust
+# (MPL-2.0). See docs/decisions/2026-11-14-transcribe-api.md.
+symphonia = { version = "0.6.1", default-features = false, features = ["wav", "pcm", "isomp4", "aac", "mp3", "flac", "ogg", "vorbis"] }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -41,6 +41,7 @@ mod notes;
 mod originals;
 mod photo_rules;
 mod state;
+mod transcribe;
 mod vault;
 
 pub use browse::{BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery};
@@ -385,6 +386,10 @@ fn router(state: Arc<AppState>) -> Router {
             get(api::get_settings).put(api::put_settings),
         )
         .route("/api/models/switch", post(api::switch_model))
+        .route(
+            "/api/transcribe",
+            post(transcribe::transcribe).layer(DefaultBodyLimit::max(transcribe::BODY_LIMIT)),
+        )
         .route("/api/library/search", get(api::search))
         .route("/api/library/articles/{id}", get(api::article))
         .route("/api/library/packs", get(api::packs))

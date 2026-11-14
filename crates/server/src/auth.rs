@@ -281,6 +281,8 @@ pub fn lan_allowed(method: &Method, path: &str) -> bool {
     match path {
         "/api/status" | "/api/about" | "/api/settings" => read,
         "/api/heartbeat" => *method == Method::POST,
+        // Voice input: a phone records with its file input and sends it here.
+        "/api/transcribe" => *method == Method::POST,
         _ if under("/api/chats") => true,
         _ if under("/api/notes") => true,
         _ if under("/api/documents") => true,
@@ -481,6 +483,8 @@ mod tests {
         assert!(!ok(Method::GET, "/api/chatsx"));
         assert!(!ok(Method::GET, "/api/notesx"));
         assert!(!ok(Method::GET, "/api/transcribe"));
+        assert!(ok(Method::POST, "/api/transcribe"));
+        assert!(!ok(Method::POST, "/api/transcribe/x"));
         assert!(!ok(Method::GET, "/api/unknown"));
     }
 

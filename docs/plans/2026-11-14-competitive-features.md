@@ -151,7 +151,8 @@ Depends on: nothing (long-running build; run at low priority). Branch: `worktree
 
 - [x] H1. Download the Kiwix English Wikipedia ZIM (top articles or nopic), record version, size, SHA-256, license (CC BY-SA 4.0).
   _`wikipedia_en_top1m_nopic_2026-04.zim` (1 M most read articles, full text, 17,134,155,148 bytes, SHA-256 f0ad000b...082662 checked), pack `wikipedia-full`, WikiMed articles skipped; `docs/decisions/2026-11-14-wikipedia-full-zim-choice.md`, notice and license text in `packaging/licenses/Wikipedia-CC-BY-SA-4.0.txt`._
-- [ ] H2. Build the Full pack with `library-build` (command in `docs/library-sources.md`); record article count, text size, index size, build time.
+- [x] H2. Build the Full pack with `library-build` (command in `docs/library-sources.md`); record article count, text size, index size, build time.
+  _971,778 articles (11.7 GB markdown, 11,164,054 passages, 11.24 GB passage text); fetch 25.5 min with 6 ZIM readers, build 26 min, 1.0 GB RAM; index with Essentials + MedlinePlus 22.87 GB, `LICENSES-wikipedia-full.md` 255 MB. Streaming build, `--no-article-copies`, separate license list (`2026-11-14-library-large-pack-build.md`); keyword search leaves words in over 1% of passages out of the candidate search on indexes over 2 M passages (`2026-11-14-library-search-large-index.md`). Staged in `dev-stick/library-full-new`._
 - [ ] H3. Vectors for the Full pack: measure time and size; if too large, decision record on keyword-only for the Full pack or a smaller vector set (for example lead sections only).
 - [ ] H4. Check search speed with both packs on the baseline; stick space budget with models, maps and Full pack on 64 GB.
 - [ ] H5. `make-stick.sh --include-pack wikipedia-full`.

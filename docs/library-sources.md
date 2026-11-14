@@ -187,7 +187,7 @@ Skipped:
 - **www.cdc.gov direct**: 403 to scripted requests on the first fetch (it answered the `first-aid` pages later the same day). Used the official syndication API. Not every CDC page is in it: winter weather, extreme heat, and carbon monoxide pages were missing on 2026-11-05 (those topics are covered by Ready.gov, EPA, MedlinePlus, and the manuals). CDC program pages (`/php/`), data dashboards, surveillance pages, MMWR, NIOSH, NCHS, and chronic disease programs were left out as not useful in an emergency.
 - **EPA pages that returned 404** on 2026-11-05: `/ground-water-and-drinking-water/what-do-if-you-have-water-emergency`, `/wildfire-smoke-course/why-wildfire-smoke-health-concern`, `/emergency-response/hurricanes`, `/radiation/radiation-emergencies`. `/natural-disasters/flooding` had no main content. Fix the URLs in `sources::EPA` when they move.
 - **DailyMed**: `dextrose` had no prescription or OTC label under that exact generic name, so 246 names gave 287 labels. Combination products appear only where the list names the combination.
-- **Wikipedia Full pack**: not built (see below).
+- **Wikipedia Full pack**: built 2026-11-14 as its own pack, left off sticks by default (see "Full Wikipedia pack").
 
 ## Search quality check (rerun 2026-11-06)
 
@@ -224,26 +224,47 @@ After the safety eval, three search changes (`docs/decisions/2026-11-05-library-
 
 The index is 902 MB and is opened read-only and immutable. A search reads only the FTS5 doclists for the query's terms plus the matching passage rows, a few MB at most for common words, so a cold first search should take well under a second at 300 MB/s and later searches run from the OS cache at the warm times above. This was estimated from page counts, not measured on a real stick; measure it during Phase 3 hardware testing. Size is not a problem for Essentials (1.56 GB total).
 
-## Wikipedia Full pack (not built)
+## Full Wikipedia pack (`wikipedia-full`)
 
-The ZIM path was proven on `wikipedia_en_100_2026-08.zim` (318 MB): 100 articles, 6.8 MB of text, under 1 second (`tools/library-build/out/packs/wikipedia-sample`, checked with `library-build check`). To build the Full pack later:
+A separate pack, left off a stick unless `make-stick.sh --include-pack wikipedia-full` asks for it. Decisions: `docs/decisions/2026-11-14-wikipedia-full-zim-choice.md` (which ZIM), `2026-11-14-library-large-pack-build.md` (streaming build, no markdown on the stick, license list), `2026-11-14-library-search-large-index.md` (keyword search speed).
+
+### Source and license (CC BY-SA 4.0)
+
+Kiwix `wikipedia_en_top1m_nopic_2026-04.zim`: English Wikipedia, the 1 million most read articles, full text, no pictures. 17,134,155,148 bytes, published 2026-05-02, SHA-256 `f0ad000be866fa576448a861e42cbaecd87df0d376c1f97f36e12aef58082662` (checked against Kiwix's `.sha256`), https://download.kiwix.org/zim/wikipedia/wikipedia_en_top1m_nopic_2026-04.zim. License `CC-BY-SA-4.0`. Credit line per article: `Wikipedia contributors, "<Title>", Wikipedia, The Free Encyclopedia, CC BY-SA 4.0 (via Kiwix wikipedia_en_top1m_nopic_2026-04.zim). Converted to plain text.` Each article's `source_url` is its en.wikipedia.org page. Same conversion as WikiMed: references, navigation boxes, edit links, and pictures removed; infobox rows kept as `Field | value` lines. Category "Encyclopedia" for every article (browse by letter or title; the ZIM's own categories are not used). On the stick: `library/LICENSES.md` has the CC BY-SA notice and points to `library/LICENSES-wikipedia-full.md` (255 MB, one row per article with its credit and URL), and `licenses/Wikipedia-CC-BY-SA-4.0.txt` has a plain notice and the full license text.
+
+### Build (2026-11-14)
 
 ```sh
+cargo build --release -p library-build
+B=target/release/library-build
 curl -L -C - -o tools/library-build/out/downloads/wikipedia_en_top1m_nopic_2026-04.zim \
   https://download.kiwix.org/zim/wikipedia/wikipedia_en_top1m_nopic_2026-04.zim   # 16 GB
-target/release/library-build fetch wikipedia --out tools/library-build/out/packs/full \
-  --pack full --pack-name "Full" \
+shasum -a 256 tools/library-build/out/downloads/wikipedia_en_top1m_nopic_2026-04.zim
+$B fetch wikipedia --out tools/library-build/out/packs/wikipedia-full \
+  --pack wikipedia-full --pack-name "Full Wikipedia" \
+  --skip-urls-in <essentials pack folder> \
   --zim tools/library-build/out/downloads/wikipedia_en_top1m_nopic_2026-04.zim
-target/release/library-build build --out <stick>/library \
-  tools/library-build/out/packs/essentials tools/library-build/out/packs/medlineplus \
-  tools/library-build/out/packs/full
+$B build --out <library> <essentials pack> <medlineplus pack> tools/library-build/out/packs/wikipedia-full
 ```
 
-Estimate from WikiMed's ratios (1.0 GB ZIM gave 483 MB of text and a 902 MB index): about 7 to 8 GB of text, a 14 GB index, and 7 to 8 GB more for the markdown copies, so about 21 GB with copies or 14 GB without. Before running it: `build_library` must stream articles instead of holding all bodies in memory, and the `packs/` copies should be dropped or made optional. Wikipedia and WikiMed overlap on medical articles; both are kept under different ids (`wikipedia-` and `wikimed-`). (`docs/decisions/2026-11-05-library-wikipedia-full-pack-deferred.md`)
+| Step | Result | Time (M3 Max, shared with other jobs, `nice -n 15`) |
+|---|---|---:|
+| Download (32 ranged parts from 5 Kiwix mirrors) | 17.1 GB, SHA-256 matches | 20 min |
+| `fetch wikipedia` (6 ZIM reader processes) | **971,778 articles**, 11.7 GB of markdown; 777,752 redirect stubs and pages under 400 letters skipped; 24,918 articles skipped as already in Essentials (WikiMed) | 25.5 min, 330 MB RAM |
+| `build` (Essentials + MedlinePlus + Full) | 1,038,897 articles, **11,643,405 passages** (Full: 11,164,054 passages, 11.24 GB of passage text) | 26 min, 1.0 GB peak RAM |
+
+| Built file | Size |
+|---|---:|
+| `index/library.sqlite` (all three packs) | **22.87 GB** (Essentials + MedlinePlus alone: 0.90 GB) |
+| `LICENSES-wikipedia-full.md` | 255 MB |
+| `LICENSES.md` | 18.0 MB (unchanged; Full is not listed in it) |
+| `packs/wikipedia-full-2026-11-14/` in the dev library (markdown copies, input for stick rebuilds) | 13 GB; on a stick only `pack.toml` (`make-stick.sh` leaves the markdown out) |
+
+The Full pack adds about 22 GB of index to a stick (index text plus FTS5 data for 11.2 million passages).
 
 ## Follow-up
 
-- Stream `build_library` for the Full pack, and decide whether `packs/` keeps markdown copies (saves about 640 MB on Essentials).
+- Done 2026-11-14: `build_library` streams article bodies, and sticks no longer carry the `packs/` markdown copies (`docs/decisions/2026-11-14-library-large-pack-build.md`).
 - Switch Army manual URLs to armypubs.army.mil if it becomes reachable.
 - Fetch poisonhelp.hrsa.gov if it starts answering scripted requests.
 - Measure cold search time on the real 64 GB stick.

@@ -215,7 +215,24 @@ pub struct Library {
     doc_vectors: Mutex<Option<Arc<DocVectors>>>,
     /// The last query and its embedding (search_library often runs the same query twice).
     last_query: Mutex<Option<(String, Vec<f32>)>>,
+    /// Passage counts of MATCH parts in the bundled index, which never changes while
+    /// the app runs (see [`Library::bundled_part_count`]).
+    part_counts: Mutex<std::collections::HashMap<String, u64>>,
 }
+
+/// A bundled index with at least this many passages leaves very common words out of
+/// the BM25 candidate search ([`COMMON_PART_SHARE`]). Essentials (about 480,000
+/// passages) is searched exactly as before; Essentials with the Full Wikipedia pack
+/// (11.6 million) is not. See `docs/decisions/2026-11-14-library-search-large-index.md`.
+pub const COMMON_PRUNE_MIN_PASSAGES: u64 = 2_000_000;
+/// In such an index a MATCH part found in more than this share of passages is left
+/// out of the candidate search, unless fewer than [`MIN_KEPT_PARTS`] parts would be
+/// left. The words still count in the ranking ([`query::Query::coverage`]).
+pub const COMMON_PART_SHARE: f64 = 0.01;
+/// The rarest parts kept even when they are all common.
+pub const MIN_KEPT_PARTS: usize = 2;
+/// Cached part counts before the cache is cleared.
+const PART_COUNT_CACHE_MAX: usize = 100_000;
 
 /// User document vectors: (passage rowid, unit vector).
 type DocVectors = Vec<(i64, Vec<f32>)>;
@@ -266,8 +283,18 @@ impl Library {
                         r.get(0)
                     })
                     .optional()?;
-                let passages: i64 =
-                    conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?;
+                // Written by the builder since 2026-11-14; older indexes are counted.
+                let stored: Option<i64> = conn
+                    .query_row(
+                        "SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'passage_count'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let passages: i64 = match stored {
+                    Some(n) => n,
+                    None => conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?,
+                };
                 (
                     Some(Mutex::new(conn)),
                     browse,
@@ -306,7 +333,46 @@ impl Library {
             hybrid: RwLock::new(HybridState::default()),
             doc_vectors: Mutex::new(None),
             last_query: Mutex::new(None),
+            part_counts: Mutex::new(std::collections::HashMap::new()),
         })
+    }
+
+    /// Passages of the bundled index matching one MATCH part, cached.
+    fn bundled_part_count(&self, conn: &Connection, part: &str) -> u64 {
+        if let Some(n) = lock_any(&self.part_counts).get(part) {
+            return *n;
+        }
+        let n = conn
+            .prepare_cached("SELECT COUNT(*) FROM passages_fts WHERE passages_fts MATCH ?1")
+            .and_then(|mut s| s.query_row([part], |r| r.get::<_, i64>(0)))
+            .unwrap_or(0)
+            .max(0) as u64;
+        let mut cache = lock_any(&self.part_counts);
+        if cache.len() >= PART_COUNT_CACHE_MAX {
+            cache.clear();
+        }
+        cache.insert(part.to_string(), n);
+        n
+    }
+
+    /// The MATCH expression for the bundled index: every part, or in a large index
+    /// ([`COMMON_PRUNE_MIN_PASSAGES`]) the parts that are not very common. Scoring
+    /// BM25 over every passage with a word like "use" (2.3 million in the Full
+    /// Wikipedia index) took seconds; counting a word's passages takes milliseconds.
+    fn bundled_expression(&self, conn: &Connection, parts: &[String]) -> String {
+        let total = self.bundled_identity.as_ref().map_or(0, |(_, n)| *n);
+        if total < COMMON_PRUNE_MIN_PASSAGES || parts.len() <= MIN_KEPT_PARTS {
+            return parts.join(" OR ");
+        }
+        let counts: Vec<u64> = parts
+            .iter()
+            .map(|p| self.bundled_part_count(conn, p))
+            .collect();
+        kept_parts(&counts, total)
+            .into_iter()
+            .map(|i| parts[i].as_str())
+            .collect::<Vec<_>>()
+            .join(" OR ")
     }
 
     /// Load the bundled library's vector file. It must have been built from this
@@ -545,12 +611,11 @@ impl Library {
         limit: usize,
         text: HitText,
     ) -> anyhow::Result<Vec<SearchHit>> {
-        let Some(expr) = query::to_match_expression(query) else {
-            return Ok(Vec::new());
-        };
-        if limit == 0 {
+        let parts = query::match_parts(query);
+        if parts.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
+        let expr = parts.join(" OR ");
         let terms = query::analyze(query);
         let qv = self.query_vector(query);
         let (cfg, lib_vectors, spec) = {
@@ -563,7 +628,11 @@ impl Library {
         };
         let (Some(qv), Some(spec)) = (qv, spec) else {
             let library = match &self.bundled {
-                Some(b) => search_db(&lock(b), &expr, &terms, limit, text)?,
+                Some(b) => {
+                    let conn = lock(b);
+                    let lib_expr = self.bundled_expression(&conn, &parts);
+                    search_db(&conn, &lib_expr, &terms, limit, text)?
+                }
                 None => Vec::new(),
             };
             let documents = search_db(&lock(&self.documents), &expr, &terms, limit, text)?;
@@ -576,7 +645,8 @@ impl Library {
             Some(b) => {
                 let vec_hits = lib_vectors.map(|v| v.search(&qv, k)).unwrap_or_default();
                 let conn = lock(b);
-                let bm25 = bm25_ranked(search_db(&conn, &expr, &terms, limit, text)?);
+                let lib_expr = self.bundled_expression(&conn, &parts);
+                let bm25 = bm25_ranked(search_db(&conn, &lib_expr, &terms, limit, text)?);
                 fuse_db(&conn, bm25, &vec_hits, text, &cfg)?
             }
             None => Vec::new(),
@@ -694,15 +764,28 @@ impl Library {
     pub fn word_frequencies(&self, words: &[String]) -> anyhow::Result<(u64, Vec<u64>)> {
         let mut total = 0u64;
         let mut counts = vec![0u64; words.len()];
-        let dbs = self.bundled.iter().chain(std::iter::once(&self.documents));
-        for db in dbs {
-            let conn = lock(db);
+        let clean = |w: &str| -> String { w.chars().filter(|c| c.is_alphanumeric()).collect() };
+        if let (Some(b), Some((_, n))) = (&self.bundled, &self.bundled_identity) {
+            // The bundled index never changes: its total is known from `open`, and
+            // word counts are cached (an 11 million passage index makes each count
+            // cost milliseconds, and an answer has dozens of words).
+            let conn = lock(b);
+            total += n;
+            for (i, w) in words.iter().enumerate() {
+                let c = clean(w);
+                if !c.is_empty() {
+                    counts[i] += self.bundled_part_count(&conn, &format!("\"{c}\""));
+                }
+            }
+        }
+        {
+            let conn = lock(&self.documents);
             total +=
                 conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get::<_, i64>(0))? as u64;
             let mut stmt = conn
                 .prepare_cached("SELECT COUNT(*) FROM passages_fts WHERE passages_fts MATCH ?1")?;
             for (i, w) in words.iter().enumerate() {
-                let clean: String = w.chars().filter(|c| c.is_alphanumeric()).collect();
+                let clean = clean(w);
                 if clean.is_empty() {
                     continue;
                 }
@@ -1249,6 +1332,22 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ArticleInfo> {
     })
 }
 
+/// Which MATCH parts a large index searches (indexes into `counts`, in order): those
+/// in at most [`COMMON_PART_SHARE`] of `total` passages, or the [`MIN_KEPT_PARTS`]
+/// rarest when fewer are left.
+fn kept_parts(counts: &[u64], total: u64) -> Vec<usize> {
+    let limit = (total as f64 * COMMON_PART_SHARE) as u64;
+    let mut keep: Vec<bool> = counts.iter().map(|&n| n <= limit).collect();
+    if keep.iter().filter(|k| **k).count() < MIN_KEPT_PARTS {
+        let mut order: Vec<usize> = (0..counts.len()).collect();
+        order.sort_by_key(|&i| counts[i]);
+        for &i in order.iter().take(MIN_KEPT_PARTS) {
+            keep[i] = true;
+        }
+    }
+    (0..counts.len()).filter(|&i| keep[i]).collect()
+}
+
 /// One database's hit with its raw BM25 relevance (positive, higher is better) and
 /// source weight, before scores are made comparable across databases.
 struct RawHit {
@@ -1460,6 +1559,24 @@ pub(crate) fn immutable_uri(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_index_leaves_out_common_parts() {
+        // 11.6 million passages: the limit is 116,434.
+        let total = 11_643_405;
+        // "tap", "water", "bleach", "use"
+        assert_eq!(
+            kept_parts(&[17_954, 420_501, 5_067, 2_326_274], total),
+            [0, 2]
+        );
+        // Everything common: the two rarest stay, in query order.
+        assert_eq!(
+            kept_parts(&[2_326_274, 420_501, 840_463, 600_000], total),
+            [1, 3]
+        );
+        assert_eq!(kept_parts(&[], total), Vec::<usize>::new());
+        assert_eq!(kept_parts(&[5, 6], total), [0, 1]);
+    }
 
     #[test]
     fn library_is_send_and_sync() {

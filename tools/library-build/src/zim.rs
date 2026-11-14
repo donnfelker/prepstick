@@ -478,6 +478,7 @@ pub fn fetch(
     out_dir: &Path,
     flavor: Flavor,
     limit: usize,
+    skip_urls: &std::collections::HashSet<String>,
     w: &mut PackWriter,
 ) -> Result<()> {
     if zim
@@ -505,32 +506,55 @@ pub fn fetch(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
     );
-    let mut child = Command::new(&py)
-        .arg(&script)
-        .arg(zim)
-        .arg(limit.to_string())
-        .stdout(Stdio::piped())
-        .spawn()
-        .context("starting zim_dump.py")?;
-    let stdout = child.stdout.take().context("no stdout")?;
     let threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(4)
         .max(2)
         - 1;
+    // One Python reader keeps up with WikiMed but not with a 16 GB ZIM, so large
+    // files are read by several, each over its own range of entries. With a limit
+    // one reader keeps "the first N articles" meaningful.
+    let shards = if limit > 0 || std::fs::metadata(zim)?.len() < (2 << 30) {
+        1
+    } else {
+        (threads / 2).clamp(1, 6)
+    };
+    let mut children = Vec::new();
+    let mut outputs = Vec::new();
+    for shard in 0..shards {
+        let mut child = Command::new(&py)
+            .arg(&script)
+            .arg(zim)
+            .arg(limit.to_string())
+            .arg(shard.to_string())
+            .arg(shards.to_string())
+            .stdout(Stdio::piped())
+            .spawn()
+            .context("starting zim_dump.py")?;
+        outputs.push(child.stdout.take().context("no stdout")?);
+        children.push(child);
+    }
+    if shards > 1 {
+        println!("zim: reading with {shards} processes");
+    }
 
     let (line_tx, line_rx) = mpsc::sync_channel::<String>(threads * 4);
     let line_rx = std::sync::Arc::new(std::sync::Mutex::new(line_rx));
     let (art_tx, art_rx) = mpsc::sync_channel::<Option<NewArticle>>(threads * 4);
     let mut errors = 0usize;
+    let mut duplicates = 0usize;
     std::thread::scope(|s| -> Result<()> {
-        s.spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if line_tx.send(line).is_err() {
-                    break;
+        for stdout in outputs {
+            let line_tx = line_tx.clone();
+            s.spawn(move || {
+                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                    if line_tx.send(line).is_err() {
+                        break;
+                    }
                 }
-            }
-        });
+            });
+        }
+        drop(line_tx);
         for _ in 0..threads {
             let rx = line_rx.clone();
             let tx = art_tx.clone();
@@ -555,6 +579,7 @@ pub fn fetch(
         for art in art_rx {
             seen += 1;
             match art {
+                Some(a) if skip_urls.contains(&a.source_url) => duplicates += 1,
                 Some(a) => {
                     w.write(a)?;
                 }
@@ -566,11 +591,16 @@ pub fn fetch(
         }
         Ok(())
     })?;
-    let status = child.wait()?;
-    if !status.success() {
-        bail!("zim_dump.py failed ({status})");
+    for mut child in children {
+        let status = child.wait()?;
+        if !status.success() {
+            bail!("zim_dump.py failed ({status})");
+        }
     }
     println!("zim: {errors} stubs or unreadable pages skipped");
+    if !skip_urls.is_empty() {
+        println!("zim: {duplicates} articles skipped as already in another pack");
+    }
     Ok(())
 }
 

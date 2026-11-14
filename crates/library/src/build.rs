@@ -90,7 +90,38 @@ pub struct PackSource {
     pub manifest_file: PathBuf,
     /// (source file, article)
     pub articles: Vec<(PathBuf, SourceArticle)>,
+    /// Whether `articles` hold their whole bodies. Without them (see
+    /// [`load_pack_lean`]) each body keeps only its picture marker blocks, and the
+    /// builder reads the text again from the source file while it indexes.
+    pub bodies: bool,
 }
+
+/// Build settings beyond the pack folders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BuildOptions {
+    /// Copy each article's markdown file into `<out>/packs/<pack>-<date>/`. The app
+    /// reads passages from the index only, so a stick does not need the copies; a
+    /// library that later builds a stick's index (`make-stick.sh` rebuilds from the
+    /// pack folders) does.
+    pub copy_articles: bool,
+    /// Packs with more articles than this get their own license list
+    /// (default [`LICENSE_LIST_INLINE_MAX`]).
+    pub license_list_inline_max: usize,
+}
+
+impl Default for BuildOptions {
+    fn default() -> Self {
+        Self {
+            copy_articles: true,
+            license_list_inline_max: LICENSE_LIST_INLINE_MAX,
+        }
+    }
+}
+
+/// Packs with more articles than this list them in their own
+/// `LICENSES-<pack>.md` instead of `LICENSES.md`, which the app sends whole to the
+/// About page.
+pub const LICENSE_LIST_INLINE_MAX: usize = 100_000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuildReport {
@@ -112,6 +143,25 @@ impl BuildReport {
 
 /// Read a pack folder: its manifest and every `*.md` article in it (sorted by name).
 pub fn load_pack(dir: &Path) -> Result<PackSource> {
+    load_pack_with(dir, true)
+}
+
+/// [`load_pack`] that checks every article but keeps only its metadata and picture
+/// markers in memory, so a pack of a million articles loads in a few hundred MB.
+pub fn load_pack_lean(dir: &Path) -> Result<PackSource> {
+    load_pack_with(dir, false)
+}
+
+/// The picture marker blocks of a body, which is all [`article_files`] and the
+/// license list need from it.
+fn marker_blocks(body: &str) -> String {
+    body.split("\n\n")
+        .filter(|b| crate::chunk::image_marker(b).is_some())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn load_pack_with(dir: &Path, bodies: bool) -> Result<PackSource> {
     let toml = dir.join("pack.toml");
     let json = dir.join("pack.json");
     let (manifest, manifest_file) = if toml.is_file() {
@@ -161,6 +211,10 @@ pub fn load_pack(dir: &Path) -> Result<PackSource> {
         }
         validate_article(&a).with_context(|| format!("in {}", f.display()))?;
         check_article_files(dir, &a).with_context(|| format!("in {}", f.display()))?;
+        let mut a = a;
+        if !bodies {
+            a.body = marker_blocks(&a.body);
+        }
         articles.push((f, a));
     }
     if articles.is_empty() {
@@ -171,6 +225,7 @@ pub fn load_pack(dir: &Path) -> Result<PackSource> {
         manifest,
         manifest_file,
         articles,
+        bodies,
     })
 }
 
@@ -523,12 +578,22 @@ fn check_date(d: &str) -> Result<()> {
 
 /// Build everything under `out` from the given pack folders.
 pub fn build_library(pack_dirs: &[PathBuf], out: &Path) -> Result<BuildReport> {
+    build_library_with(pack_dirs, out, &BuildOptions::default())
+}
+
+/// [`build_library`] with options. Article bodies are read one at a time while
+/// indexing ([`load_pack_lean`]), so memory stays small for very large packs.
+pub fn build_library_with(
+    pack_dirs: &[PathBuf],
+    out: &Path,
+    opts: &BuildOptions,
+) -> Result<BuildReport> {
     if pack_dirs.is_empty() {
         bail!("no input pack folders given");
     }
     let packs = pack_dirs
         .iter()
-        .map(|d| load_pack(d))
+        .map(|d| load_pack_lean(d))
         .collect::<Result<Vec<_>>>()?;
     let mut ids = HashSet::new();
     let mut pack_ids = HashSet::new();
@@ -569,7 +634,9 @@ pub fn build_library(pack_dirs: &[PathBuf], out: &Path) -> Result<BuildReport> {
         std::fs::copy(&p.manifest_file, dest.join(name))?;
         let mut copied = HashSet::new();
         for (f, a) in &p.articles {
-            std::fs::copy(f, dest.join(f.file_name().context("file name")?))?;
+            if opts.copy_articles {
+                std::fs::copy(f, dest.join(f.file_name().context("file name")?))?;
+            }
             for rel in article_files(a) {
                 if !copied.insert(rel.clone()) {
                     continue;
@@ -585,7 +652,36 @@ pub fn build_library(pack_dirs: &[PathBuf], out: &Path) -> Result<BuildReport> {
     }
 
     let licenses = out.join("LICENSES.md");
-    std::fs::write(&licenses, licenses_md(&packs))?;
+    // A list left by an earlier build (of a pack now left out) must not stay behind.
+    for e in std::fs::read_dir(out)? {
+        let p = e?.path();
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name.starts_with("LICENSES-") && name.ends_with(".md") {
+            std::fs::remove_file(&p)?;
+        }
+    }
+    std::fs::write(
+        &licenses,
+        licenses_md_with(&packs, opts.license_list_inline_max),
+    )?;
+    for p in packs
+        .iter()
+        .filter(|p| p.articles.len() > opts.license_list_inline_max)
+    {
+        let path = out.join(pack_license_file(&p.manifest));
+        let mut w = std::io::BufWriter::new(std::fs::File::create(&path)?);
+        use std::io::Write;
+        writeln!(
+            w,
+            "# Library licenses: {} ({}, {})\n\nEvery article of this pack with its license, credit line, and source URL. The notices are in LICENSES.md.",
+            p.manifest.name, p.manifest.id, p.manifest.date
+        )?;
+        write_article_table(&mut w, p)?;
+        w.flush()?;
+    }
 
     Ok(BuildReport {
         index,
@@ -618,9 +714,21 @@ pub fn write_index(packs: &[PackSource], path: &Path) -> Result<Vec<usize>> {
             ],
         )?;
         let mut n = 0;
-        for (_, a) in &p.articles {
+        for (f, a) in &p.articles {
             let license = normalize_license(&a.license)?;
-            let passages = crate::chunk::chunk_annotated(&a.body);
+            let full;
+            let body = if p.bodies {
+                &a.body
+            } else {
+                let text = std::fs::read_to_string(f)
+                    .with_context(|| format!("reading {}", f.display()))?;
+                full = parse_article(&text).with_context(|| format!("in {}", f.display()))?;
+                if full.id != a.id {
+                    bail!("{} changed while the library was built", f.display());
+                }
+                &full.body
+            };
+            let passages = crate::chunk::chunk_annotated(body);
             n += passages.len();
             schema::insert_article(
                 &tx,
@@ -642,6 +750,11 @@ pub fn write_index(packs: &[PackSource], path: &Path) -> Result<Vec<usize>> {
         counts.push(n);
     }
     schema::fill_browse_counts(&tx)?;
+    // Read by `Library::open` instead of counting 11 million rows from the stick.
+    tx.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES ('passage_count', ?1)",
+        [counts.iter().sum::<usize>().to_string()],
+    )?;
     tx.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES ('built_at', ?1)",
         [chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)],
@@ -659,6 +772,12 @@ fn md_cell(s: &str) -> String {
 
 /// `LICENSES.md`: notices, then every article with its license, credit, and URL.
 pub fn licenses_md(packs: &[PackSource]) -> String {
+    licenses_md_with(packs, LICENSE_LIST_INLINE_MAX)
+}
+
+/// [`licenses_md`] where packs with more than `inline_max` articles only point to
+/// their own list ([`pack_license_file`]).
+pub fn licenses_md_with(packs: &[PackSource], inline_max: usize) -> String {
     let all: Vec<&SourceArticle> = packs
         .iter()
         .flat_map(|p| p.articles.iter().map(|(_, a)| a))
@@ -715,22 +834,49 @@ pub fn licenses_md(packs: &[PackSource]) -> String {
     }
     for p in packs {
         s.push_str(&format!(
-            "\n## Pack: {} ({}, {})\n\n| Article | License | Credit | Source |\n|---|---|---|---|\n",
+            "\n## Pack: {} ({}, {})\n",
             p.manifest.name, p.manifest.id, p.manifest.date
         ));
-        for (_, a) in &p.articles {
-            let lic = normalize_license(&a.license).unwrap_or_else(|_| a.license.clone());
+        if p.articles.len() > inline_max {
             s.push_str(&format!(
-                "| {} | {} | {} | {} |\n",
-                md_cell(&a.title),
-                md_cell(&lic),
-                md_cell(a.credit.as_deref().unwrap_or("")),
-                md_cell(&a.source_url)
+                "\nThis pack has {} articles. The list of every article with its license, credit line, and source URL is in `{}` next to this file. Each article's credit line is also shown with it in the app.\n",
+                p.articles.len(),
+                pack_license_file(&p.manifest)
             ));
+            continue;
         }
+        let mut buf = Vec::new();
+        // Writing to a Vec cannot fail.
+        let _ = write_article_table(&mut buf, p);
+        s.push_str(&String::from_utf8_lossy(&buf));
     }
     s.push_str(&files_md(packs));
     s
+}
+
+/// File name of a large pack's article list (see [`LICENSE_LIST_INLINE_MAX`]).
+pub fn pack_license_file(m: &PackManifest) -> String {
+    format!("LICENSES-{}.md", m.id)
+}
+
+/// The per-article license table of one pack.
+fn write_article_table(w: &mut impl std::io::Write, p: &PackSource) -> std::io::Result<()> {
+    writeln!(
+        w,
+        "\n| Article | License | Credit | Source |\n|---|---|---|---|"
+    )?;
+    for (_, a) in &p.articles {
+        let lic = normalize_license(&a.license).unwrap_or_else(|_| a.license.clone());
+        writeln!(
+            w,
+            "| {} | {} | {} | {} |",
+            md_cell(&a.title),
+            md_cell(&lic),
+            md_cell(a.credit.as_deref().unwrap_or("")),
+            md_cell(&a.source_url)
+        )?;
+    }
+    Ok(())
 }
 
 /// The quoted source URL of a picture marker (`![alt](images/x.png "<url>")`).

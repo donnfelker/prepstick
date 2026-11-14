@@ -96,6 +96,51 @@ fn build_writes_index_packs_and_licenses() {
 }
 
 #[test]
+fn build_without_article_copies_and_with_a_separate_license_list() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = make_pack(tmp.path());
+    let out = tmp.path().join("lib");
+    let opts = build::BuildOptions {
+        copy_articles: false,
+        license_list_inline_max: 2,
+    };
+    let report = build::build_library_with(std::slice::from_ref(&pack), &out, &opts).unwrap();
+    assert_eq!(report.packs[0].1, 4);
+    // Same index as a normal build: bodies are read back from the source files.
+    let full = build::build_library(&[pack], &tmp.path().join("full")).unwrap();
+    let count = |p: &std::path::Path| {
+        let c = rusqlite::Connection::open(p).unwrap();
+        c.query_row(
+            "SELECT COUNT(*), SUM(LENGTH(text)) FROM passages",
+            [],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(count(&report.index), count(&full.index));
+    let stored: String = rusqlite::Connection::open(&report.index)
+        .unwrap()
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'passage_count'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, count(&report.index).0.to_string());
+    assert!(out.join("packs/mini-2026-11-01/pack.toml").is_file());
+    assert!(!out.join("packs/mini-2026-11-01/water.md").exists());
+    let lic = std::fs::read_to_string(out.join("LICENSES.md")).unwrap();
+    assert!(lic.contains("Attribution-ShareAlike"));
+    assert!(lic.contains("LICENSES-mini.md"), "{lic}");
+    assert!(!lic.contains("| Emergency Water |"));
+    let list = std::fs::read_to_string(out.join("LICENSES-mini.md")).unwrap();
+    assert!(list.contains("| Emergency Water | public-domain |  | https://www.ready.gov/water |"));
+    // A later build that lists the pack inline removes the old list.
+    build::build_library(&[tmp.path().join("src/mini")], &out).unwrap();
+    assert!(!out.join("LICENSES-mini.md").exists());
+}
+
+#[test]
 fn build_refuses_excluded_sources() {
     let tmp = tempfile::tempdir().unwrap();
     let pack = make_pack(tmp.path());

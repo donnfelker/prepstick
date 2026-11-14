@@ -116,6 +116,13 @@ pub fn build_args(
     args
 }
 
+/// Extra chat-engine arguments for the vision projector. The projector follows the
+/// model's device (`--device none` keeps it on the CPU too) and keeps the model's own
+/// image token limits (`docs/decisions/2026-11-14-vision-projector.md`).
+pub fn mmproj_args(mmproj_path: &Path) -> Vec<OsString> {
+    vec!["--mmproj".into(), mmproj_path.as_os_str().to_owned()]
+}
+
 /// Which llama-server this is: the chat model, or the embedding model for hybrid search.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum EngineKind {
@@ -209,6 +216,8 @@ pub struct EngineJob {
     /// How long to wait for /health on each start. Usually [`health_timeout`].
     pub health_timeout: Duration,
     pub kind: EngineKind,
+    /// Checked vision projector, passed as `--mmproj` (chat engine only).
+    pub mmproj: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -409,7 +418,13 @@ async fn start_once(
     let cand = &attempt.cand;
     let port = free_port().map_err(StartError::Spawn)?;
     let args = match job.kind {
-        EngineKind::Chat => build_args(&job.model, &job.model_path, port, attempt.layers),
+        EngineKind::Chat => {
+            let mut a = build_args(&job.model, &job.model_path, port, attempt.layers);
+            if let Some(p) = &job.mmproj {
+                a.extend(mmproj_args(p));
+            }
+            a
+        }
         EngineKind::Embedding => build_embedding_args(&job.model, &job.model_path, port),
     };
     let engine_dir = cand.exe.parent().unwrap_or(Path::new("."));
@@ -547,6 +562,7 @@ pub async fn supervise(
                     model_id: job.model.id.clone(),
                     backend: cand.backend,
                     base_url: format!("http://127.0.0.1:{port}"),
+                    vision: job.kind == EngineKind::Chat && job.mmproj.is_some(),
                 });
                 tokio::select! {
                     status = child.wait() => {
@@ -833,6 +849,7 @@ mod tests {
             api_key: None,
             health_timeout: Duration::from_secs(30),
             kind: EngineKind::Chat,
+            mmproj: None,
         }
     }
 
@@ -903,6 +920,44 @@ mod tests {
         })
         .await
         .unwrap_or_else(|_| panic!("not ready on {backend:?}: {:?}", *rx.borrow()));
+    }
+
+    /// A job with a projector passes `--mmproj` and reports `vision: true`; without one,
+    /// neither.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn projector_is_passed_and_reported() {
+        if !have_python() {
+            eprintln!("skipping: python3 not found");
+            return;
+        }
+        for with in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let args_file = dir.path().join("args");
+            let body = format!(
+                "echo \"$@\" > '{}'\n{}",
+                args_file.display(),
+                health_server(false)
+            );
+            let exe = fake_engine(dir.path(), "cpu", &body);
+            let mut job = job_with(vec![(EngineBackend::CpuAvx2, exe)], dir.path());
+            if with {
+                job.mmproj = Some(dir.path().join("p.gguf"));
+            }
+            let (tx, mut rx) = watch::channel(EngineState::NotStarted);
+            let cancel = CancellationToken::new();
+            let task = tokio::spawn(supervise(job, tx, cancel.clone()));
+            wait_ready(&mut rx, EngineBackend::CpuAvx2, Duration::from_secs(20)).await;
+            let vision = matches!(*rx.borrow(), EngineState::Ready { vision: true, .. });
+            let args = std::fs::read_to_string(&args_file).unwrap();
+            assert_eq!(vision, with);
+            assert_eq!(args.contains("--mmproj"), with, "{args}");
+            if with {
+                assert!(args.contains("p.gguf"));
+            }
+            cancel.cancel();
+            task.await.unwrap();
+        }
     }
 
     /// A GPU build that hangs (never answers /health) is started once, then the CPU

@@ -58,8 +58,9 @@ Not copied, ever: uncensored or abliterated models, medicine dose calculators, "
 Depends on: nothing. Branch: `worktree-agent-aee8540cd2d00a182`
 
 - [x] A1. Decision record: vision model and projector. Default: Qwen3.5 4B with `mmproj-F16.gguf` (672 MB, Apache 2.0, unsloth). Check the 9B projector too. Record size, SHA-256, RSS, and image prompt time on the baseline.
-  _`docs/decisions/2026-11-14-vision-projector.md`: F16 projectors for 4B (672 MB) and 9B (918 MB), SHA-256 recorded; 4B CPU (4 threads) adds 0.9 GB footprint and 11.6 s per photo, 0.9 s on Metal. Projectors downloaded to `dev-stick/models/`._
-- [ ] A2. Launcher: pass `--mmproj` when the projector file is listed in the manifest and present; verify its SHA-256 like models. Library-only and missing-projector cases keep working without vision.
+  _`docs/decisions/2026-11-14-vision-projector.md`: F16 projectors for 4B (672 MB) and 9B (918 MB), SHA-256 recorded; 4B CPU (4 threads) adds 0.9 GB footprint and 11.6 s per photo, 0.9 s on Metal. Projectors downloaded to `dev-stick/models/`. Commit b5f1bf1._
+- [x] A2. Launcher: pass `--mmproj` when the projector file is listed in the manifest and present; verify its SHA-256 like models. Library-only and missing-projector cases keep working without vision.
+  _Manifest `models[].mmproj` (`ProjectorEntry`), checked with the model cache like a model; `--mmproj` added to the chat engine; `EngineState::Ready.vision` says photos work. Missing or changed projector: chat runs without vision (warning logged). Checked on the real 4B (`vision: true`). Also fixed a startup hang (`docs/decisions/2026-11-14-free-space-statvfs.md`, commit 0e6dd06)._
 - [ ] A3. API: chat messages accept image attachments (multipart or base64 JSON; max size; JPEG, PNG, WebP, HEIC converted or refused). Images are stored on the stick next to the chat (small, resized to the model's input size). Document in `docs/api.md`.
 - [ ] A4. Server: send images to llama-server in OpenAI `image_url` content parts. Images go only to the engine on loopback.
 - [ ] A5. UI: attach photo button in the composer (file input with `capture`, works on phones over Wi-Fi), preview, remove, show the image in the chat history.

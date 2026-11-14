@@ -219,6 +219,7 @@ impl H {
                     license: "Apache-2.0".into(),
                     context_length: 8192,
                     small_model_notice: true,
+                    mmproj: None,
                 }],
                 embedding: Some(EmbeddingEntry {
                     id: "mock-embed".into(),
@@ -287,6 +288,7 @@ impl H {
             model_id: "mock-embed".into(),
             backend: EngineBackend::CpuAvx2,
             base_url: self.mock_url.clone(),
+            vision: false,
         });
     }
 }

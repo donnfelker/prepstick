@@ -50,6 +50,9 @@ pub enum EngineState {
         backend: EngineBackend,
         /// e.g. `http://127.0.0.1:53123`. Always loopback.
         base_url: String,
+        /// The engine runs with a vision projector, so chat messages may carry photos.
+        #[serde(default)]
+        vision: bool,
     },
     Failed {
         message: String,

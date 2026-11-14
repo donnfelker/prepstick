@@ -70,6 +70,8 @@ export interface Source {
   source_url: string | null;
   license: string | null;
   credit: string | null;
+  /** `/library/original/<id>?p=<passage>` when the article's source PDF is on the stick. */
+  original_url?: string | null;
 }
 
 export type MessageStatus = 'complete' | 'stopped' | 'error';
@@ -130,6 +132,26 @@ export interface SearchHit {
 export interface Passage {
   index: number;
   text: string;
+  /** PDF page (1-based) of the article's original where this passage starts. */
+  page?: number | null;
+  /** Pictures from the original web page, each before paragraph `at` of `text`. */
+  images?: PassageImage[];
+}
+
+export interface PassageImage {
+  /** `images/<file>`, relative to the pack folder. */
+  path: string;
+  /** Empty for a decorative picture. */
+  alt: string;
+  at: number;
+}
+
+/** The source file kept in the article's pack. */
+export interface ArticleOriginal {
+  pack: string;
+  /** `originals/<file>.pdf`. */
+  path: string;
+  kind: 'pdf' | string;
 }
 
 export interface Article {
@@ -143,6 +165,8 @@ export interface Article {
   /** Browse category ("Other" when none). */
   category?: string | null;
   origin?: 'library' | 'documents' | string;
+  /** Source PDF on the stick (docs/api.md "Library originals"). */
+  original?: ArticleOriginal | null;
 }
 
 export interface DocumentInfo {

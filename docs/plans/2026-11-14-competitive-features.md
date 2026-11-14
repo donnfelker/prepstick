@@ -104,7 +104,8 @@ Depends on: nothing. Branch: `worktree-agent-ad5c2ff04a86e6029`
   _Schema v3 (`articles.original`, `passages.page`, `passage_images`; v1 and v2 still read, documents index migrated, newer refused). `library-build` writes page markers, cuts ATP 3-50.21 Chapter 2 from its PDF with qpdf, keeps filtered same-host pictures (`--no-images` to skip), and `embed --reuse` copies unchanged vectors. Added pack size 200.6 MB (PDFs 53.3 MB, 626 pictures 147.1 MB); see `docs/library-sources.md`._
 - [x] D3. Server: serve originals and images with range requests, path checks, correct content types.
   _`crates/server/src/originals.rs`: `GET /library/files/<pack>/{originals,images}/<file>` with ranges, ETag, fixed content types, pack and path checks, no symlinks; `GET /library/original/<id>?p=` redirects to the PDF at `#page=N`. Tests in `crates/server/tests/originals.rs`; `docs/api.md` "Library originals"._
-- [ ] D4. UI: "View original page" in the reader and in source citations; images inline for HTML sources with alt text.
+- [x] D4. UI: "View original page" in the reader and in source citations; images inline for HTML sources with alt text.
+  _Reader and chat panel show pictures inline (`PassageBody.svelte`, `lib/originals.ts`) and "View original page" (toolbar, per-page links, header); chat sources link to the PDF page. Checked in headless Chrome: Ready.gov water pictures load under the app CSP; USDA Guide 4 part 6 opens page 8 and an ATP 4-02.11 hypothermia source opens page 104, both the cited text._
 - [ ] D5. Rebuild the Essentials pack and vectors; check licenses for every shipped original (public domain or CC; note any exception).
 
 ## Workstream E: Map ruler and "ask about this spot"

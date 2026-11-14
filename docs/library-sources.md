@@ -170,7 +170,7 @@ The XML holds only health topic summaries, which the usage page lists as public 
 
 ### License exception for pictures (review)
 
-The originals and pictures come from US federal agencies and are public domain in the US like the text. One exception needs Donn's legal review: federal pages sometimes show licensed stock photos with no credit next to them, and CDC says some of its images are licensed for CDC use only. The fetcher drops CDC header photos and stock-named files, but a stock photo with a plain file name inside a CDC or Ready.gov article could remain. Every kept picture is listed with its source URL in `LICENSES.md` for that review.
+The originals and pictures come from US federal agencies and are public domain in the US like the text. One exception needs Donn's legal review: federal pages sometimes show licensed stock photos with no credit next to them, and CDC says some of its images are licensed for CDC use only. The fetcher drops CDC header photos and stock-named files, but a stock photo with a plain file name inside a CDC or Ready.gov article could remain. Every kept picture is listed with its source URL in `LICENSES.md` for that review. One to look at first: CDC's melioidosis page (`cdc-melioidosis-risk-factors`) shows a photo of a store-brand aromatherapy spray bottle, so a trademark and its label are in the picture (`images/cdc-456211c849e56a59.jpg`).
 
 ## Excluded and skipped
 

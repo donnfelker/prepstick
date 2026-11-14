@@ -106,7 +106,8 @@ Depends on: nothing. Branch: `worktree-agent-ad5c2ff04a86e6029`
   _`crates/server/src/originals.rs`: `GET /library/files/<pack>/{originals,images}/<file>` with ranges, ETag, fixed content types, pack and path checks, no symlinks; `GET /library/original/<id>?p=` redirects to the PDF at `#page=N`. Tests in `crates/server/tests/originals.rs`; `docs/api.md` "Library originals"._
 - [x] D4. UI: "View original page" in the reader and in source citations; images inline for HTML sources with alt text.
   _Reader and chat panel show pictures inline (`PassageBody.svelte`, `lib/originals.ts`) and "View original page" (toolbar, per-page links, header); chat sources link to the PDF page. Checked in headless Chrome: Ready.gov water pictures load under the app CSP; USDA Guide 4 part 6 opens page 8 and an ATP 4-02.11 hypothermia source opens page 104, both the cited text._
-- [ ] D5. Rebuild the Essentials pack and vectors; check licenses for every shipped original (public domain or CC; note any exception).
+- [x] D5. Rebuild the Essentials pack and vectors; check licenses for every shipped original (public domain or CC; note any exception).
+  _Essentials rebuilt as `essentials-2026-11-14` (65,799 articles, 474,611 passages; with MedlinePlus 479,351) and installed in `dev-stick/library`; vectors reused for 478,776 passages, 575 embedded (9 s); danger list 36 of 36 still match. Licenses checked: 11 PDFs (HQDA x2 approved for public release, FEMA, USDA x8) and 626 pictures (CDC 481, Ready.gov 125, EPA 19, NHLBI 1), all US federal; exception for review: possible unmarked stock photos and one product photo on a CDC page (`docs/library-sources.md`). Old index, vectors, LICENSES.md, and essentials-2026-11-05 kept in `dev-stick/backups/library-2026-11-05/`._
 
 ## Workstream E: Map ruler and "ask about this spot"
 

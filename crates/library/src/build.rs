@@ -735,10 +735,25 @@ pub fn licenses_md(packs: &[PackSource]) -> String {
 
 /// The quoted source URL of a picture marker (`![alt](images/x.png "<url>")`).
 fn image_source(block: &str) -> Option<String> {
+    // After the link target's "](", so quotes in the alt text do not count.
     let t = block.trim();
-    let start = t.find(" \"")? + 2;
+    let link = t.find("](")? + 2;
+    let start = t[link..].find(" \"")? + link + 2;
     let end = t[start..].find('"')? + start;
     Some(t[start..end].to_string())
+}
+
+#[cfg(test)]
+mod image_source_tests {
+    #[test]
+    fn source_url_ignores_quotes_in_alt_text() {
+        assert_eq!(
+            super::image_source(r#"![A "quoted" spray](images/a.jpg "https://www.cdc.gov/a.jpg")"#)
+                .as_deref(),
+            Some("https://www.cdc.gov/a.jpg")
+        );
+        assert_eq!(super::image_source("![x](images/a.jpg)"), None);
+    }
 }
 
 /// `LICENSES.md` section listing every original file and picture kept in a pack.

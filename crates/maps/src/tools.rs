@@ -1,17 +1,29 @@
-//! The `find_place` model tool.
+//! The map model tools: `find_place` and `get_directions`.
 //!
-//! The model calls it with a place name or kind and, optionally, a place to measure
+//! `find_place` takes a place name or kind and, optionally, a place to measure
 //! from ("hospital" near "Weaverville"). The result lists up to [`RESULTS`] matches
 //! with coordinates and straight-line distances, and asks the UI to show the best
 //! match on the map ([`ShowPlace`], sent to the UI as a `show_place` event).
+//!
+//! `get_directions` (only when a road graph is installed) takes a destination
+//! name or kind and an optional start; without a start it uses the "I'm here"
+//! spot. It routes to the nearest few matches and keeps the quickest, and returns
+//! distance, time, and turn-by-turn steps with the closure notice. The UI gets a
+//! [`ShowPlace`] with a [`RouteLink`] so the answer links to the route on the map.
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::Maps;
 use crate::gazetteer::{Place, distance_km, is_settlement, rank};
+use crate::roads::{Profile, format_distance, format_duration};
 
 pub const FIND_PLACE: &str = "find_place";
+pub const GET_DIRECTIONS: &str = "get_directions";
+/// Destinations routed to before picking the quickest.
+pub const ROUTE_CANDIDATES: usize = 3;
+/// Steps written into the tool result; the map shows them all.
+pub const MAX_STEPS: usize = 25;
 /// Matches returned to the model.
 pub const RESULTS: usize = 5;
 
@@ -23,6 +35,21 @@ pub struct ShowPlace {
     pub lat: f64,
     pub lon: f64,
     pub zoom: f64,
+    /// Set by `get_directions`: the UI links to this route instead of the place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<RouteLink>,
+}
+
+/// A route the answer can open on the map (`#/map?from=..&to=..&profile=..`).
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct RouteLink {
+    /// `[lat, lon]`
+    pub from: [f64; 2],
+    pub from_name: String,
+    pub to: [f64; 2],
+    pub profile: Profile,
+    pub distance_m: f64,
+    pub time_s: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,8 +58,41 @@ pub struct ToolOutput {
     pub show: Option<ShowPlace>,
 }
 
-/// OpenAI `tools` entries for the map.
-pub fn definitions() -> Value {
+/// OpenAI `tools` entries for the map. `get_directions` only with a road graph.
+pub fn definitions(with_directions: bool) -> Value {
+    let mut defs = find_place_definition();
+    if with_directions && let Value::Array(a) = &mut defs {
+        a.push(json!({
+            "type": "function",
+            "function": {
+                "name": GET_DIRECTIONS,
+                "description": "Turn-by-turn directions by road on the offline map, by car or on foot, from the user's \"I'm here\" spot or a named start to a place or the nearest place of a kind (hospital, shelter, pharmacy, gas station, police or fire station, drinking water). Returns distance, travel time, steps with street names, and shows the route on the map. It does not know about closed or damaged roads.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "to": {
+                            "type": "string",
+                            "description": "Destination: a place name or kind, for example: Mission Hospital, or hospital"
+                        },
+                        "from": {
+                            "type": "string",
+                            "description": "Optional start: a town or place on the map. Leave out to start from the user's I'm here spot."
+                        },
+                        "profile": {
+                            "type": "string",
+                            "enum": ["car", "foot"],
+                            "description": "car (default) or foot"
+                        }
+                    },
+                    "required": ["to"]
+                }
+            }
+        }));
+    }
+    defs
+}
+
+fn find_place_definition() -> Value {
     json!([{
         "type": "function",
         "function": {
@@ -57,7 +117,12 @@ pub fn definitions() -> Value {
 }
 
 pub fn is_map_tool(name: &str) -> bool {
-    normalize(name) == FIND_PLACE
+    let n = normalize(name);
+    n == FIND_PLACE || n == GET_DIRECTIONS
+}
+
+pub fn is_directions_tool(name: &str) -> bool {
+    normalize(name) == GET_DIRECTIONS
 }
 
 fn normalize(name: &str) -> String {
@@ -68,11 +133,16 @@ fn normalize(name: &str) -> String {
 pub fn system_prompt(maps: &Maps) -> String {
     let names: Vec<&str> = maps.regions().iter().map(|r| r.name.as_str()).collect();
     format!(
-        "You also have an offline map of {}. When the user asks where a place is, or for the nearest hospital, pharmacy, gas station, police or fire station, shelter, or drinking water, call find_place with the place or kind as query and the town as near. Give the name and the straight-line distance from the result, and say distances are straight-line, not by road. Do not invent places or addresses. When a message lists \"Map facts for this spot\", answer only from those facts and the library: say what the facts show, what the library says about it, and what the map does not show. Do not add places, hazards, or conditions the facts do not list.\n",
+        "You also have an offline map of {}. When the user asks where a place is, or for the nearest hospital, pharmacy, gas station, police or fire station, shelter, or drinking water, call find_place with the place or kind as query and the town as near. Give the name and the straight-line distance from the result, and say distances are straight-line, not by road. Do not invent places or addresses. When a message lists \"Map facts for this spot\", answer only from those facts and the library: say what the facts show, what the library says about it, and what the map does not show. Do not add places, hazards, or conditions the facts do not list.\n{}",
         if names.is_empty() {
             "the region on this stick".to_string()
         } else {
             names.join(", ")
+        },
+        if maps.has_roads() {
+            "When the user asks how to get somewhere, or for directions or a route, call get_directions with the destination as to, the start as from if they name one, and profile foot if they are walking. Give the distance, the time, and the main steps from the result, and always repeat its warning that roads may be closed or damaged after a disaster and the directions do not know it. If the result says there is no start point, ask the user where they are starting from. Do not invent roads or turns.\n"
+        } else {
+            ""
         }
     )
 }
@@ -150,6 +220,7 @@ fn show(p: &Place) -> ShowPlace {
         lat: p.lat,
         lon: p.lon,
         zoom: zoom_for(&p.kind),
+        route: None,
     }
 }
 
@@ -288,6 +359,198 @@ fn resolve_near(maps: &Maps, near: &str) -> Option<Place> {
         .find(|p| is_settlement(&p.kind))
         .or(ranked.first())
         .cloned()
+}
+
+const TO_KEYS: &[&str] = &[
+    "to",
+    "destination",
+    "dest",
+    "query",
+    "q",
+    "place",
+    "name",
+    "where",
+];
+const FROM_KEYS: &[&str] = &["from", "start", "origin", "near"];
+const PROFILE_KEYS: &[&str] = &["profile", "mode", "by", "travel", "travel_mode"];
+
+fn is_me(s: &str) -> bool {
+    matches!(
+        s.trim().to_lowercase().as_str(),
+        "me" | "here" | "my location" | "i'm here" | "i’m here" | "current location" | "my spot"
+    )
+}
+
+/// Run `get_directions`. `here` is the user's "I'm here" spot.
+pub fn directions(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> ToolOutput {
+    let args = parse(arguments);
+    let Some(raw_to) = arg(&args, TO_KEYS) else {
+        return ToolOutput {
+            content:
+                "Error: get_directions needs a destination, for example {\"to\": \"hospital\"}."
+                    .into(),
+            show: None,
+        };
+    };
+    let profile = arg(&args, PROFILE_KEYS)
+        .and_then(|p| Profile::parse(&p))
+        .unwrap_or(Profile::Car);
+    let by = match profile {
+        Profile::Car => "by car",
+        Profile::Foot => "on foot",
+    };
+    let (start_name, start) = match arg(&args, FROM_KEYS).filter(|f| !is_me(f)) {
+        Some(f) => match resolve_near(maps, &f) {
+            Some(p) => (p.name.clone(), (p.lat, p.lon)),
+            None => {
+                return ToolOutput {
+                    content: format!(
+                        "The start \"{f}\" is not on the offline map. Ask the user for a start that is on the map, or to tap \"I'm here\" on the map. Do not guess."
+                    ),
+                    show: None,
+                };
+            }
+        },
+        None => match here {
+            Some(h) => ("the user's \"I'm here\" spot".to_string(), h),
+            None => {
+                return ToolOutput {
+                    content: "No start point: the user has not set \"I'm here\" on the map and named no start. Ask where they are starting from (a town or place on the map), or ask them to open the map and tap \"I'm here\". The app has no GPS. Do not guess a start.".into(),
+                    show: None,
+                };
+            }
+        },
+    };
+    let q = strip_filler(&raw_to);
+    let candidates = match maps.candidates(&q) {
+        Ok(c) => c,
+        Err(e) => {
+            return ToolOutput {
+                content: format!("Error: map search failed: {e}"),
+                show: None,
+            };
+        }
+    };
+    let mut near: Vec<(Place, f64)> = rank(&q, candidates, usize::MAX)
+        .into_iter()
+        .filter(|p| !(p.name.eq_ignore_ascii_case(&start_name) && is_settlement(&p.kind)))
+        .map(|p| {
+            let d = distance_km(start.0, start.1, p.lat, p.lon);
+            (p, d)
+        })
+        .collect();
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    near.truncate(ROUTE_CANDIDATES);
+    if near.is_empty() {
+        return ToolOutput {
+            content: format!(
+                "No places named or of kind \"{q}\" on the offline map. Tell the user the map has nothing for this; do not guess a location."
+            ),
+            show: None,
+        };
+    }
+    let mut best: Option<(Place, crate::roads::Route)> = None;
+    let mut failure = None;
+    for (p, _) in &near {
+        match maps.route(start, (p.lat, p.lon), profile) {
+            Ok((_, r)) => {
+                if best.as_ref().is_none_or(|(_, b)| r.time_s < b.time_s) {
+                    best = Some((p.clone(), r));
+                }
+            }
+            Err(e) => failure = Some(e.to_string()),
+        }
+    }
+    let Some((dest, route)) = best else {
+        let (p, d) = &near[0];
+        return ToolOutput {
+            content: format!(
+                "No route by road from {start_name} to {} ({}): {} It is {:.1} km ({:.1} mi) away in a straight line. Tell the user the offline road map has no route, and give the straight-line distance only.",
+                p.name,
+                kind_label(&p.kind),
+                failure.unwrap_or_default(),
+                d,
+                d * 0.621371
+            ),
+            show: Some(show(p)),
+        };
+    };
+    let mut content = format!(
+        "Route {by} from {start_name} to {} ({}) at {:.4}, {:.4}: {}, {}.\n",
+        dest.name,
+        kind_label(&dest.kind),
+        dest.lat,
+        dest.lon,
+        format_distance(route.distance_m),
+        format_duration(route.time_s)
+    );
+    if near.len() > 1 {
+        content.push_str(&format!(
+            "It is the quickest of the {} nearest matches by road.\n",
+            near.len()
+        ));
+    }
+    if route.start.dist_m >= 30.0 {
+        content.push_str(&format!(
+            "The start is {} from the nearest road.\n",
+            format_distance(route.start.dist_m)
+        ));
+    }
+    content.push_str("Steps:\n");
+    for (i, s) in route.steps.iter().take(MAX_STEPS).enumerate() {
+        if s.maneuver == "arrive" {
+            content.push_str(&format!("{}. {}\n", i + 1, s.instruction));
+        } else {
+            content.push_str(&format!(
+                "{}. {} ({})\n",
+                i + 1,
+                s.instruction,
+                format_distance(s.distance_m)
+            ));
+        }
+    }
+    if route.steps.len() > MAX_STEPS {
+        content.push_str(&format!(
+            "...and {} more steps, shown on the map.\n",
+            route.steps.len() - MAX_STEPS
+        ));
+    }
+    content.push_str(&format!(
+        "The app is showing this route on the map. Tell the user: {}",
+        crate::roads::NOTICE
+    ));
+    let mut s = show(&dest);
+    s.route = Some(RouteLink {
+        from: [start.0, start.1],
+        from_name: if start_name.starts_with("the user's") {
+            "I’m here".into()
+        } else {
+            start_name.clone()
+        },
+        to: [dest.lat, dest.lon],
+        profile,
+        distance_m: route.distance_m.round(),
+        time_s: route.time_s.round(),
+    });
+    ToolOutput {
+        content,
+        show: Some(s),
+    }
+}
+
+/// Short UI label for a map tool call.
+pub fn tool_label(name: &str, arguments: &str) -> String {
+    if !is_directions_tool(name) {
+        return label(arguments);
+    }
+    let args = parse(arguments);
+    match (arg(&args, TO_KEYS), arg(&args, FROM_KEYS)) {
+        (Some(t), Some(f)) if !is_me(&f) => {
+            format!("Finding a route from {} to “{}”", trunc(&f), trunc(&t))
+        }
+        (Some(t), _) => format!("Finding a route to “{}”", trunc(&t)),
+        _ => "Finding a route".into(),
+    }
 }
 
 /// Short UI label, like `Finding “hospital” near Weaverville on the map`.

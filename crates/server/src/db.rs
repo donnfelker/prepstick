@@ -879,6 +879,7 @@ mod tests {
         let old = db.with(|c| list_messages(c, "c")).unwrap();
         assert!(old[0].places.is_empty());
         let place = ShowPlace {
+            route: None,
             name: "Mercy Hospital".into(),
             kind: "hospital".into(),
             lat: 38.6,

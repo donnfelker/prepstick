@@ -73,7 +73,7 @@ A complete answer ends `... delta*, verifying, (retry, tool*, delta*, verifying)
 
 Stop = the UI aborts the fetch. The server notices the disconnect, cancels the engine request, and saves the partial reply with `status: "stopped"`.
 
-`Source` = `{ "article_id", "passage", "title", "local_link": "prep://library/<id>#<passage>", "source_url", "license", "credit" }`.
+`Source` = `{ "article_id", "passage", "title", "local_link": "prep://library/<id>#<passage>", "source_url", "license", "credit", "original_url"? }`. `original_url` (`/library/original/<id>?p=<passage>`) is there only when the article's source PDF is on the stick; see "Library originals".
 
 An answer with an empty `sources` list and an empty `places` list is a general answer from the model's training data. The UI shows a warning under it. An answer with places but no sources shows the "From the offline map" line instead. The server lists only articles whose text the model was shown (a `search_library` hit or a `read_article` result, never the rest of the article) and whose shown text the answer matches, with answer words weighted by how rare they are in the index; the list is empty when none match or the model called `no_library_match` (see `docs/decisions/2026-11-05-grounded-sources-by-shown-passages.md`). Each source links to the best matching passage.
 
@@ -99,6 +99,20 @@ When the engine is not ready: `409 { "error": { "code": "engine_not_ready" } }`.
 - `GET /api/library/articles/{id}` → `Article + "category" + "origin"` (all passages, for the reader; the UI highlights `#<passage>`). `origin` is `"library"` or `"documents"`.
 - `GET /api/library/packs` → `[PackInfo]`.
 - When the library failed to open, library and document endpoints return `503 library_unavailable` (`/api/status` shows `library.available: false` and `library.error`). Chat still works, without tools.
+
+### Library originals
+
+Source PDFs and the pictures of HTML pages are kept in each pack (`library/packs/<pack>-<date>/originals/` and `images/`, schema v3; `docs/decisions/2026-11-14-library-originals-and-images.md`). In `Article`:
+
+- `original`: `{ "pack", "path": "originals/<file>.pdf", "kind": "pdf" }`, or left out when there is none.
+- each passage: `page` (the 1-based PDF page it starts on, left out when unknown) and `images`: `[ { "path": "images/<file>", "alt", "at" } ]` (left out when empty). A picture goes before paragraph `at` of the passage text (paragraphs are separated by a blank line; `at` equal to the paragraph count means after the last one). `alt` is empty for a decorative picture.
+
+Routes (outside `/api/`, behind the same session check):
+
+- `GET /library/files/<pack>/<path>` with `<path>` = `originals/<file>.pdf` or `images/<file>.<png|jpg|jpeg|gif|webp>`: the file, `Content-Type` from that list, `Accept-Ranges: bytes` with single byte ranges (`206`, `416`), `ETag` and `If-None-Match` (`304`), `Content-Disposition: inline`. `<pack>` is a pack id from the index; the path must be one of those two folders with a plain file name (letters, digits, `.`, `_`, `-`); symlinks and any other path are `404` (a small HTML page).
+- `GET /library/original/<id>?p=<passage>` → `303 See Other` to `/library/files/<pack>/<original path>#page=<N>`, the page passage `p` starts on (no fragment without `p` or a page). `404` HTML page when the article has no PDF original. The reader's "View original page" and chat sources open this in a new tab, where the browser's own PDF viewer shows the page.
+
+The UI builds picture URLs as `/library/files/<article pack>/<image path>`.
 
 ### Hybrid search
 

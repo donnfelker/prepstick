@@ -12,7 +12,7 @@ use std::sync::Arc;
 use prepstick_library::citations::{CitationTracker, Source};
 use prepstick_library::tools::ToolOutput;
 use prepstick_library::{
-    Article, ArticleInfo, ArticleQuery, DocumentInfo, Library, PackInfo, SearchHit,
+    Article, ArticleInfo, ArticleQuery, DocumentInfo, Library, Original, PackInfo, SearchHit,
 };
 use serde_json::Value;
 
@@ -66,6 +66,14 @@ pub trait LibraryBackend: Send + Sync + 'static {
     }
     /// Browse category of one article, if it has one.
     fn article_category(&self, _id: &str) -> anyhow::Result<Option<String>> {
+        Ok(None)
+    }
+    /// The source file kept in the article's pack (a PDF), if any.
+    fn original(&self, _id: &str) -> anyhow::Result<Option<Original>> {
+        Ok(None)
+    }
+    /// The PDF page a passage of the article starts on, if known.
+    fn passage_page(&self, _id: &str, _passage: u32) -> anyhow::Result<Option<u32>> {
         Ok(None)
     }
     /// The real library, for hybrid search setup (vectors, embedding engine). Fakes
@@ -175,6 +183,12 @@ impl LibraryBackend for RealLibrary {
     }
     fn article_category(&self, id: &str) -> anyhow::Result<Option<String>> {
         Ok(self.lib.article_info(id)?.and_then(|i| i.category))
+    }
+    fn original(&self, id: &str) -> anyhow::Result<Option<Original>> {
+        self.lib.original(id)
+    }
+    fn passage_page(&self, id: &str, passage: u32) -> anyhow::Result<Option<u32>> {
+        self.lib.passage_page(id, passage)
     }
 }
 

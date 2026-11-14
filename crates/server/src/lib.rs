@@ -33,6 +33,7 @@ mod hybrid;
 pub mod judge;
 pub mod library_backend;
 mod maps_api;
+mod originals;
 mod state;
 
 pub use browse::{BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery};
@@ -362,6 +363,8 @@ fn router(state: Arc<AppState>) -> Router {
             axum::routing::put(maps_api::set_here).delete(maps_api::clear_here),
         )
         .route("/maps/{file}", get(maps_api::tile_file))
+        .route("/library/files/{pack}/{*path}", get(originals::file))
+        .route("/library/original/{id}", get(originals::original))
         .route("/api/{*rest}", axum::routing::any(api::not_found))
         .fallback(assets::serve)
         .layer(axum::middleware::from_fn_with_state(

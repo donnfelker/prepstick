@@ -412,6 +412,8 @@ fn router(state: Arc<AppState>) -> Router {
         .route("/api/about", get(api::about))
         .route("/api/maps", get(maps_api::packs))
         .route("/api/maps/places", get(maps_api::places))
+        .route("/api/maps/spot", get(maps_api::spot))
+        .route("/api/maps/route", get(maps_api::route))
         .route(
             "/api/maps/pins",
             get(maps_api::list_pins).post(maps_api::add_pin),

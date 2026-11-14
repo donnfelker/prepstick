@@ -41,10 +41,23 @@ async fn completions(State(mock): State<Arc<Mock>>, Json(body): Json<Value>) -> 
         .as_array()
         .is_some_and(|m| m.iter().any(|m| m["role"] == "tool"));
     let mut events = Vec::new();
+    let wants_route = body["messages"]
+        .as_array()
+        .and_then(|m| m.iter().rev().find(|m| m["role"] == "user"))
+        .and_then(|m| m["content"].as_str())
+        .is_some_and(|c| c.contains("drive"));
     if !has_tool_result && body.get("tools").is_some() {
+        let (name, args) = if wants_route {
+            ("get_directions", "{\"to\":\"Second Street end\"}")
+        } else {
+            (
+                "find_place",
+                "{\"query\":\"hospital\",\"near\":\"Weaverville\"}",
+            )
+        };
         events.push(chunk(
             json!({ "tool_calls": [{ "index": 0, "id": "call_map", "type": "function",
-                "function": { "name": "find_place", "arguments": "{\"query\":\"hospital\",\"near\":\"Weaverville\"}" } }] }),
+                "function": { "name": name, "arguments": args } }] }),
             None,
         ));
         events.push(chunk(json!({}), Some("tool_calls")));
@@ -122,6 +135,11 @@ struct H {
 
 impl H {
     async fn new(with_maps: bool) -> Self {
+        Self::build(with_maps, |_| {}).await
+    }
+
+    /// `prepare` runs on the stick folder before the server starts.
+    async fn build(with_maps: bool, prepare: impl FnOnce(&Path)) -> Self {
         let (mock_url, mock) = start_mock().await;
         let dir = tempfile::tempdir().unwrap();
         let stick = dir.path().join("stick");
@@ -130,6 +148,7 @@ impl H {
         } else {
             Vec::new()
         };
+        prepare(&stick);
         let (etx, erx) = watch::channel(EngineState::Ready {
             model_id: "test-model".into(),
             backend: EngineBackend::CpuAvx2,
@@ -350,6 +369,199 @@ async fn regions_status_and_place_search() {
         .json(reqwest::Method::GET, "/api/maps/places?q=", None)
         .await;
     assert_eq!(hits, json!([]));
+}
+
+#[tokio::test]
+async fn spot_lists_nearby_and_safety_places() {
+    let h = H::new(true).await;
+    let (s, v) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/maps/spot?lat=35.60&lon=-82.551",
+            None,
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["region"], "Test County, NC");
+    assert_eq!(v["nearby"][0]["name"], "Asheville");
+    assert!(v["nearby"][0]["distance_km"].as_f64().unwrap() < 1.0);
+    assert_eq!(v["nearest"]["hospital"]["name"], "Mission Hospital");
+    assert_eq!(v["nearest"]["hospital"]["direction"], "south");
+    assert_eq!(v["nearest"]["settlement"]["name"], "Asheville");
+    assert!(v["nearest"].get("shelter").is_none());
+    for bad in [
+        "/api/maps/spot",
+        "/api/maps/spot?lat=95&lon=0",
+        "/api/maps/spot?lat=x&lon=1",
+    ] {
+        let (s, _) = h.json(reqwest::Method::GET, bad, None).await;
+        assert_eq!(s, 400, "{bad}");
+    }
+}
+
+/// Two streets near Asheville meeting at a corner: Main (east-west) and Second
+/// (north from Main's east end).
+fn write_roads(stick: &Path) {
+    use prepstick_maps::roads::RoadBuilder;
+    let tags = |kv: &[(&str, &str)]| -> Vec<(String, String)> {
+        kv.iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let mut b = RoadBuilder::new();
+    b.add_way(
+        &tags(&[("highway", "residential"), ("name", "Main Street")]),
+        &[(1, 35.60, -82.56), (2, 35.60, -82.55), (3, 35.60, -82.54)],
+    );
+    b.add_way(
+        &tags(&[("highway", "residential"), ("name", "Second Street")]),
+        &[(3, 35.60, -82.54), (4, 35.61, -82.54)],
+    );
+    let (bytes, _) = b.finish([-82.9, 35.4, -82.2, 35.9], "2026-11-14").unwrap();
+    std::fs::write(stick.join("maps").join("roads-test.bin"), bytes).unwrap();
+}
+
+#[tokio::test]
+async fn route_endpoint() {
+    let h = H::new(true).await;
+    // No road graph yet.
+    let (s, v) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/maps/route?from=35.6,-82.555&to=35.609,-82.54",
+            None,
+        )
+        .await;
+    assert_eq!((s, v["error"]["code"].as_str()), (404, Some("no_roads")));
+
+    let h2 = H::build(true, write_roads).await;
+    let (s, st) = h2.json(reqwest::Method::GET, "/api/status", None).await;
+    assert_eq!(s, 200);
+    assert_eq!(st["maps"]["regions"][0]["directions"], true);
+    let (s, v) = h2
+        .json(
+            reqwest::Method::GET,
+            "/api/maps/route?from=35.6001,-82.555&to=35.609,-82.5401&profile=car",
+            None,
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["region"], "test");
+    assert_eq!(v["profile"], "car");
+    assert!(v["distance_m"].as_f64().unwrap() > 1000.0);
+    assert!(v["time_s"].as_f64().unwrap() > 0.0);
+    assert!(v["line"].as_array().unwrap().len() >= 3);
+    let steps = v["steps"].as_array().unwrap();
+    assert_eq!(steps[0]["instruction"], "Head east on Main Street");
+    assert_eq!(steps[1]["instruction"], "Turn left onto Second Street");
+    assert_eq!(steps.last().unwrap()["maneuver"], "arrive");
+    assert!(v["notice"].as_str().unwrap().contains("closed or damaged"));
+    // Walking works too.
+    let (s, v) = h2
+        .json(
+            reqwest::Method::GET,
+            "/api/maps/route?from=35.6001,-82.555&to=35.609,-82.5401&profile=foot",
+            None,
+        )
+        .await;
+    assert_eq!((s, v["profile"].as_str()), (200, Some("foot")));
+    // Bad input and points the graph cannot reach.
+    for (path, status) in [
+        ("/api/maps/route?from=35.6,-82.55", 400),
+        ("/api/maps/route?from=35.6,-82.55&to=x", 400),
+        (
+            "/api/maps/route?from=35.6,-82.55&to=35.61,-82.54&profile=boat",
+            400,
+        ),
+        ("/api/maps/route?from=35.85,-82.3&to=35.61,-82.54", 422),
+        ("/api/maps/route?from=40,-80&to=35.61,-82.54", 404),
+    ] {
+        let (s, v) = h2.json(reqwest::Method::GET, path, None).await;
+        assert_eq!(s, status, "{path}: {v}");
+    }
+}
+
+#[tokio::test]
+async fn chat_get_directions_links_the_route() {
+    let h = H::build(true, |stick| {
+        write_roads(stick);
+        // A destination on the road graph.
+        let g = GazetteerWriter::create(&stick.join("maps").join("gazetteer-test.sqlite")).unwrap();
+        g.add("Second Street End", "locality", 35.6095, -82.5401)
+            .unwrap();
+        g.add("Asheville", "city", 35.5951, -82.5515).unwrap();
+        g.finish().unwrap();
+    })
+    .await;
+    let (s, _) = h
+        .json(
+            reqwest::Method::PUT,
+            "/api/maps/here",
+            Some(json!({ "lat": 35.6001, "lon": -82.555 })),
+        )
+        .await;
+    assert_eq!(s, 200);
+    let (_, chat) = h
+        .json(reqwest::Method::POST, "/api/chats", Some(json!({})))
+        .await;
+    let id = chat["id"].as_str().unwrap();
+    let r = h
+        .client
+        .post(format!("{}/api/chats/{id}/messages", h.base))
+        .header("X-Prepstick-Token", TOKEN)
+        .json(&json!({ "content": "How do I drive to the end of Second Street?" }))
+        .send()
+        .await
+        .unwrap();
+    let events = parse_sse(&r.text().await.unwrap());
+    let tool = events
+        .iter()
+        .find(|(n, _)| n == "tool")
+        .expect("tool event");
+    assert_eq!(tool.1["name"], "get_directions");
+    assert_eq!(tool.1["label"], "Finding a route to “Second Street end”");
+    let show = events
+        .iter()
+        .find(|(n, _)| n == "show_place")
+        .expect("show_place");
+    assert_eq!(show.1["name"], "Second Street End");
+    assert_eq!(show.1["route"]["profile"], "car");
+    assert_eq!(show.1["route"]["from_name"], "I’m here");
+    assert!((show.1["route"]["from"][0].as_f64().unwrap() - 35.6001).abs() < 1e-6);
+
+    {
+        let reqs = h.mock.requests.lock().unwrap();
+        let names: Vec<&str> = reqs[0]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["function"]["name"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"get_directions"), "{names:?}");
+        let tool_msg = reqs[1]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["role"] == "tool")
+            .unwrap();
+        let content = tool_msg["content"].as_str().unwrap();
+        assert!(
+            content.contains("Turn left onto Second Street"),
+            "{content}"
+        );
+        assert!(content.contains("closed or damaged"), "{content}");
+    }
+
+    // Saved with the answer, so the link survives a reload.
+    let (_, msgs) = h
+        .json(
+            reqwest::Method::GET,
+            &format!("/api/chats/{id}/messages"),
+            None,
+        )
+        .await;
+    let answer = msgs.as_array().unwrap().last().unwrap();
+    assert_eq!(answer["places"][0]["route"]["profile"], "car");
 }
 
 #[tokio::test]

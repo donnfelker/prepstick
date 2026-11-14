@@ -1,5 +1,7 @@
 // prep:// links and hash routes.
 
+import { parsePoint, type Endpoint, type Profile } from './directions';
+
 /** `prep://library/<id>#<passage>` → `#/library/<id>?p=<passage>`. Returns null if not a prep link. */
 export function rewritePrepLink(href: string): string | null {
   const m = /^prep:\/\/library\/([A-Za-z0-9_-]+)\/?(?:#(\d+))?$/.exec(href.trim());
@@ -115,6 +117,8 @@ export interface MapFocus {
   zoom: number | null;
   /** Label for a marker at lat/lon. */
   label: string;
+  /** Open directions for this route (from a chat answer). */
+  route?: { from: Endpoint; to: Endpoint; profile: Profile } | null;
 }
 
 function num(v: string | null, min: number, max: number): number | null {
@@ -127,11 +131,21 @@ function mapFocusFromParams(p: URLSearchParams): MapFocus {
   const lat = num(p.get('lat'), -90, 90);
   const lon = num(p.get('lon'), -180, 180);
   const both = lat !== null && lon !== null;
+  const from = parsePoint(p.get('from'));
+  const to = parsePoint(p.get('to'));
   return {
     lat: both ? lat : null,
     lon: both ? lon : null,
     zoom: num(p.get('z'), 0, 22),
     label: (p.get('name') ?? '').slice(0, 200),
+    route:
+      from && to
+        ? {
+            from: { ...from, label: (p.get('fname') ?? 'Start').slice(0, 200) },
+            to: { ...to, label: (p.get('tname') ?? 'Destination').slice(0, 200) },
+            profile: p.get('profile') === 'foot' ? 'foot' : 'car',
+          }
+        : undefined,
   };
 }
 

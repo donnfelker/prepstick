@@ -4,6 +4,7 @@
 import { api, ApiError, isAbort } from './api';
 import { app } from './app.svelte';
 import { applyCheckEvent, type CheckStage } from './answer';
+import { mergePlaces } from './directions';
 import type { Message, MessageStatus, Source } from './types';
 
 export interface UiMessage extends Message {
@@ -100,9 +101,7 @@ export class ChatSession {
             app.panel = { articleId: ev.data.article_id, passage: ev.data.passage ?? null };
             break;
           case 'show_place':
-            if (!(m.places ?? []).some((p) => p.lat === ev.data.lat && p.lon === ev.data.lon && p.name === ev.data.name)) {
-              m.places = [...(m.places ?? []), ev.data];
-            }
+            m.places = mergePlaces([...(m.places ?? []), ev.data]);
             break;
           case 'delta':
           case 'verifying':

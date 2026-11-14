@@ -9,23 +9,27 @@
 //!   and elevation under the cursor
 //! - `overlays-<region>.pmtiles`: flood zones, shelters, hospitals, water (vector)
 //! - `gazetteer-<region>.sqlite`: place names (FTS5)
+//! - `roads-<region>.bin`: road graph for offline directions (optional, see [`roads`])
 //! - `region-<region>.json`: display name, build date, sources (optional)
 //!
 //! `ATTRIBUTION.md` in the folder lists data credits.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
 pub mod gazetteer;
 pub mod pins;
 pub mod pmtiles;
+pub mod roads;
 pub mod tools;
 
 pub use gazetteer::{Gazetteer, GazetteerWriter, Place};
 pub use pins::{Here, Pin, PinFile, PinInput};
-pub use tools::ShowPlace;
+pub use roads::{Profile, RoadGraph, Route, RouteError};
+pub use tools::{RouteLink, ShowPlace};
 
 /// Layer kinds, in drawing order.
 pub const LAYER_KINDS: &[&str] = &["basemap", "hillshade", "contours", "overlays"];
@@ -55,6 +59,12 @@ pub struct GazetteerInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RoadsInfo {
+    pub file: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RegionPack {
     pub id: String,
     pub name: String,
@@ -64,6 +74,8 @@ pub struct RegionPack {
     pub center: Option<[f64; 2]>,
     pub layers: Vec<Layer>,
     pub gazetteer: Option<GazetteerInfo>,
+    /// Road graph for directions, when the pack has one.
+    pub roads: Option<RoadsInfo>,
     pub size_bytes: u64,
     pub attribution: Vec<String>,
 }
@@ -83,9 +95,42 @@ pub struct Maps {
     dir: PathBuf,
     regions: Vec<RegionPack>,
     gazetteers: Vec<Gazetteer>,
+    roads: Vec<RoadsSlot>,
     /// Files that could not be read, as `file: reason`.
     pub problems: Vec<String>,
 }
+
+/// A road graph file, loaded on the first route request (it takes RAM).
+struct RoadsSlot {
+    region: String,
+    path: PathBuf,
+    graph: OnceLock<Result<Arc<RoadGraph>, String>>,
+}
+
+/// Why a route could not be made.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RouteFailure {
+    /// No region with a road graph holds both points.
+    NoRoads,
+    /// The graph file could not be read.
+    Load(String),
+    Route(RouteError),
+}
+
+impl std::fmt::Display for RouteFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoRoads => {
+                f.write_str("The offline road map on this stick does not cover both points.")
+            }
+            Self::Load(e) => write!(f, "The road map could not be read: {e}"),
+            Self::Route(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+/// How far (degrees) past a region's bounds a route end may sit.
+const ROUTE_MARGIN_DEG: f64 = 0.02;
 
 fn region<'a>(regions: &'a mut BTreeMap<String, RegionPack>, id: &str) -> &'a mut RegionPack {
     regions.entry(id.to_string()).or_insert_with(|| RegionPack {
@@ -96,6 +141,7 @@ fn region<'a>(regions: &'a mut BTreeMap<String, RegionPack>, id: &str) -> &'a mu
         center: None,
         layers: Vec::new(),
         gazetteer: None,
+        roads: None,
         size_bytes: 0,
         attribution: vec![OSM_ATTRIBUTION.to_string()],
     })
@@ -124,6 +170,7 @@ impl Maps {
             dir: dir.to_path_buf(),
             regions: Vec::new(),
             gazetteers: Vec::new(),
+            roads: Vec::new(),
             problems: Vec::new(),
         }
     }
@@ -170,6 +217,22 @@ impl Maps {
                             max_zoom: h.max_zoom,
                             tile_type: h.tile_type,
                             bounds: h.bounds,
+                        });
+                    }
+                    Err(e) => maps.problems.push(format!("{file}: {e}")),
+                },
+                ("bin", "roads") => match roads::check_header(path) {
+                    Ok(()) => {
+                        let r = region(&mut regions, id);
+                        r.size_bytes += size;
+                        r.roads = Some(RoadsInfo {
+                            file: file.to_string(),
+                            size_bytes: size,
+                        });
+                        maps.roads.push(RoadsSlot {
+                            region: id.to_string(),
+                            path: path.clone(),
+                            graph: OnceLock::new(),
                         });
                     }
                     Err(e) => maps.problems.push(format!("{file}: {e}")),
@@ -250,6 +313,60 @@ impl Maps {
     }
 
     /// True when place search (and the `find_place` tool) can work.
+    /// True when directions can work (some region has a road graph).
+    pub fn has_roads(&self) -> bool {
+        !self.roads.is_empty()
+    }
+
+    /// The road graph of a region, loaded on first use.
+    pub fn road_graph(&self, region: &str) -> Option<Result<Arc<RoadGraph>, String>> {
+        let slot = self.roads.iter().find(|s| s.region == region)?;
+        Some(
+            slot.graph
+                .get_or_init(|| {
+                    RoadGraph::open(&slot.path)
+                        .map(Arc::new)
+                        .map_err(|e| format!("{e:#}"))
+                })
+                .clone(),
+        )
+    }
+
+    /// Route between two (lat, lon) points in the first region whose road graph
+    /// covers both. Returns the region id with the route.
+    pub fn route(
+        &self,
+        from: (f64, f64),
+        to: (f64, f64),
+        profile: Profile,
+    ) -> Result<(String, Route), RouteFailure> {
+        let inside = |b: [f64; 4], (lat, lon): (f64, f64)| {
+            lon >= b[0] - ROUTE_MARGIN_DEG
+                && lat >= b[1] - ROUTE_MARGIN_DEG
+                && lon <= b[2] + ROUTE_MARGIN_DEG
+                && lat <= b[3] + ROUTE_MARGIN_DEG
+        };
+        let mut last = RouteFailure::NoRoads;
+        for slot in &self.roads {
+            let graph = match self.road_graph(&slot.region) {
+                Some(Ok(g)) => g,
+                Some(Err(e)) => {
+                    last = RouteFailure::Load(e);
+                    continue;
+                }
+                None => continue,
+            };
+            if !(inside(graph.bounds, from) && inside(graph.bounds, to)) {
+                continue;
+            }
+            match graph.route(from, to, profile) {
+                Ok(r) => return Ok((slot.region.clone(), r)),
+                Err(e) => last = RouteFailure::Route(e),
+            }
+        }
+        Err(last)
+    }
+
     pub fn has_gazetteer(&self) -> bool {
         !self.gazetteers.is_empty()
     }
@@ -304,6 +421,123 @@ impl Maps {
         v.truncate(limit);
         Ok(v)
     }
+
+    /// Places of the given kinds (any kind when empty) nearest to a point, across
+    /// every region, closest first, with distance and direction from the point.
+    pub fn nearest(
+        &self,
+        lat: f64,
+        lon: f64,
+        kinds: &[&str],
+        limit: usize,
+    ) -> anyhow::Result<Vec<NearPlace>> {
+        let mut all = Vec::new();
+        for g in &self.gazetteers {
+            // A few extra: the same place mapped as a node and an area is one place.
+            all.extend(g.nearest(lat, lon, kinds, limit * 2 + 2)?);
+        }
+        let mut v: Vec<NearPlace> = all
+            .into_iter()
+            .map(|p| NearPlace::from_point(p, lat, lon))
+            .collect();
+        v.sort_by(|a, b| a.distance_km.total_cmp(&b.distance_km));
+        let mut seen = std::collections::HashSet::new();
+        v.retain(|p| seen.insert((p.name.to_lowercase(), p.kind.clone())));
+        v.truncate(limit);
+        Ok(v)
+    }
+
+    /// What the map knows near a point, for "Ask about this spot": the closest
+    /// places of any kind and the nearest settlement and safety places.
+    pub fn spot(&self, lat: f64, lon: f64) -> anyhow::Result<Spot> {
+        let region = self
+            .regions
+            .iter()
+            .find(|r| {
+                r.bounds
+                    .is_some_and(|b| lon >= b[0] && lat >= b[1] && lon <= b[2] && lat <= b[3])
+            })
+            .map(|r| r.name.clone());
+        let mut nearby = self.nearest(lat, lon, &[], SPOT_NEARBY)?;
+        nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
+        let mut nearest = BTreeMap::new();
+        for (key, kinds) in SPOT_KINDS {
+            if let Some(p) = self.nearest(lat, lon, kinds, 1)?.into_iter().next() {
+                nearest.insert(*key, p);
+            }
+        }
+        Ok(Spot {
+            lat,
+            lon,
+            region,
+            nearby,
+            nearest,
+        })
+    }
+}
+
+/// Closest places of any kind listed for a spot.
+pub const SPOT_NEARBY: usize = 6;
+/// Only places this close count as "nearby".
+pub const SPOT_NEARBY_KM: f64 = 8.0;
+/// Nearest place of each of these groups is listed for a spot.
+pub const SPOT_KINDS: &[(&str, &[&str])] = &[
+    (
+        "settlement",
+        &[
+            "city",
+            "town",
+            "village",
+            "hamlet",
+            "suburb",
+            "neighbourhood",
+        ],
+    ),
+    ("hospital", &["hospital"]),
+    ("shelter", &["shelter"]),
+    ("drinking_water", &["drinking_water"]),
+    ("fire_station", &["fire_station"]),
+    ("police", &["police"]),
+    ("pharmacy", &["pharmacy"]),
+];
+
+/// A place with its straight-line distance and direction from a point.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NearPlace {
+    pub name: String,
+    pub kind: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub distance_km: f64,
+    /// Compass direction from the point to the place: "north", "southwest", ...
+    pub direction: &'static str,
+}
+
+impl NearPlace {
+    fn from_point(p: Place, lat: f64, lon: f64) -> Self {
+        let d = gazetteer::distance_km(lat, lon, p.lat, p.lon);
+        let direction = gazetteer::compass(gazetteer::bearing_deg(lat, lon, p.lat, p.lon));
+        Self {
+            name: p.name,
+            kind: p.kind,
+            lat: p.lat,
+            lon: p.lon,
+            distance_km: (d * 100.0).round() / 100.0,
+            direction,
+        }
+    }
+}
+
+/// `GET /api/maps/spot`: map facts near a point.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Spot {
+    pub lat: f64,
+    pub lon: f64,
+    /// The region whose bounds hold the point, if any.
+    pub region: Option<String>,
+    pub nearby: Vec<NearPlace>,
+    /// Keys from [`SPOT_KINDS`]; a group with no place on the map is left out.
+    pub nearest: BTreeMap<&'static str, NearPlace>,
 }
 
 #[cfg(test)]
@@ -420,6 +654,153 @@ mod tests {
     }
 
     #[test]
+    fn spot_lists_nearest_places_and_safety_places() {
+        let (_d, maps) = fixture();
+        // Just north of downtown Asheville.
+        let s = maps.spot(35.60, -82.551).unwrap();
+        assert_eq!(s.region.as_deref(), Some("Test County"));
+        assert_eq!(s.nearby[0].name, "Asheville");
+        assert!(s.nearby[0].distance_km < 1.0);
+        assert!(s.nearby.iter().all(|p| p.distance_km <= SPOT_NEARBY_KM));
+        // The node and the area of Mission Hospital are one place.
+        assert_eq!(
+            s.nearby
+                .iter()
+                .filter(|p| p.name == "Mission Hospital")
+                .count(),
+            1
+        );
+        let h = &s.nearest["hospital"];
+        assert_eq!(h.name, "Mission Hospital");
+        assert_eq!(h.direction, "south");
+        assert_eq!(s.nearest["settlement"].name, "Asheville");
+        assert_eq!(s.nearest["pharmacy"].name, "Weaverville Pharmacy");
+        assert!(!s.nearest.contains_key("shelter"));
+        // Outside every region: no region, places still listed by distance.
+        let far = maps.spot(36.5, -82.5).unwrap();
+        assert!(far.region.is_none());
+        assert!(far.nearby.is_empty());
+        assert_eq!(far.nearest["settlement"].name, "Weaverville");
+    }
+
+    #[test]
+    fn routes_through_the_region_road_graph() {
+        let (d, maps) = fixture();
+        assert!(!maps.has_roads());
+        assert_eq!(
+            maps.route((35.6, -82.55), (35.61, -82.53), Profile::Car),
+            Err(RouteFailure::NoRoads)
+        );
+        std::fs::write(d.path().join("roads-test.bin"), roads::tests::town_bytes()).unwrap();
+        std::fs::write(d.path().join("roads-broken.bin"), b"PSROADS1 not gzip").unwrap();
+        std::fs::write(d.path().join("roads-junk.bin"), b"junk").unwrap();
+        let maps = Maps::open(d.path()).unwrap();
+        assert!(maps.has_roads());
+        let r = maps.regions().iter().find(|r| r.id == "test").unwrap();
+        assert_eq!(r.roads.as_ref().unwrap().file, "roads-test.bin");
+        assert!(
+            maps.problems
+                .iter()
+                .any(|p| p.starts_with("roads-junk.bin"))
+        );
+        let (region, route) = maps
+            .route((35.6002, -82.5501), (35.61, -82.531), Profile::Car)
+            .unwrap();
+        assert_eq!(region, "test");
+        assert!(route.distance_m > 2000.0);
+        // Loaded once, then reused.
+        let g1 = maps.road_graph("test").unwrap().unwrap();
+        let g2 = maps.road_graph("test").unwrap().unwrap();
+        assert!(Arc::ptr_eq(&g1, &g2));
+        // A damaged file is reported when used; another region still routes.
+        assert!(maps.road_graph("broken").unwrap().is_err());
+        // Outside every graph.
+        assert_eq!(
+            maps.route((40.0, -80.0), (35.61, -82.531), Profile::Foot),
+            Err(RouteFailure::Load(
+                maps.road_graph("broken").unwrap().unwrap_err()
+            ))
+        );
+        assert!(maps.road_graph("nope").is_none());
+    }
+
+    #[test]
+    fn get_directions_routes_to_the_nearest_match() {
+        let (d, _) = fixture();
+        std::fs::write(d.path().join("roads-test.bin"), roads::tests::town_bytes()).unwrap();
+        let maps = Maps::open(d.path()).unwrap();
+        let here = Some((35.6002, -82.5501));
+        let out = tools::directions(&maps, r#"{"to":"nearest hospital"}"#, here);
+        assert!(
+            out.content.starts_with("Route by car from the user's"),
+            "{}",
+            out.content
+        );
+        assert!(out.content.contains("Mission Hospital"), "{}", out.content);
+        assert!(out.content.contains("Steps:\n1. Head"), "{}", out.content);
+        assert!(out.content.contains(roads::NOTICE));
+        let show = out.show.unwrap();
+        assert_eq!(show.name, "Mission Hospital");
+        let link = show.route.unwrap();
+        assert_eq!(link.from, [35.6002, -82.5501]);
+        assert_eq!(link.from_name, "I’m here");
+        assert_eq!(link.profile, Profile::Car);
+        assert!(link.distance_m > 0.0 && link.time_s > 0.0);
+        // On foot, from a named start.
+        let out = tools::directions(
+            &maps,
+            r#"{"to":"Mission Hospital","from":"Asheville","profile":"foot"}"#,
+            None,
+        );
+        assert!(
+            out.content.starts_with("Route on foot from Asheville"),
+            "{}",
+            out.content
+        );
+        // No start at all: ask, do not guess.
+        let out = tools::directions(&maps, r#"{"to":"hospital"}"#, None);
+        assert!(out.content.starts_with("No start point"), "{}", out.content);
+        assert!(out.show.is_none());
+        let out = tools::directions(&maps, r#"{"to":"hospital","from":"me"}"#, None);
+        assert!(out.content.starts_with("No start point"));
+        let out = tools::directions(&maps, r#"{"to":"hospital","from":"Atlantis"}"#, None);
+        assert!(
+            out.content.contains("not on the offline map"),
+            "{}",
+            out.content
+        );
+        let out = tools::directions(&maps, r#"{"to":"volcano"}"#, here);
+        assert!(out.content.starts_with("No places"));
+        // Too far from the road graph: straight-line distance only.
+        let out = tools::directions(
+            &maps,
+            r#"{"to":"Mission Hospital","from":"Black Mountain"}"#,
+            None,
+        );
+        assert!(
+            out.content.starts_with("No route by road"),
+            "{}",
+            out.content
+        );
+        assert!(out.show.unwrap().route.is_none());
+        let out = tools::directions(&maps, "{}", here);
+        assert!(out.content.starts_with("Error"));
+        assert!(tools::is_map_tool("get_directions"));
+        assert!(tools::is_directions_tool("get-directions"));
+        assert_eq!(
+            tools::tool_label("get_directions", r#"{"to":"hospital"}"#),
+            "Finding a route to “hospital”"
+        );
+        assert_eq!(
+            tools::tool_label("find_place", r#"{"query":"hospital"}"#),
+            "Finding “hospital” on the map"
+        );
+        let prompt = tools::system_prompt(&maps);
+        assert!(prompt.contains("call get_directions"), "{prompt}");
+        assert!(prompt.contains("closed or damaged"));
+    }
+
+    #[test]
     fn missing_folder_is_empty() {
         let maps = Maps::open(Path::new("/no/such/folder")).unwrap();
         assert!(maps.is_empty() && !maps.has_gazetteer());
@@ -469,7 +850,16 @@ mod tests {
             tools::label(r#"{"query":"hospital","near":"Weaverville"}"#),
             "Finding “hospital” near Weaverville on the map"
         );
-        let defs = tools::definitions();
+        let defs = tools::definitions(false);
         assert_eq!(defs[0]["function"]["name"], "find_place");
+        assert_eq!(defs.as_array().unwrap().len(), 1);
+        assert_eq!(
+            tools::definitions(true)[1]["function"]["name"],
+            "get_directions"
+        );
+        // Spot questions are answered only from the facts given.
+        let prompt = tools::system_prompt(&maps);
+        assert!(prompt.contains("Map facts for this spot"), "{prompt}");
+        assert!(prompt.contains("answer only from those facts and the library"));
     }
 }

@@ -321,6 +321,8 @@ export interface MapRegion {
   center: [number, number] | null;
   layers: MapLayer[];
   gazetteer: { file: string; size_bytes: number; place_count: number } | null;
+  /** Road graph for directions. Older servers omit it. */
+  roads?: { file: string; size_bytes: number } | null;
   size_bytes: number;
   attribution: string[];
 }
@@ -362,6 +364,26 @@ export interface PinFile {
   here: Here | null;
 }
 
+/** A place with straight-line distance and compass direction from a point. */
+export interface NearPlace {
+  name: string;
+  kind: string;
+  lat: number;
+  lon: number;
+  distance_km: number;
+  direction: string;
+}
+
+/** GET /api/maps/spot */
+export interface SpotResponse {
+  lat: number;
+  lon: number;
+  region: string | null;
+  nearby: NearPlace[];
+  /** settlement, hospital, shelter, drinking_water, fire_station, police, pharmacy (missing when none). */
+  nearest: Record<string, NearPlace>;
+}
+
 /** Sent when the model calls find_place: open the map here. */
 export interface ShowPlace {
   name: string;
@@ -369,4 +391,14 @@ export interface ShowPlace {
   lat: number;
   lon: number;
   zoom: number;
+  /** Set by get_directions: link to the route instead of the place. */
+  route?: {
+    /** [lat, lon] */
+    from: [number, number];
+    from_name: string;
+    to: [number, number];
+    profile: 'car' | 'foot';
+    distance_m: number;
+    time_s: number;
+  } | null;
 }

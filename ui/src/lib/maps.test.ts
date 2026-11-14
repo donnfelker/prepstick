@@ -3,6 +3,7 @@ import { decodeTerrainRgb, ElevationSampler, formatElevation, tilePixel } from '
 import { buildStyle, DEFAULT_TOGGLES, glyphsUrl, pmtilesUrl, toggleLayerIds } from './mapstyle';
 import { mapHref, parseHash } from './links';
 import type { MapRegion } from './types';
+import type { FeatureCollection } from 'geojson';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 
 const region: MapRegion = {
@@ -83,6 +84,38 @@ describe('map style', () => {
       for (const id of toggleLayerIds([region], t)) expect(ids.has(id)).toBe(true);
     }
     expect(ids.has('pins') && ids.has('here') && ids.has('focus')).toBe(true);
+  });
+
+  it('draws the ruler and the route above the map and below the pins', () => {
+    const ruler: FeatureCollection = {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', geometry: { type: 'LineString', coordinates: [[-82.55, 35.6], [-82.54, 35.6]] }, properties: {} },
+        { type: 'Feature', geometry: { type: 'Point', coordinates: [-82.54, 35.6] }, properties: { label: '0.56 mi (0.90 km)' } },
+      ],
+    };
+    const s = buildStyle({
+      origin: 'http://127.0.0.1:4321',
+      basePath: '/',
+      regions: [region],
+      theme: 'light',
+      toggles: DEFAULT_TOGGLES,
+      pins: empty,
+      here: empty,
+      focus: empty,
+      ruler,
+      route: empty,
+    });
+    expect(validateStyleMin(s).map((e) => e.message)).toEqual([]);
+    expect(s.sources.ruler).toMatchObject({ type: 'geojson', data: ruler });
+    // Without them, the sources still exist (empty) so the page can fill them later.
+    expect(style.sources.ruler).toMatchObject({ type: 'geojson' });
+    expect(style.sources.route).toMatchObject({ type: 'geojson' });
+    const order = s.layers.map((l) => l.id);
+    for (const id of ['route-line', 'ruler-line', 'ruler-labels']) {
+      expect(order.indexOf(id)).toBeGreaterThan(order.indexOf('roads-test'));
+      expect(order.indexOf(id)).toBeLessThan(order.indexOf('pins'));
+    }
   });
 
   it('builds a dark style too', () => {

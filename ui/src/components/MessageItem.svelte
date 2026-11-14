@@ -16,6 +16,7 @@
     verificationText,
   } from '../lib/answer';
   import { mapHref } from '../lib/links';
+  import { mergePlaces, placeHref, placeLinkText } from '../lib/directions';
   import { photoUrl } from '../lib/photos';
 
   let {
@@ -93,11 +94,9 @@
         <div class="mapsource" role="note" aria-label={MAP_SOURCE_LABEL}>
           <p class="label"><Icon name="map" size={16} />{MAP_SOURCE_LABEL}</p>
           <ul class="places">
-            {#each message.places as place, i (i)}
+            {#each mergePlaces(message.places) as place, i (i)}
               <li>
-                <a class="btn small" href={mapHref({ lat: place.lat, lon: place.lon, zoom: place.zoom, label: place.name })}>
-                  Show {place.name} on the map
-                </a>
+                <a class="btn small" href={placeHref(place, mapHref)}>{placeLinkText(place)}</a>
               </li>
             {/each}
           </ul>

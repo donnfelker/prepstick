@@ -737,7 +737,8 @@ impl Job {
                 .await;
                 if crate::maps_api::is_map_tool(&call.name) {
                     let (content, show) =
-                        crate::maps_api::find_place(&self.state, &call.arguments).await;
+                        crate::maps_api::run_map_tool(&self.state, &call.name, &call.arguments)
+                            .await;
                     if let Some(place) = show {
                         if let Ok(mut p) = self.places.lock()
                             && !p.contains(&place)

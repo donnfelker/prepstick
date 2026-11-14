@@ -71,6 +71,7 @@ pub fn status(state: &AppState) -> Value {
                 "name": r.name,
                 "layers": r.layers.iter().map(|l| l.kind.as_str()).collect::<Vec<_>>(),
                 "places": r.gazetteer.is_some(),
+                "directions": r.roads.is_some(),
                 "size_bytes": r.size_bytes,
             })).collect::<Vec<_>>(),
             "error": Value::Null,
@@ -136,6 +137,91 @@ pub async fn places(State(state): S, ApiQuery(q): ApiQuery<PlaceQuery>) -> ApiRe
     .await
     .map_err(ApiError::internal)??;
     Ok(Json(out))
+}
+
+// ---------- ask about this spot ----------
+
+#[derive(Deserialize)]
+pub struct SpotQuery {
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+}
+
+/// `GET /api/maps/spot?lat&lon`: nearest places and safety places for "Ask about
+/// this spot". Elevation and overlay hits come from the tiles in the browser.
+pub async fn spot(State(state): S, ApiQuery(q): ApiQuery<SpotQuery>) -> ApiResult<Json<Value>> {
+    let m = maps(&state)?;
+    let (Some(lat), Some(lon)) = (q.lat, q.lon) else {
+        return Err(ApiError::bad_request("lat and lon are required."));
+    };
+    if !prepstick_maps::pins::valid_point(lat, lon) {
+        return Err(ApiError::bad_request("lat or lon is out of range."));
+    }
+    let out = tokio::task::spawn_blocking(move || m.spot(lat, lon))
+        .await
+        .map_err(ApiError::internal)??;
+    Ok(Json(json!(out)))
+}
+
+// ---------- directions ----------
+
+#[derive(Deserialize)]
+pub struct RouteQuery {
+    /// `lat,lon`
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// `car` (default) or `foot`.
+    pub profile: Option<String>,
+}
+
+/// `"35.6,-82.55"` → (lat, lon).
+pub fn parse_point(s: &str) -> Option<(f64, f64)> {
+    let (a, b) = s.split_once(',')?;
+    let (lat, lon) = (a.trim().parse::<f64>().ok()?, b.trim().parse::<f64>().ok()?);
+    prepstick_maps::pins::valid_point(lat, lon).then_some((lat, lon))
+}
+
+fn route_error(e: &prepstick_maps::RouteFailure) -> ApiError {
+    use prepstick_maps::RouteFailure;
+    match e {
+        RouteFailure::NoRoads => ApiError::new(StatusCode::NOT_FOUND, "no_roads", e.to_string()),
+        RouteFailure::Load(_) => ApiError::internal(e.to_string()),
+        RouteFailure::Route(_) => {
+            ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "no_route", e.to_string())
+        }
+    }
+}
+
+/// `GET /api/maps/route?from=lat,lon&to=lat,lon&profile=car|foot`: turn-by-turn
+/// directions over the region's road graph. It knows nothing about closures.
+pub async fn route(State(state): S, ApiQuery(q): ApiQuery<RouteQuery>) -> ApiResult<Json<Value>> {
+    let m = maps(&state)?;
+    let from = q.from.as_deref().and_then(parse_point);
+    let to = q.to.as_deref().and_then(parse_point);
+    let (Some(from), Some(to)) = (from, to) else {
+        return Err(ApiError::bad_request(
+            "from and to are required, each as lat,lon.",
+        ));
+    };
+    let profile = match q.profile.as_deref() {
+        None | Some("") => prepstick_maps::Profile::Car,
+        Some(p) => prepstick_maps::Profile::parse(p)
+            .ok_or_else(|| ApiError::bad_request("profile is car or foot."))?,
+    };
+    if !m.has_roads() {
+        return Err(route_error(&prepstick_maps::RouteFailure::NoRoads));
+    }
+    let out = tokio::task::spawn_blocking(move || m.route(from, to, profile))
+        .await
+        .map_err(ApiError::internal)?;
+    match out {
+        Ok((region, r)) => {
+            let mut v = json!(r);
+            v["region"] = json!(region);
+            Ok(Json(v))
+        }
+        Err(e) => Err(route_error(&e)),
+    }
 }
 
 // ---------- pins ----------
@@ -488,7 +574,7 @@ pub async fn tile_file(State(state): S, Path(file): Path<String>, headers: Heade
 pub fn chat_tools(state: &AppState) -> Option<(Value, String)> {
     let m = state.maps.as_ref().filter(|m| m.has_gazetteer())?;
     Some((
-        prepstick_maps::tools::definitions(),
+        prepstick_maps::tools::definitions(m.has_roads()),
         prepstick_maps::tools::system_prompt(m),
     ))
 }
@@ -524,9 +610,41 @@ pub fn is_map_tool(name: &str) -> bool {
 /// UI label for a tool call (map tools here, library tools in the library crate).
 pub fn tool_label(name: &str, arguments: &str) -> String {
     if is_map_tool(name) {
-        prepstick_maps::tools::label(arguments)
+        prepstick_maps::tools::tool_label(name, arguments)
     } else {
         prepstick_library::tools::label(name, arguments)
+    }
+}
+
+/// Run a map tool (`find_place` or `get_directions`). Returns the tool message
+/// content and what the UI should show.
+pub async fn run_map_tool(
+    state: &AppState,
+    name: &str,
+    arguments: &str,
+) -> (String, Option<ShowPlace>) {
+    if !prepstick_maps::tools::is_directions_tool(name) {
+        return find_place(state, arguments).await;
+    }
+    let Some(m) = state.maps.clone().filter(|m| m.has_roads()) else {
+        return (
+            "Directions are not available: this stick has no road map. Answer without them.".into(),
+            None,
+        );
+    };
+    let here = read_pins(state, &state.data.pins())
+        .ok()
+        .and_then(|f| f.here)
+        .map(|h| (h.lat, h.lon));
+    let args = arguments.to_string();
+    match tokio::task::spawn_blocking(move || prepstick_maps::tools::directions(&m, &args, here))
+        .await
+    {
+        Ok(out) => (out.content, out.show),
+        Err(e) => {
+            tracing::error!("get_directions failed: {e}");
+            ("The route search failed. Answer without it.".into(), None)
+        }
     }
 }
 
@@ -557,6 +675,23 @@ pub async fn find_place(state: &AppState, arguments: &str) -> (String, Option<Sh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phones_may_read_map_lookups() {
+        use axum::http::Method;
+        assert!(crate::auth::lan_allowed(&Method::GET, "/api/maps/spot"));
+        assert!(crate::auth::lan_allowed(&Method::GET, "/api/maps/route"));
+        assert!(!crate::auth::lan_allowed(&Method::POST, "/api/maps/spot"));
+    }
+
+    #[test]
+    fn route_points() {
+        assert_eq!(parse_point("35.6,-82.55"), Some((35.6, -82.55)));
+        assert_eq!(parse_point(" 35.6 , -82.55 "), Some((35.6, -82.55)));
+        assert_eq!(parse_point("95,0"), None);
+        assert_eq!(parse_point("35.6"), None);
+        assert_eq!(parse_point("a,b"), None);
+    }
 
     #[test]
     fn range_parsing() {

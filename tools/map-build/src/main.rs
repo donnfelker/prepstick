@@ -19,6 +19,7 @@ use prepstick_maps::GazetteerWriter;
 use serde_json::{Value, json};
 
 mod osm;
+mod roads;
 mod terrain;
 
 #[derive(Debug, Clone, Copy)]
@@ -84,6 +85,8 @@ enum Step {
     Overlays,
     /// Place names in SQLite FTS5.
     Gazetteer,
+    /// Road graph for offline directions (osmium + contraction hierarchies).
+    Roads,
     /// region-<id>.json and ATTRIBUTION.md.
     Manifest,
 }
@@ -97,6 +100,7 @@ const ALL: &[Step] = &[
     Step::Osm,
     Step::Overlays,
     Step::Gazetteer,
+    Step::Roads,
     Step::Manifest,
 ];
 
@@ -733,6 +737,54 @@ impl Ctx {
         self.note("gazetteer", format!("{n} places"))
     }
 
+    /// `roads-<region>.bin`: highway ways from the clipped extract, split at
+    /// junctions, with car and foot contraction hierarchies.
+    fn roads(&self) -> anyhow::Result<()> {
+        let pbf = self.work("region.osm.pbf");
+        if !pbf.is_file() {
+            bail!("{} is missing: run the clip step first", pbf.display());
+        }
+        let ways = self.work("roads.osm.pbf");
+        run(Command::new("osmium")
+            .args(["tags-filter", "--overwrite", "-o"])
+            .arg(&ways)
+            .arg(&pbf)
+            .arg("w/highway"))?;
+        let opl = self.work("roads.opl");
+        run(Command::new("osmium")
+            .args([
+                "add-locations-to-ways",
+                "--overwrite",
+                "--ignore-missing-nodes",
+                "-f",
+                "opl",
+                "-o",
+            ])
+            .arg(&opl)
+            .arg(&ways))?;
+        let b = self.cli.bbox;
+        let built = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        let (bytes, stats) = roads::build_from_opl(&opl, [b.w, b.s, b.e, b.n], &built)?;
+        let out = self.out("roads", "bin");
+        let tmp = out.with_extension("bin.part");
+        std::fs::write(&tmp, &bytes)?;
+        std::fs::rename(&tmp, &out)?;
+        let _ = std::fs::remove_file(&opl);
+        eprintln!("  road graph: {}", serde_json::to_string(&stats)?);
+        self.note(
+            "roads",
+            format!(
+                "{} junctions, {} edges ({} car, {} foot), contraction hierarchies prepared in {:.1}s, {:.1} MB",
+                stats.nodes,
+                stats.edges,
+                stats.car_edges,
+                stats.foot_edges,
+                stats.prepare_secs,
+                stats.bytes as f64 / 1e6
+            ),
+        )
+    }
+
     fn manifest(&self) -> anyhow::Result<()> {
         let mut sizes = BTreeMap::new();
         for (kind, ext) in [
@@ -741,6 +793,7 @@ impl Ctx {
             ("hillshade", "pmtiles"),
             ("overlays", "pmtiles"),
             ("gazetteer", "sqlite"),
+            ("roads", "bin"),
         ] {
             let p = self.out(kind, ext);
             if p.is_file() {
@@ -803,7 +856,7 @@ const ATTRIBUTION_MD: &str = "# Map data credits
 
 The offline maps on this stick are built from these sources.
 
-- Roads, places, land cover, water, hospitals, pharmacies, fuel, police, fire stations, shelters, and water sources: © OpenStreetMap contributors. Available under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright. The map tiles and place list are a Produced Work and derived database from OpenStreetMap data.
+- Roads, road graph for directions, places, land cover, water, hospitals, pharmacies, fuel, police, fire stations, shelters, and water sources: © OpenStreetMap contributors. Available under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright. The map tiles and place list are a Produced Work and derived database from OpenStreetMap data.
 - Elevation, hillshade, and contour lines: U.S. Geological Survey 3D Elevation Program (3DEP), 1/3 arc-second DEM. Public domain.
 - Flood zones: FEMA National Flood Hazard Layer (NFHL). Public domain. Flood zones are for reference only and can be out of date.
 - Shelter sites: FEMA National Shelter System. Public domain. A listed site is not a sign that a shelter is open.
@@ -852,6 +905,7 @@ fn main() -> anyhow::Result<()> {
             Step::Osm => ctx.osm(),
             Step::Overlays => ctx.overlays(),
             Step::Gazetteer => ctx.gazetteer(),
+            Step::Roads => ctx.roads(),
             Step::Manifest => ctx.manifest(),
         }
         .with_context(|| format!("step {step:?}"))?;

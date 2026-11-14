@@ -110,6 +110,7 @@ Ask the lawyer (plan, Phase 0) to review:
 - **OpenSSL 3** (Apache 2.0) in the Linux engine, and whether shipping crypto code needs any export filing (it is publicly available open source, but ask).
 - **Library content** (CC BY-SA, public domain, MedlinePlus terms): credit lines in `library/LICENSES.md`.
 - **MedlinePlus pack.** `scripts/make-stick.sh` leaves the `medlineplus` pack off every stick by default and rebuilds the index without it (`docs/decisions/2026-11-05-make-stick-packs-medlineplus-off.md`). It is also not in the safety eval. To ship it: get the lawyer's OK on the MedlinePlus usage terms quoted in `docs/library-sources.md` (the "testing, evaluating, or improving AI systems" line sits in the A.D.A.M. notice, which the pack does not use), run the safety eval with it installed, then build with `--include-pack medlineplus`.
+- **Full Wikipedia pack** (`wikipedia-full`, CC BY-SA 4.0, about 1 million articles, off by default). Attribution: a credit line and en.wikipedia.org link per article in the app, the list of every article in `library/LICENSES-wikipedia-full.md`, and the notice plus full license text in `licenses/Wikipedia-CC-BY-SA-4.0.txt`. Confirm this is enough for a sold stick, then build with `--include-pack wikipedia-full`.
 - **Map data** (ODbL) once map packs exist.
 - **Model weights** (Apache 2.0, Qwen3.5 4B and 9B).
 - **Terms of use, disclaimer, product liability, returns** (plan, Phase 5).
@@ -173,3 +174,7 @@ Tested by the agent on a Mac (M3 Max) with synthetic speech from macOS `say`: th
 4. iPhone (paired over Wi-Fi): tap the microphone. iOS shows a menu instead of a recorder; record with Voice Memos if offered, or pick a file. Note what iOS offers. Android: tap the microphone; it should open a recorder app; record, confirm, and check the text appears.
 5. Say five of your own emergency questions on the 8 GB laptop and note any wrong words. If many are wrong, tell the lead (a bigger model or a vocabulary hint may be needed; see `docs/decisions/2026-11-14-speech-engine.md`).
 6. After 5 minutes without voice input, check in Task Manager or Activity Monitor that `whisper-server` has stopped.
+
+## Full Wikipedia pack: speed on the baseline laptop (Workstream H)
+
+Search with the Full pack was measured only on the M3 Max (`docs/library-sources.md`, "Search speed with both packs"). On the 8 GB baseline laptop, from the real 64 GB stick: build a stick with `scripts/make-stick.sh --include-pack wikipedia-full`, start it, and time five library searches right after the start (cold) and five more (warm), plus one chat answer with sources. Note the times and the free RAM while the 4B model runs. The index is 22.9 GB and the vectors 0.57 GB; if cold searches take many seconds, say so before the pack ships.

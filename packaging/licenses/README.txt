@@ -31,7 +31,11 @@ OpenSSL-3-Apache-2.0.txt          libssl.so.3 and libcrypto.so.3 in the Linux en
 AppImage-runtime-MIT.txt          The AppImage runtime at the start of
                                   bin/linux-x64/Prep_Stick.AppImage, MIT License.
 
-The reference library's sources and licenses are listed in library/LICENSES.md.
+Wikipedia-CC-BY-SA-4.0.txt        Wikipedia and WikiMed text in the library (CC BY-SA 4.0),
+                                  with the full license text.
+
+The reference library's sources and licenses are listed in library/LICENSES.md (and
+library/LICENSES-<pack>.md for a pack too large to list there, such as wikipedia-full).
 Map data licenses (OpenStreetMap, ODbL) will be added with the map packs.
 
 Noto-Sans-OFL.txt

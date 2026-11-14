@@ -49,6 +49,8 @@ pub struct FetchArgs {
     pub work: PathBuf,
     /// Leave out the pictures of HTML pages.
     pub no_images: bool,
+    /// Pack folders whose articles' source URLs a ZIM fetch skips.
+    pub skip_urls_in: Vec<PathBuf>,
 }
 
 /// Default work folder (downloads cache, venv): `tools/library-build/out`.
@@ -57,6 +59,9 @@ pub fn default_work_dir() -> PathBuf {
 }
 
 pub fn fetch(a: &FetchArgs) -> Result<()> {
+    if !a.skip_urls_in.is_empty() && !matches!(a.source.as_str(), "wikimed" | "wikipedia") {
+        bail!("--skip-urls-in works only with wikimed and wikipedia");
+    }
     if !SOURCES.contains(&a.source.as_str()) {
         bail!(
             "unknown source {:?}. Sources: {}",
@@ -92,7 +97,23 @@ pub fn fetch(a: &FetchArgs) -> Result<()> {
             } else {
                 zim::Flavor::Wikipedia
             };
-            zim::fetch(z, &a.work, flavor, a.limit, &mut w)?;
+            let mut skip = std::collections::HashSet::new();
+            for d in &a.skip_urls_in {
+                let p = prepstick_library::build::load_pack_lean(d)?;
+                skip.extend(p.articles.into_iter().map(|(_, x)| x.source_url));
+            }
+            if !skip.is_empty() {
+                println!(
+                    "zim: skipping articles already in {} ({} URLs)",
+                    a.skip_urls_in
+                        .iter()
+                        .map(|d| d.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    skip.len()
+                );
+            }
+            zim::fetch(z, &a.work, flavor, a.limit, &skip, &mut w)?;
         }
         _ => unreachable!(),
     }

@@ -54,6 +54,10 @@ enum Command {
         /// Pack folders, each with a pack.toml or pack.json and *.md articles.
         #[arg(required = true)]
         packs: Vec<PathBuf>,
+        /// Leave the article markdown out of `<out>/packs/` (a stick reads only the
+        /// index; keep the copies in a library that later builds stick indexes).
+        #[arg(long)]
+        no_article_copies: bool,
     },
     /// Parse and check pack folders without writing anything.
     Check {
@@ -88,6 +92,10 @@ enum Command {
         /// Leave out the pictures of HTML pages (Ready.gov, CDC, EPA).
         #[arg(long)]
         no_images: bool,
+        /// Skip ZIM articles whose source URL is already in this pack folder
+        /// (repeatable). The Full Wikipedia pack skips the WikiMed articles of Essentials.
+        #[arg(long)]
+        skip_urls_in: Vec<PathBuf>,
     },
     /// Embed every passage of a built index (writes index/vectors.bin for hybrid search).
     Embed(embed::EmbedArgs),
@@ -104,8 +112,21 @@ enum Command {
 
 fn main() -> Result<()> {
     match Cli::parse().command {
-        Command::Build { out, packs } => {
-            let report = build::build_library(&packs, &out)?;
+        Command::Build {
+            out,
+            packs,
+            no_article_copies,
+        } => {
+            let t = Instant::now();
+            let report = build::build_library_with(
+                &packs,
+                &out,
+                &build::BuildOptions {
+                    copy_articles: !no_article_copies,
+                    ..Default::default()
+                },
+            )?;
+            println!("built in {:.0} s", t.elapsed().as_secs_f64());
             println!("{}", report.summary());
             println!("index: {}", report.index.display());
             println!("licenses: {}", report.licenses.display());
@@ -126,6 +147,7 @@ fn main() -> Result<()> {
             limit,
             work,
             no_images,
+            skip_urls_in,
         } => fetch::fetch(&fetch::FetchArgs {
             source,
             out,
@@ -136,6 +158,7 @@ fn main() -> Result<()> {
             limit,
             work: work.unwrap_or_else(fetch::default_work_dir),
             no_images,
+            skip_urls_in,
         })?,
         Command::Embed(args) => embed::embed(args)?,
         Command::Search { index, n, queries } => {

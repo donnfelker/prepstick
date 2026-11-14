@@ -11,7 +11,11 @@ With --metadata it prints one JSON object of the ZIM's metadata (Title, Creator,
 Publisher, Source, Name, Language, License, ...) instead, so library-build can refuse
 excluded sources before converting anything.
 
-usage: zim_dump.py <file.zim> [limit]
+With <shard> <shards> it reads only that part of the ZIM's entries (contiguous id
+ranges, so each process decompresses its own clusters), so several processes can
+read one large ZIM in parallel.
+
+usage: zim_dump.py <file.zim> [limit [shard shards]]
        zim_dump.py --metadata <file.zim>
 """
 
@@ -58,10 +62,13 @@ def main():
         return
     zim = Archive(sys.argv[1])
     limit = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    shard, shards = (int(sys.argv[3]), int(sys.argv[4])) if len(sys.argv) > 4 else (0, 1)
+    lo = zim.entry_count * shard // shards
+    hi = zim.entry_count * (shard + 1) // shards
     main_path = zim.main_entry.get_item().path if zim.has_main_entry else None
     out = sys.stdout
     n = 0
-    for i in range(zim.entry_count):
+    for i in range(lo, hi):
         entry = zim.get_entry_by_id(i)
         if entry.is_redirect:
             continue

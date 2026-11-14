@@ -177,6 +177,18 @@ fn word_found(words: &std::collections::HashSet<String>, t: &str) -> bool {
 
 /// Build the MATCH expression, or `None` when the input has no searchable words.
 pub fn to_match_expression(input: &str) -> Option<String> {
+    let parts = match_parts(input);
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" OR "))
+    }
+}
+
+/// The alternatives of [`to_match_expression`] before they are joined with `OR`:
+/// quoted phrases, then each term and its prefix form. Each part is a valid MATCH
+/// expression on its own.
+pub fn match_parts(input: &str) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
 
     // Exact phrases from balanced double quotes (straight or curly).
@@ -229,11 +241,7 @@ pub fn to_match_expression(input: &str) -> Option<String> {
             parts.push(format!("\"{t}\"*"));
         }
     }
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join(" OR "))
-    }
+    parts
 }
 
 /// Lowercased runs of letters and digits. Everything else separates words,

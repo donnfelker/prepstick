@@ -262,6 +262,16 @@ $B build --out <library> <essentials pack> <medlineplus pack> tools/library-buil
 
 The Full pack adds about 22 GB of index to a stick (index text plus FTS5 data for 11.2 million passages).
 
+### Vectors (lead passages only)
+
+`library-build embed ... --reuse <old vectors.bin> --reuse-index <old library.sqlite> --lead-only-pack wikipedia-full` embeds one passage per Full article, its lead (the first of the first 3 passages that is mostly prose, since passage 0 is often the infobox); the other 10,192,276 Full passages are keyword search only (`docs/decisions/2026-11-14-wikipedia-full-lead-vectors.md`). Every passage of the pack would have been 4.38 GB of vectors and about 15 to 23 hours of embedding.
+
+| | Vectors | Size | Time |
+|---|---:|---:|---:|
+| Essentials + MedlinePlus, reused | 479,351 | | seconds |
+| Full leads, embedded (bge-small-en-v1.5 Q8_0, Metal) | 971,778 | | 5,464 s (178 a second, machine shared) |
+| `index/vectors.bin` | 1,451,129 | **568.8 MB** | |
+
 ## Follow-up
 
 - Done 2026-11-14: `build_library` streams article bodies, and sticks no longer carry the `packs/` markdown copies (`docs/decisions/2026-11-14-library-large-pack-build.md`).

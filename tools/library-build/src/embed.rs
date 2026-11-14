@@ -10,6 +10,11 @@
 //! vector of every passage whose embedded text (title and passage) is the same in the
 //! old index, and embeds only the rest. The old file must use the same model,
 //! prefixes, and quantization, and must belong to that old index.
+//!
+//! `--lead-only-pack <id>` embeds one passage per article of that pack: its lead
+//! (see [`lead_index`]). The other passages of the pack are found by keyword search
+//! only. The Full Wikipedia pack is built this way
+//! (`docs/decisions/2026-11-14-wikipedia-full-lead-vectors.md`).
 
 use std::collections::HashSet;
 use std::io::Read;
@@ -82,6 +87,89 @@ pub struct EmbedArgs {
     /// The index that `--reuse` was built for.
     #[arg(long, requires = "reuse")]
     pub reuse_index: Option<PathBuf>,
+    /// Embed only each article's lead passage in this pack (repeatable).
+    #[arg(long)]
+    pub lead_only_pack: Vec<String>,
+}
+
+/// Passages of an article looked at when picking its lead.
+const LEAD_WINDOW: usize = 3;
+
+/// Share of a passage's characters on prose lines (see [`lead_index`]).
+fn prose_share(text: &str) -> f64 {
+    let total: usize = text.lines().map(|l| l.chars().count()).sum();
+    if total == 0 {
+        return 0.0;
+    }
+    let prose: usize = text
+        .lines()
+        .filter(|l| {
+            let l = l.trim();
+            l.chars().count() >= 100 && !l.contains(" | ")
+        })
+        .map(|l| l.chars().count())
+        .sum();
+    prose as f64 / total as f64
+}
+
+/// Which of an article's first passages is its lead: the first of the first
+/// [`LEAD_WINDOW`] that is mostly prose (half its characters on lines of 100 or more
+/// characters that are not `Field | value` infobox rows), else the first passage.
+/// Wikipedia articles open with the infobox, so passage 0 is often only infobox rows.
+pub fn lead_index(first: &[&str]) -> usize {
+    first
+        .iter()
+        .take(LEAD_WINDOW)
+        .position(|t| prose_share(t) >= 0.5)
+        .unwrap_or(0)
+}
+
+/// Passage ids left out by `--lead-only-pack`: every passage of those packs except
+/// each article's lead.
+fn non_lead_pids(conn: &Connection, packs: &[String]) -> Result<HashSet<u32>> {
+    let mut out = HashSet::new();
+    if packs.is_empty() {
+        return Ok(out);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT p.pid, p.article_id, p.text FROM passages p JOIN articles a ON a.id = p.article_id
+         WHERE a.pack = ?1 ORDER BY p.article_id, p.idx",
+    )?;
+    for pack in packs {
+        let mut rows = stmt.query([pack])?;
+        let mut current: Option<String> = None;
+        let mut group: Vec<(u32, String)> = Vec::new();
+        let flush = |group: &mut Vec<(u32, String)>, out: &mut HashSet<u32>| {
+            if group.is_empty() {
+                return;
+            }
+            let texts: Vec<&str> = group.iter().map(|(_, t)| t.as_str()).collect();
+            let lead = lead_index(&texts);
+            for (i, (pid, _)) in group.iter().enumerate() {
+                if i != lead {
+                    out.insert(*pid);
+                }
+            }
+            group.clear();
+        };
+        while let Some(r) = rows.next()? {
+            let pid = u32::try_from(r.get::<_, i64>(0)?)?;
+            let article: String = r.get(1)?;
+            if current.as_deref() != Some(&article) {
+                flush(&mut group, &mut out);
+                current = Some(article);
+            }
+            // Only the first passages can be the lead; keep the rest as ids only.
+            let text = if group.len() < LEAD_WINDOW {
+                r.get(2)?
+            } else {
+                String::new()
+            };
+            group.push((pid, text));
+        }
+        flush(&mut group, &mut out);
+    }
+    Ok(out)
 }
 
 /// Key of the text a passage is embedded as.
@@ -97,6 +185,7 @@ fn reuse_vectors(
     quant: Quant,
     conn: &Connection,
     done: &HashSet<u32>,
+    skip: &HashSet<u32>,
     writer: &mut vectors::PartialWriter,
 ) -> Result<HashSet<u32>> {
     let (Some(old_vec), Some(old_index)) = (&args.reuse, &args.reuse_index) else {
@@ -150,7 +239,7 @@ fn reuse_vectors(
     let mut rows = stmt.query([])?;
     while let Some(r) = rows.next()? {
         let pid = u32::try_from(r.get::<_, i64>(0)?)?;
-        if done.contains(&pid) {
+        if done.contains(&pid) || skip.contains(&pid) {
             continue;
         }
         let title: String = r.get(1)?;
@@ -318,7 +407,15 @@ pub fn embed(args: EmbedArgs) -> Result<()> {
         build_seconds: None,
     };
     let (mut writer, mut done) = vectors::open_partial(&partial, &meta)?;
-    let copied = reuse_vectors(&args, &spec, quant, &conn, &done, &mut writer)?;
+    let skip = non_lead_pids(&conn, &args.lead_only_pack)?;
+    if !args.lead_only_pack.is_empty() {
+        eprintln!(
+            "lead passages only for {}: {} passages left to keyword search",
+            args.lead_only_pack.join(", "),
+            skip.len()
+        );
+    }
+    let copied = reuse_vectors(&args, &spec, quant, &conn, &done, &skip, &mut writer)?;
     if args.reuse.is_some() {
         eprintln!(
             "reused {} vectors from {}",
@@ -336,9 +433,10 @@ pub fn embed(args: EmbedArgs) -> Result<()> {
         ),
         None => None,
     };
-    let todo_total = only
-        .as_ref()
-        .map_or(index_passages.max(0) as usize, HashSet::len);
+    let todo_total = only.as_ref().map_or(
+        (index_passages.max(0) as usize).saturating_sub(skip.len()),
+        HashSet::len,
+    );
     eprintln!(
         "{} dims; {} of {todo_total} passages already done",
         dims,
@@ -404,7 +502,10 @@ pub fn embed(args: EmbedArgs) -> Result<()> {
     while let Some(r) = rows.next()? {
         let pid: i64 = r.get(0)?;
         let pid = u32::try_from(pid).context("passage id does not fit in 32 bits")?;
-        if done.contains(&pid) || only.as_ref().is_some_and(|o| !o.contains(&pid)) {
+        if done.contains(&pid)
+            || skip.contains(&pid)
+            || only.as_ref().is_some_and(|o| !o.contains(&pid))
+        {
             continue;
         }
         let title: String = r.get(1)?;
@@ -447,4 +548,50 @@ pub fn embed(args: EmbedArgs) -> Result<()> {
         fin.model.model_sha256
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lead_skips_an_infobox_passage() {
+        let infobox = "Neustrelitz\nTown\nCountry | Germany\nState | Mecklenburg-Vorpommern\nPopulation | 20,191";
+        let prose = "Neustrelitz is a town in the Mecklenburgische Seenplatte district in the state of Mecklenburg-Vorpommern, Germany. It is on the shore of the Zierker See.";
+        assert_eq!(lead_index(&[infobox, prose, prose]), 1);
+        assert_eq!(lead_index(&[prose, infobox]), 0);
+        // No prose in the first passages: the first one.
+        assert_eq!(lead_index(&[infobox, infobox, infobox, prose]), 0);
+        assert_eq!(lead_index(&[]), 0);
+    }
+
+    #[test]
+    fn non_lead_pids_keeps_one_passage_per_article() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE articles (id TEXT PRIMARY KEY, pack TEXT);
+             CREATE TABLE passages (pid INTEGER PRIMARY KEY, article_id TEXT, idx INTEGER, text TEXT);
+             INSERT INTO articles VALUES ('a', 'full'), ('b', 'full'), ('c', 'essentials');",
+        )
+        .unwrap();
+        let long = "x ".repeat(80);
+        let rows = [
+            (1, "a", 0, "Country | X".to_string()),
+            (2, "a", 1, long.clone()),
+            (3, "a", 2, long.clone()),
+            (4, "b", 0, long.clone()),
+            (5, "c", 0, long.clone()),
+            (6, "c", 1, long.clone()),
+        ];
+        for (pid, a, idx, t) in rows {
+            conn.execute(
+                "INSERT INTO passages VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![pid, a, idx, t],
+            )
+            .unwrap();
+        }
+        let skip = non_lead_pids(&conn, &["full".to_string()]).unwrap();
+        assert_eq!(skip, HashSet::from([1, 3]));
+        assert!(non_lead_pids(&conn, &[]).unwrap().is_empty());
+    }
 }

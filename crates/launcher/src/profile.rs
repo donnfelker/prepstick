@@ -48,27 +48,57 @@ pub fn probe_writable(dir: &Path) -> bool {
     ok && removed
 }
 
-/// Free bytes on the disk holding `path`, from the longest matching mount point.
+/// Free bytes on the disk holding `path`. Asks for that one file system only
+/// (`statvfs`, `GetDiskFreeSpaceExW`): listing every disk can hang on a stale
+/// network share or a slow volume, and the launcher must not stall at start.
 pub fn free_space(path: &Path) -> Option<u64> {
-    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
-    let list: Vec<(PathBuf, u64)> = disks
-        .iter()
-        .map(|d| (d.mount_point().to_path_buf(), d.available_space()))
-        .collect();
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    pick_disk(&strip_verbatim(&path), &list)
+    // The folder may not exist yet; walk up to the nearest one that does.
+    let mut dir = path;
+    while !dir.exists() {
+        dir = dir.parent()?;
+    }
+    free_space_at(dir)
 }
 
-/// Pure part of [`free_space`]: the disk whose mount point is the longest prefix of `path`.
-pub fn pick_disk(path: &Path, disks: &[(PathBuf, u64)]) -> Option<u64> {
-    disks
-        .iter()
-        .filter(|(mount, _)| path.starts_with(mount))
-        .max_by_key(|(mount, _)| mount.components().count())
-        .map(|(_, free)| *free)
+#[cfg(unix)]
+fn free_space_at(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut st = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `c` is a valid NUL-terminated path and `st` is written by statvfs on success.
+    if unsafe { libc::statvfs(c.as_ptr(), st.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: statvfs returned 0, so `st` is initialized.
+    let st = unsafe { st.assume_init() };
+    #[allow(clippy::unnecessary_cast)]
+    Some(st.f_bavail as u64 * st.f_frsize as u64)
+}
+
+#[cfg(windows)]
+fn free_space_at(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = strip_verbatim(dir)
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    let mut avail = 0u64;
+    // SAFETY: `wide` is NUL-terminated; the out pointers are valid or null.
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut avail,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(avail)
 }
 
 /// Windows `canonicalize` returns `\\?\C:\...`; mount points are `C:\`.
+#[cfg(any(windows, test))]
 fn strip_verbatim(path: &Path) -> PathBuf {
     let s = path.to_string_lossy();
     match s.strip_prefix(r"\\?\") {
@@ -91,6 +121,7 @@ pub fn create_temp_profile_dir(temp_root: &Path) -> std::io::Result<PathBuf> {
         rand::fill(&mut bytes);
         let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let dir = temp_root.join(format!("{TEMP_PROFILE_PREFIX}{name}"));
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -287,18 +318,11 @@ mod tests {
     }
 
     #[test]
-    fn pick_longest_mount() {
-        let disks = vec![
-            (PathBuf::from("/"), 1),
-            (PathBuf::from("/Volumes/PREPSTICK"), 2),
-            (PathBuf::from("/Volumes"), 3),
-        ];
-        assert_eq!(
-            pick_disk(Path::new("/Volumes/PREPSTICK/data"), &disks),
-            Some(2)
-        );
-        assert_eq!(pick_disk(Path::new("/home/x"), &disks), Some(1));
-        assert_eq!(pick_disk(Path::new("relative"), &disks), None);
+    fn free_space_of_a_folder_not_made_yet() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = free_space(dir.path()).expect("free space of an existing folder");
+        assert!(here > 0);
+        assert!(free_space(&dir.path().join("data/not/yet")).is_some());
     }
 
     #[test]

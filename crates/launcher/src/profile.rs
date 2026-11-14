@@ -48,7 +48,27 @@ pub fn probe_writable(dir: &Path) -> bool {
     ok && removed
 }
 
+/// Free bytes on the disk holding `path` (the nearest folder that exists). On Unix this
+/// is `statvfs`: sysinfo's disk list asks macOS's CacheDelete daemon for each volume's
+/// space, and a stuck daemon hung the launcher before it opened anything
+/// (`docs/decisions/2026-11-14-free-space-statvfs.md`).
+#[cfg(unix)]
+pub fn free_space(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let existing = path.ancestors().find(|p| p.exists())?;
+    let c = std::ffi::CString::new(existing.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `c` is a valid NUL-terminated path; `st` is a plain C struct that
+    // statvfs fills in, and is only read when the call succeeds.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    #[allow(clippy::unnecessary_cast)] // the field types differ per platform
+    Some(st.f_bavail as u64 * st.f_frsize as u64)
+}
+
 /// Free bytes on the disk holding `path`, from the longest matching mount point.
+#[cfg(not(unix))]
 pub fn free_space(path: &Path) -> Option<u64> {
     let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
     let list: Vec<(PathBuf, u64)> = disks
@@ -60,6 +80,7 @@ pub fn free_space(path: &Path) -> Option<u64> {
 }
 
 /// Pure part of [`free_space`]: the disk whose mount point is the longest prefix of `path`.
+#[cfg_attr(unix, allow(dead_code))]
 pub fn pick_disk(path: &Path, disks: &[(PathBuf, u64)]) -> Option<u64> {
     disks
         .iter()
@@ -69,6 +90,7 @@ pub fn pick_disk(path: &Path, disks: &[(PathBuf, u64)]) -> Option<u64> {
 }
 
 /// Windows `canonicalize` returns `\\?\C:\...`; mount points are `C:\`.
+#[cfg_attr(unix, allow(dead_code))]
 fn strip_verbatim(path: &Path) -> PathBuf {
     let s = path.to_string_lossy();
     match s.strip_prefix(r"\\?\") {
@@ -284,6 +306,14 @@ mod tests {
             }
             std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+    }
+
+    #[test]
+    fn free_space_of_a_real_and_a_missing_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(free_space(dir.path()).is_some_and(|b| b > 0));
+        // A data folder that is not made yet counts against its parent's disk.
+        assert!(free_space(&dir.path().join("not/yet")).is_some());
     }
 
     #[test]

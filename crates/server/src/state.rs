@@ -51,6 +51,8 @@ pub struct AppState {
     pub embed_docs_running: AtomicBool,
     /// Run it once more when it finishes.
     pub embed_docs_again: AtomicBool,
+    /// Phone access over Wi-Fi (off at every launch).
+    pub lan: crate::lan::Lan,
 }
 
 impl AppState {

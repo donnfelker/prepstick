@@ -349,6 +349,26 @@ export interface PinFile {
   here: Here | null;
 }
 
+/** A place with straight-line distance and compass direction from a point. */
+export interface NearPlace {
+  name: string;
+  kind: string;
+  lat: number;
+  lon: number;
+  distance_km: number;
+  direction: string;
+}
+
+/** GET /api/maps/spot */
+export interface SpotResponse {
+  lat: number;
+  lon: number;
+  region: string | null;
+  nearby: NearPlace[];
+  /** settlement, hospital, shelter, drinking_water, fire_station, police, pharmacy (missing when none). */
+  nearest: Record<string, NearPlace>;
+}
+
 /** Sent when the model calls find_place: open the map here. */
 export interface ShowPlace {
   name: string;

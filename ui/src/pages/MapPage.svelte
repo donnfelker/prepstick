@@ -9,12 +9,25 @@
     setWorkerUrl,
     type GeoJSONSource,
     type MapMouseEvent,
+    type MapTouchEvent,
   } from 'maplibre-gl';
   import 'maplibre-gl/dist/maplibre-gl.css';
   import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
   import { PMTiles, Protocol } from 'pmtiles';
   import type { Feature, FeatureCollection } from 'geojson';
   import { mapsApi } from '../lib/mapsApi';
+  import { api } from '../lib/api';
+  import { app, navigate } from '../lib/app.svelte';
+  import { pending } from '../lib/chat.svelte';
+  import {
+    DEFAULT_SPOT_QUESTION,
+    floodLabel,
+    kindLabel,
+    polygonContains,
+    spotFactLines,
+    spotMessage,
+    type SpotFacts,
+  } from '../lib/spot';
   import type { MapFocus } from '../lib/links';
   import type { Here, MapRegion, Pin, Place } from '../lib/types';
   import {
@@ -41,7 +54,7 @@
   let pins = $state<Pin[]>([]);
   let here = $state<Here | null>(null);
   let toggles = $state<Toggles>(loadToggles());
-  let panel = $state<'layers' | 'pins' | null>(null);
+  let panel = $state<'layers' | 'pins' | 'spot' | null>(null);
   let mode = $state<'pin' | 'here' | null>(null);
   let draft = $state<{ lat: number; lon: number; name: string; note: string } | null>(null);
   let actionError = $state<string | null>(null);
@@ -55,6 +68,17 @@
   let measuring = $state(false);
   let ruler = $state<LonLat[]>([]);
   const rulerTotal = $derived(pathLengthM(ruler));
+  // "Ask about this spot".
+  let spotFacts = $state<SpotFacts | null>(null);
+  let spotLoading = $state(false);
+  let spotError = $state<string | null>(null);
+  let spotQuestion = $state(DEFAULT_SPOT_QUESTION);
+  let asking = $state(false);
+  // Long press on touch screens opens the same menu as a right click.
+  let pressTimer: ReturnType<typeof setTimeout> | undefined;
+  let pressStart: { x: number; y: number } | null = null;
+  let lastMenuAt = 0;
+  let suppressClickUntil = 0;
 
   let samplers: { bounds: [number, number, number, number]; sampler: ElevationSampler }[] = [];
   let popup: Popup | null = null;
@@ -178,6 +202,7 @@
     media?.removeEventListener('change', onMedia);
     clearTimeout(searchTimer);
     clearTimeout(moveTimer);
+    clearTimeout(pressTimer);
     popup?.remove();
     map?.remove();
     map = null;
@@ -236,6 +261,15 @@
     map.addControl(new ScaleControl({ unit: 'imperial' }), 'bottom-left');
     map.on('mousemove', onMove);
     map.on('click', onClick);
+    map.on('contextmenu', (e) => {
+      e.preventDefault();
+      openMenu(e.lngLat.lng, e.lngLat.lat);
+    });
+    map.on('touchstart', onTouchStart);
+    map.on('touchmove', onTouchMove);
+    map.on('touchend', cancelPress);
+    map.on('touchcancel', cancelPress);
+    map.on('dragstart', cancelPress);
     map.on('moveend', () => {
       if (!readout && map) {
         const c = map.getCenter();
@@ -320,8 +354,190 @@
     fire_station: 'Fire station',
   };
 
+  function onTouchStart(e: MapTouchEvent) {
+    cancelPress();
+    if (e.points.length !== 1) return;
+    pressStart = { x: e.point.x, y: e.point.y };
+    const { lng, lat } = e.lngLat;
+    pressTimer = setTimeout(() => {
+      pressTimer = undefined;
+      suppressClickUntil = Date.now() + 800;
+      openMenu(lng, lat);
+    }, 550);
+  }
+
+  function onTouchMove(e: MapTouchEvent) {
+    if (pressStart && Math.hypot(e.point.x - pressStart.x, e.point.y - pressStart.y) > 10) cancelPress();
+  }
+
+  function cancelPress() {
+    clearTimeout(pressTimer);
+    pressTimer = undefined;
+    pressStart = null;
+  }
+
+  function menuButton(label: string, action: () => void): HTMLButtonElement {
+    const b = el('button', label, 'menuitem') as HTMLButtonElement;
+    b.type = 'button';
+    b.onclick = () => {
+      popup?.remove();
+      action();
+    };
+    return b;
+  }
+
+  /** Right click or long press: what to do with this point. */
+  function openMenu(lng: number, lat: number) {
+    if (!map || Date.now() - lastMenuAt < 600) return;
+    lastMenuAt = Date.now();
+    void updateReadout(lng, lat);
+    const box = el('div', undefined, 'popup menu');
+    box.setAttribute('role', 'menu');
+    box.append(el('p', `${lat.toFixed(5)}, ${lng.toFixed(5)}`, 'coords'));
+    box.append(
+      menuButton('Ask about this spot', () => void askAboutSpot(lng, lat)),
+      menuButton('Measure from here', () => {
+        setMeasuring(true);
+        ruler = [[lng, lat]];
+        setData('ruler', rulerData());
+      }),
+      menuButton('Drop a pin here', () => {
+        setMeasuring(false);
+        draft = { lat, lon: lng, name: '', note: '' };
+        panel = null;
+      }),
+      menuButton('I’m here', () => void placeHere(lat, lng)),
+    );
+    for (const b of box.querySelectorAll('button')) b.setAttribute('role', 'menuitem');
+    popup?.remove();
+    // Not closed by the map click that ends a long press; onClick closes it instead.
+    popup = new Popup({ closeButton: true, closeOnClick: false, maxWidth: '240px' })
+      .setLngLat([lng, lat])
+      .setDOMContent(box)
+      .addTo(map);
+    box.querySelector('button')?.focus();
+  }
+
+  /** Resolves when the map has drawn the current view (or after 3 s). */
+  function mapIdle(): Promise<void> {
+    return new Promise((resolve) => {
+      if (!map) return resolve();
+      const t = setTimeout(resolve, 3000);
+      map.once('idle', () => {
+        clearTimeout(t);
+        resolve();
+      });
+      map.triggerRepaint();
+    });
+  }
+
+  async function elevationAt(lon: number, lat: number): Promise<number | null> {
+    const s = samplers.find(({ bounds: [w, so, e, n] }) => lon >= w && lon <= e && lat >= so && lat <= n);
+    return s ? s.sampler.at(lon, lat, 13) : null;
+  }
+
+  /** What the loaded tiles show at the point: flood zones, named areas, marked places. */
+  function tileFacts(lng: number, lat: number): Pick<SpotFacts, 'flood' | 'areas' | 'marked'> {
+    const flood: string[] = [];
+    const areas: string[] = [];
+    const marked: string[] = [];
+    let floodChecked = false;
+    if (!map) return { flood: null, areas, marked };
+    for (const r of regions) {
+      const b = r.bounds;
+      if (b && !(lng >= b[0] && lng <= b[2] && lat >= b[1] && lat <= b[3])) continue;
+      const ov = `overlays-${r.id}`;
+      if (map.getSource(ov)) {
+        floodChecked = true;
+        for (const f of map.querySourceFeatures(ov, { sourceLayer: 'flood_zones' })) {
+          if (polygonContains(f.geometry, lng, lat)) {
+            const z = f.properties?.zone;
+            flood.push(floodLabel(String(f.properties?.kind ?? ''), z ? String(z) : undefined));
+          }
+        }
+      }
+      const base = `basemap-${r.id}`;
+      if (map.getSource(base)) {
+        for (const f of map.querySourceFeatures(base, { sourceLayer: 'landuse' })) {
+          const name = f.properties?.name;
+          if (name && polygonContains(f.geometry, lng, lat)) areas.push(`${name} (${kindLabel(String(f.properties?.kind ?? 'area'))})`);
+        }
+        for (const f of map.querySourceFeatures(base, { sourceLayer: 'water' })) {
+          if (polygonContains(f.geometry, lng, lat)) {
+            const name = f.properties?.name;
+            areas.push(name ? `${name} (water)` : 'water (a lake, pond, or river)');
+          }
+        }
+      }
+    }
+    const pt = map.project([lng, lat]);
+    const layers = regions
+      .flatMap((r) => ['hospitals', 'shelters', 'water-sources', 'pois'].map((l) => `${l}-${r.id}`))
+      .filter((l) => map?.getLayer(l));
+    if (layers.length) {
+      for (const f of map.queryRenderedFeatures(
+        [
+          [pt.x - 10, pt.y - 10],
+          [pt.x + 10, pt.y + 10],
+        ],
+        { layers },
+      )) {
+        const kind = kindLabel(String(f.properties?.kind ?? (f.layer.id.startsWith('shelters') ? 'shelter' : 'place')));
+        const name = f.properties?.name;
+        marked.push(name ? `${name} (${kind})` : kind);
+      }
+    }
+    return { flood: floodChecked ? flood : null, areas, marked };
+  }
+
+  async function askAboutSpot(lng: number, lat: number) {
+    if (!map) return;
+    setMeasuring(false);
+    mode = null;
+    panel = 'spot';
+    spotFacts = null;
+    spotError = null;
+    spotQuestion = DEFAULT_SPOT_QUESTION;
+    spotLoading = true;
+    focusPoint = { lat, lon: lng, name: 'This spot' };
+    setData('focus', focusData());
+    try {
+      // Overlays and labels have full detail from zoom 12.
+      if (map.getZoom() < 12) map.jumpTo({ center: [lng, lat], zoom: 13 });
+      await mapIdle();
+      const [spot, elevationM] = await Promise.all([
+        mapsApi.spot(lat, lng).catch((e) => {
+          spotError = e instanceof Error ? e.message : String(e);
+          return null;
+        }),
+        elevationAt(lng, lat).catch(() => null),
+      ]);
+      spotFacts = { lat, lon: lng, elevationM, ...tileFacts(lng, lat), spot };
+    } finally {
+      spotLoading = false;
+    }
+  }
+
+  async function askInChat() {
+    if (!spotFacts || asking) return;
+    asking = true;
+    spotError = null;
+    try {
+      const chat = await api.createChat();
+      pending.text = spotMessage(spotFacts, spotQuestion);
+      await app.refreshChats();
+      navigate(`#/chat/${encodeURIComponent(chat.id)}`);
+    } catch (e) {
+      spotError = e instanceof Error ? e.message : String(e);
+    } finally {
+      asking = false;
+    }
+  }
+
   function onClick(e: MapMouseEvent) {
     if (!map) return;
+    if (Date.now() < suppressClickUntil) return;
+    popup?.remove();
     const { lng, lat } = e.lngLat;
     void updateReadout(lng, lat);
     if (measuring) {
@@ -569,6 +785,30 @@
           {totalMb.toFixed(0)} MB on the stick. Flood zones and shelter sites can be out of date.
         </p>
       </aside>
+    {:else if panel === 'spot'}
+      <aside class="panel spot" aria-label="Ask about this spot">
+        <h2>Ask about this spot</h2>
+        {#if spotLoading}
+          <p class="small" role="status">Reading the map…</p>
+        {:else if spotFacts}
+          <ul class="facts">
+            {#each spotFactLines(spotFacts) as line, i (i)}
+              <li>{line}</li>
+            {/each}
+          </ul>
+          <form onsubmit={(e) => { e.preventDefault(); void askInChat(); }}>
+            <label class="q">Your question <textarea bind:value={spotQuestion} rows="2" maxlength="500"></textarea></label>
+            <p class="small">The answer uses only these map facts and the library. Answers can be wrong.</p>
+            <div class="row">
+              <button type="button" class="btn small" onclick={() => (panel = null)}>Cancel</button>
+              <button type="submit" class="btn small primary" disabled={asking}>Ask in a new chat</button>
+            </div>
+          </form>
+        {/if}
+        {#if spotError}
+          <p class="error-box" role="alert">{spotError}</p>
+        {/if}
+      </aside>
     {:else if panel === 'pins'}
       <aside class="panel" aria-label="My pins">
         <h2>My pins</h2>
@@ -778,6 +1018,39 @@
     text-decoration: underline;
     padding: 0;
     text-align: left;
+  }
+  .facts {
+    margin: 0 0 0.6rem;
+    padding-left: 1.1rem;
+    font-size: 0.88rem;
+  }
+  .facts li {
+    margin: 0.15rem 0;
+  }
+  .q {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin-bottom: 0.4rem;
+  }
+  .mapwrap :global(.popup.menu) {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 170px;
+  }
+  .mapwrap :global(.popup.menu .menuitem) {
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: left;
+    padding: 0.45rem 0.5rem;
+    border-radius: 6px;
+    font: inherit;
+  }
+  .mapwrap :global(.popup.menu .menuitem:hover),
+  .mapwrap :global(.popup.menu .menuitem:focus-visible) {
+    background: var(--surface-2);
   }
   .draft label {
     display: flex;

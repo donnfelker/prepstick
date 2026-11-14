@@ -68,7 +68,7 @@ fn normalize(name: &str) -> String {
 pub fn system_prompt(maps: &Maps) -> String {
     let names: Vec<&str> = maps.regions().iter().map(|r| r.name.as_str()).collect();
     format!(
-        "You also have an offline map of {}. When the user asks where a place is, or for the nearest hospital, pharmacy, gas station, police or fire station, shelter, or drinking water, call find_place with the place or kind as query and the town as near. Give the name and the straight-line distance from the result, and say distances are straight-line, not by road. Do not invent places or addresses.\n",
+        "You also have an offline map of {}. When the user asks where a place is, or for the nearest hospital, pharmacy, gas station, police or fire station, shelter, or drinking water, call find_place with the place or kind as query and the town as near. Give the name and the straight-line distance from the result, and say distances are straight-line, not by road. Do not invent places or addresses. When a message lists \"Map facts for this spot\", answer only from those facts and the library: say what the facts show, what the library says about it, and what the map does not show. Do not add places, hazards, or conditions the facts do not list.\n",
         if names.is_empty() {
             "the region on this stick".to_string()
         } else {

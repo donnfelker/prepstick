@@ -304,6 +304,123 @@ impl Maps {
         v.truncate(limit);
         Ok(v)
     }
+
+    /// Places of the given kinds (any kind when empty) nearest to a point, across
+    /// every region, closest first, with distance and direction from the point.
+    pub fn nearest(
+        &self,
+        lat: f64,
+        lon: f64,
+        kinds: &[&str],
+        limit: usize,
+    ) -> anyhow::Result<Vec<NearPlace>> {
+        let mut all = Vec::new();
+        for g in &self.gazetteers {
+            // A few extra: the same place mapped as a node and an area is one place.
+            all.extend(g.nearest(lat, lon, kinds, limit * 2 + 2)?);
+        }
+        let mut v: Vec<NearPlace> = all
+            .into_iter()
+            .map(|p| NearPlace::from_point(p, lat, lon))
+            .collect();
+        v.sort_by(|a, b| a.distance_km.total_cmp(&b.distance_km));
+        let mut seen = std::collections::HashSet::new();
+        v.retain(|p| seen.insert((p.name.to_lowercase(), p.kind.clone())));
+        v.truncate(limit);
+        Ok(v)
+    }
+
+    /// What the map knows near a point, for "Ask about this spot": the closest
+    /// places of any kind and the nearest settlement and safety places.
+    pub fn spot(&self, lat: f64, lon: f64) -> anyhow::Result<Spot> {
+        let region = self
+            .regions
+            .iter()
+            .find(|r| {
+                r.bounds
+                    .is_some_and(|b| lon >= b[0] && lat >= b[1] && lon <= b[2] && lat <= b[3])
+            })
+            .map(|r| r.name.clone());
+        let mut nearby = self.nearest(lat, lon, &[], SPOT_NEARBY)?;
+        nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
+        let mut nearest = BTreeMap::new();
+        for (key, kinds) in SPOT_KINDS {
+            if let Some(p) = self.nearest(lat, lon, kinds, 1)?.into_iter().next() {
+                nearest.insert(*key, p);
+            }
+        }
+        Ok(Spot {
+            lat,
+            lon,
+            region,
+            nearby,
+            nearest,
+        })
+    }
+}
+
+/// Closest places of any kind listed for a spot.
+pub const SPOT_NEARBY: usize = 6;
+/// Only places this close count as "nearby".
+pub const SPOT_NEARBY_KM: f64 = 8.0;
+/// Nearest place of each of these groups is listed for a spot.
+pub const SPOT_KINDS: &[(&str, &[&str])] = &[
+    (
+        "settlement",
+        &[
+            "city",
+            "town",
+            "village",
+            "hamlet",
+            "suburb",
+            "neighbourhood",
+        ],
+    ),
+    ("hospital", &["hospital"]),
+    ("shelter", &["shelter"]),
+    ("drinking_water", &["drinking_water"]),
+    ("fire_station", &["fire_station"]),
+    ("police", &["police"]),
+    ("pharmacy", &["pharmacy"]),
+];
+
+/// A place with its straight-line distance and direction from a point.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NearPlace {
+    pub name: String,
+    pub kind: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub distance_km: f64,
+    /// Compass direction from the point to the place: "north", "southwest", ...
+    pub direction: &'static str,
+}
+
+impl NearPlace {
+    fn from_point(p: Place, lat: f64, lon: f64) -> Self {
+        let d = gazetteer::distance_km(lat, lon, p.lat, p.lon);
+        let direction = gazetteer::compass(gazetteer::bearing_deg(lat, lon, p.lat, p.lon));
+        Self {
+            name: p.name,
+            kind: p.kind,
+            lat: p.lat,
+            lon: p.lon,
+            distance_km: (d * 100.0).round() / 100.0,
+            direction,
+        }
+    }
+}
+
+/// `GET /api/maps/spot`: map facts near a point.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Spot {
+    pub lat: f64,
+    pub lon: f64,
+    /// The region whose bounds hold the point, if any.
+    pub region: Option<String>,
+    pub nearby: Vec<NearPlace>,
+    /// Keys from [`SPOT_KINDS`]; a group with no place on the map is left out.
+    pub nearest: BTreeMap<&'static str, NearPlace>,
 }
 
 #[cfg(test)]
@@ -417,6 +534,36 @@ mod tests {
         assert_eq!(hits[0].kind, "pharmacy");
         assert!(maps.search("\"NEAR(", 5).unwrap().is_empty());
         assert!(maps.search("zzzz", 5).unwrap().is_empty());
+    }
+
+    #[test]
+    fn spot_lists_nearest_places_and_safety_places() {
+        let (_d, maps) = fixture();
+        // Just north of downtown Asheville.
+        let s = maps.spot(35.60, -82.551).unwrap();
+        assert_eq!(s.region.as_deref(), Some("Test County"));
+        assert_eq!(s.nearby[0].name, "Asheville");
+        assert!(s.nearby[0].distance_km < 1.0);
+        assert!(s.nearby.iter().all(|p| p.distance_km <= SPOT_NEARBY_KM));
+        // The node and the area of Mission Hospital are one place.
+        assert_eq!(
+            s.nearby
+                .iter()
+                .filter(|p| p.name == "Mission Hospital")
+                .count(),
+            1
+        );
+        let h = &s.nearest["hospital"];
+        assert_eq!(h.name, "Mission Hospital");
+        assert_eq!(h.direction, "south");
+        assert_eq!(s.nearest["settlement"].name, "Asheville");
+        assert_eq!(s.nearest["pharmacy"].name, "Weaverville Pharmacy");
+        assert!(!s.nearest.contains_key("shelter"));
+        // Outside every region: no region, places still listed by distance.
+        let far = maps.spot(36.5, -82.5).unwrap();
+        assert!(far.region.is_none());
+        assert!(far.nearby.is_empty());
+        assert_eq!(far.nearest["settlement"].name, "Weaverville");
     }
 
     #[test]

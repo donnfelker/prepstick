@@ -2,7 +2,7 @@
 // loads only with the map page.
 
 import { ApiError } from './api';
-import type { Here, MapPacks, Pin, PinFile, Place } from './types';
+import type { Here, MapPacks, Pin, PinFile, Place, SpotResponse } from './types';
 
 async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', signal, headers: {} };
@@ -42,6 +42,7 @@ export const mapsApi = {
       undefined,
       signal,
     ),
+  spot: (lat: number, lon: number) => call<SpotResponse>('GET', `/api/maps/spot?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}`),
   pins: () => call<PinFile>('GET', '/api/maps/pins'),
   addPin: (p: { name: string; note?: string; lat: number; lon: number }) => call<Pin>('POST', '/api/maps/pins', p),
   updatePin: (id: string, p: Partial<{ name: string; note: string; lat: number; lon: number }>) =>

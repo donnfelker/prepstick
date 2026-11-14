@@ -138,6 +138,30 @@ pub async fn places(State(state): S, ApiQuery(q): ApiQuery<PlaceQuery>) -> ApiRe
     Ok(Json(out))
 }
 
+// ---------- ask about this spot ----------
+
+#[derive(Deserialize)]
+pub struct SpotQuery {
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+}
+
+/// `GET /api/maps/spot?lat&lon`: nearest places and safety places for "Ask about
+/// this spot". Elevation and overlay hits come from the tiles in the browser.
+pub async fn spot(State(state): S, ApiQuery(q): ApiQuery<SpotQuery>) -> ApiResult<Json<Value>> {
+    let m = maps(&state)?;
+    let (Some(lat), Some(lon)) = (q.lat, q.lon) else {
+        return Err(ApiError::bad_request("lat and lon are required."));
+    };
+    if !prepstick_maps::pins::valid_point(lat, lon) {
+        return Err(ApiError::bad_request("lat or lon is out of range."));
+    }
+    let out = tokio::task::spawn_blocking(move || m.spot(lat, lon))
+        .await
+        .map_err(ApiError::internal)??;
+    Ok(Json(json!(out)))
+}
+
 // ---------- pins ----------
 
 /// Associated data for the sealed pins file.
@@ -557,6 +581,13 @@ pub async fn find_place(state: &AppState, arguments: &str) -> (String, Option<Sh
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phones_may_read_map_lookups() {
+        use axum::http::Method;
+        assert!(crate::auth::lan_allowed(&Method::GET, "/api/maps/spot"));
+        assert!(!crate::auth::lan_allowed(&Method::POST, "/api/maps/spot"));
+    }
 
     #[test]
     fn range_parsing() {

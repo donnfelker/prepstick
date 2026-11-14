@@ -351,6 +351,34 @@ async fn regions_status_and_place_search() {
 }
 
 #[tokio::test]
+async fn spot_lists_nearby_and_safety_places() {
+    let h = H::new(true).await;
+    let (s, v) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/maps/spot?lat=35.60&lon=-82.551",
+            None,
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["region"], "Test County, NC");
+    assert_eq!(v["nearby"][0]["name"], "Asheville");
+    assert!(v["nearby"][0]["distance_km"].as_f64().unwrap() < 1.0);
+    assert_eq!(v["nearest"]["hospital"]["name"], "Mission Hospital");
+    assert_eq!(v["nearest"]["hospital"]["direction"], "south");
+    assert_eq!(v["nearest"]["settlement"]["name"], "Asheville");
+    assert!(v["nearest"].get("shelter").is_none());
+    for bad in [
+        "/api/maps/spot",
+        "/api/maps/spot?lat=95&lon=0",
+        "/api/maps/spot?lat=x&lon=1",
+    ] {
+        let (s, _) = h.json(reqwest::Method::GET, bad, None).await;
+        assert_eq!(s, 400, "{bad}");
+    }
+}
+
+#[tokio::test]
 async fn no_maps_folder() {
     let h = H::new(false).await;
     let (s, v) = h.json(reqwest::Method::GET, "/api/maps", None).await;

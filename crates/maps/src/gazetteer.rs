@@ -202,6 +202,55 @@ impl Gazetteer {
     }
 }
 
+impl Gazetteer {
+    /// Places nearest to a point, of the given kinds (any kind when empty), closest
+    /// first by a flat-earth estimate. A full scan; gazetteers are small.
+    pub fn nearest(
+        &self,
+        lat: f64,
+        lon: f64,
+        kinds: &[&str],
+        limit: usize,
+    ) -> anyhow::Result<Vec<Place>> {
+        let k = lat.to_radians().cos().powi(2);
+        let filter = if kinds.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "WHERE kind IN ({})",
+                (0..kinds.len())
+                    .map(|i| format!("?{}", i + 5))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        };
+        let sql = format!(
+            "SELECT name, kind, lat, lon, importance FROM places {filter}
+             ORDER BY (lat - ?1) * (lat - ?1) + (lon - ?2) * (lon - ?2) * ?3 LIMIT ?4"
+        );
+        let c = self.lock()?;
+        let mut stmt = c.prepare_cached(&sql)?;
+        let mut values: Vec<rusqlite::types::Value> =
+            vec![lat.into(), lon.into(), k.into(), (limit as i64).into()];
+        values.extend(
+            kinds
+                .iter()
+                .map(|s| rusqlite::types::Value::from(s.to_string())),
+        );
+        let rows = stmt.query_map(rusqlite::params_from_iter(values), |r| {
+            Ok(Place {
+                name: r.get(0)?,
+                kind: r.get(1)?,
+                lat: r.get(2)?,
+                lon: r.get(3)?,
+                importance: r.get(4)?,
+                region: self.region.clone(),
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
+
 /// Order candidates: exact name, then name prefix, then importance, then BM25.
 pub fn rank(query: &str, mut hits: Vec<(Place, f64)>, limit: usize) -> Vec<Place> {
     let q = tokens(query).join(" ");
@@ -245,6 +294,30 @@ pub fn distance_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     let dl = (lon2 - lon1).to_radians();
     let a = (dp / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
     6371.0 * 2.0 * a.sqrt().asin()
+}
+
+/// Initial bearing in degrees (0 = north, clockwise) from the first point to the second.
+pub fn bearing_deg(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let (p1, p2) = (lat1.to_radians(), lat2.to_radians());
+    let dl = (lon2 - lon1).to_radians();
+    let y = dl.sin() * p2.cos();
+    let x = p1.cos() * p2.sin() - p1.sin() * p2.cos() * dl.cos();
+    (y.atan2(x).to_degrees() + 360.0) % 360.0
+}
+
+/// "north", "northeast", ... for a bearing in degrees.
+pub fn compass(deg: f64) -> &'static str {
+    const NAMES: [&str; 8] = [
+        "north",
+        "northeast",
+        "east",
+        "southeast",
+        "south",
+        "southwest",
+        "west",
+        "northwest",
+    ];
+    NAMES[((deg.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8]
 }
 
 /// Writes a gazetteer file (used by `tools/map-build` and tests).
@@ -323,6 +396,19 @@ mod tests {
         assert_eq!(
             match_expression("Black Mountain", false).unwrap(),
             "\"black\"* OR \"mountain\"*"
+        );
+    }
+
+    #[test]
+    fn compass_names() {
+        assert_eq!(compass(0.0), "north");
+        assert_eq!(compass(91.0), "east");
+        assert_eq!(compass(350.0), "north");
+        assert_eq!(compass(-90.0), "west");
+        // Weaverville is north of Asheville.
+        assert_eq!(
+            compass(bearing_deg(35.5951, -82.5515, 35.6970, -82.5607)),
+            "north"
         );
     }
 

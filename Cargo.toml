@@ -52,6 +52,10 @@ clap = { version = "4.6.7", features = ["derive"] }
 directories = "6.0.0"
 pdf-extract = "0.12.1"
 tempfile = "3.27.0"
+# Lists this computer's private IPv4 addresses for phone access (no network calls).
+if-addrs = "0.15.0"
+# QR code for phone pairing, drawn as SVG on this computer (no image crates).
+qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 
 [profile.release]
 lto = "thin"

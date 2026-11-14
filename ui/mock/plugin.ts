@@ -12,6 +12,7 @@ import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import { answerFor, articles, licensesMd, models, packs, softwareLicenses, type MockArticle } from './data.ts';
 import { browseRoute, generatedArticle } from './browse.ts';
+import type { LanStatus } from '../src/lib/types.ts';
 
 type Json = object;
 
@@ -276,6 +277,17 @@ async function streamAnswer(m: MockState, req: IncomingMessage, res: ServerRespo
   res.end();
 }
 
+const mockLan: LanStatus = {
+  enabled: false,
+  url: null,
+  address: null,
+  port: null,
+  addresses: [{ address: '192.168.1.20', interface: 'en0' }],
+  pairing: null,
+  pairing_ended: null,
+  devices: [{ id: 'dev-1', name: 'iPhone', created_at: '2026-11-14T12:00:00Z', last_seen: '2026-11-14T12:30:00Z' }],
+};
+
 export function handler(m: MockState) {
   return async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -338,6 +350,34 @@ export function handler(m: MockState) {
           }
           return streamAnswer(m, req, res, chat.id, question);
         }
+      }
+
+      // Phone access: a simple stand-in (off until turned on; one fake code).
+      if (path === '/api/lan' || path.startsWith('/api/lan/')) {
+        const lan = mockLan;
+        if (path === '/api/lan' && method === 'PUT') {
+          const body = await readJson(req);
+          lan.enabled = !!body.enabled;
+          lan.url = lan.enabled ? 'http://192.168.1.20:47474/' : null;
+          lan.address = lan.enabled ? '192.168.1.20' : null;
+          lan.port = lan.enabled ? 47474 : null;
+          if (!lan.enabled) lan.pairing = null;
+        } else if (path === '/api/lan/pairing' && method === 'POST') {
+          lan.pairing = {
+            code: '123456',
+            url: 'http://192.168.1.20:47474/#/pair?code=123456',
+            expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+            tries_left: 5,
+            qr_svg: null,
+          };
+        } else if (path === '/api/lan/pairing' && method === 'DELETE') {
+          lan.pairing = null;
+          lan.pairing_ended = 'cancelled';
+        } else if (parts[1] === 'devices' && method === 'DELETE') {
+          lan.devices = lan.devices.filter((d) => d.id !== parts[2]);
+          return send(res, 204);
+        }
+        return send(res, 200, lan);
       }
 
       // Settings and models

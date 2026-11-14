@@ -27,6 +27,9 @@ describe('parseHash', () => {
     expect(parseHash('#/settings')).toEqual({ name: 'settings' });
     expect(parseHash('#/nope')).toEqual({ name: 'not_found' });
   });
+  it('sends a paired phone from the pairing link to the start page', () => {
+    expect(parseHash('#/pair?code=123456')).toEqual({ name: 'home' });
+  });
   it('round-trips readerHref', () => {
     expect(parseHash(readerHref('a-1', 0))).toEqual({ name: 'article', id: 'a-1', passage: 0 });
   });

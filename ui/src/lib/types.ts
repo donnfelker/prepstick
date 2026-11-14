@@ -53,6 +53,36 @@ export interface Status {
   library: { packs: PackInfo[]; available?: boolean; error?: string | null };
   profile_warning: string | null;
   maps?: { available: boolean; regions: { id: string; name: string; layers: string[]; places: boolean; size_bytes: number }[]; error: string | null };
+  /** Phone access. Older servers omit it. */
+  lan?: LanBrief;
+}
+
+/** `status.lan`: is phone access on, and is this page the computer or a phone. */
+export interface LanBrief {
+  enabled: boolean;
+  /** The LAN URL; only sent to the computer. */
+  url?: string | null;
+  client: 'computer' | 'phone';
+  device: PairedDevice | null;
+}
+
+export interface PairedDevice {
+  id: string;
+  name: string;
+  created_at: string;
+  last_seen: string;
+}
+
+/** `GET /api/lan` (computer only). */
+export interface LanStatus {
+  enabled: boolean;
+  url: string | null;
+  address: string | null;
+  port: number | null;
+  addresses: { address: string; interface: string }[];
+  pairing: { code: string; url: string; expires_at: string; tries_left: number; qr_svg: string | null } | null;
+  pairing_ended: 'paired' | 'too_many_tries' | 'expired' | 'cancelled' | null;
+  devices: PairedDevice[];
 }
 
 export interface Chat {

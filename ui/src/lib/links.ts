@@ -55,6 +55,10 @@ export function parseHash(hash: string): Route {
       return { name: 'settings' };
     case 'about':
       return { name: 'about' };
+    case 'pair':
+      // The phone pairing link (#/pair?code=). Unpaired phones see the pairing screen
+      // whatever the route; a paired phone just lands on the start page.
+      return { name: 'home' };
     default:
       return { name: 'not_found' };
   }

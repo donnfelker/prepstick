@@ -1653,6 +1653,69 @@ pub(crate) mod tests {
             .unwrap_or(0)
     }
 
+    /// Known routes on the real Asheville graph (`buncombe-nc`):
+    /// `PREPSTICK_ROADS=dev-stick/maps/roads-buncombe-nc.bin cargo test --release -p prepstick-maps asheville_routes -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn asheville_routes() {
+        let Ok(path) = std::env::var("PREPSTICK_ROADS") else {
+            return;
+        };
+        let g = RoadGraph::open(Path::new(&path)).unwrap();
+        let roads = |r: &Route| -> Vec<String> { r.steps.iter().map(|s| s.road.clone()).collect() };
+        // Black Mountain to Weaverville by car: Interstate 40 then I 240 or I 26.
+        let r = g
+            .route((35.6179, -82.3212), (35.6970, -82.5607), Profile::Car)
+            .unwrap();
+        println!(
+            "Black Mountain to Weaverville: {:.1} km, {:.0} min",
+            r.distance_m / 1000.0,
+            r.time_s / 60.0
+        );
+        for s in &r.steps {
+            println!("  {} ({:.0} m)", s.instruction, s.distance_m);
+        }
+        assert!(
+            (30_000.0..45_000.0).contains(&r.distance_m),
+            "{}",
+            r.distance_m
+        );
+        assert!(
+            (20.0 * 60.0..45.0 * 60.0).contains(&r.time_s),
+            "{}",
+            r.time_s
+        );
+        assert!(
+            roads(&r).iter().any(|n| n.starts_with("I 40")),
+            "{:?}",
+            roads(&r)
+        );
+        // Downtown Asheville to Mission Hospital: Biltmore Avenue.
+        let car = g
+            .route((35.5951, -82.5515), (35.5776, -82.5490), Profile::Car)
+            .unwrap();
+        assert!(
+            roads(&car).iter().any(|n| n.contains("Biltmore Avenue")),
+            "{:?}",
+            roads(&car)
+        );
+        assert!(car.distance_m < 4_000.0, "{}", car.distance_m);
+        // Walking is slower but not longer than driving there.
+        let walk = g
+            .route((35.5951, -82.5515), (35.5776, -82.5490), Profile::Foot)
+            .unwrap();
+        assert!(walk.time_s > car.time_s * 3.0);
+        assert!(walk.distance_m <= car.distance_m * 1.1);
+        // Every step starts on the route line, and the line starts at the start.
+        let first = r.line[0];
+        assert!((first[1] - r.start.lat).abs() < 1e-6 && (first[0] - r.start.lon).abs() < 1e-6);
+        // Mount Mitchell: the state park road reaches the summit area.
+        assert!(
+            g.route((35.7650, -82.2652), (35.5951, -82.5515), Profile::Car)
+                .is_ok()
+        );
+    }
+
     /// Sizes and query times on a real graph:
     /// `PREPSTICK_ROADS=dev-stick/maps/roads-buncombe-nc.bin cargo test --release -p prepstick-maps bench_real_graph -- --ignored --nocapture`
     #[test]

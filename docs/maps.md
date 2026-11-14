@@ -1,6 +1,6 @@
 # Offline maps
 
-Prep Stick ships a topo map of one region: roads, places, land cover, water, hillshade, contour lines, a few overlays (FEMA flood zones, shelter sites, hospitals, water sources), place search, and the user's pins. Max zoom is 13 (the map overzooms past it). There is no routing, no GPS, and no satellite imagery. Nothing is downloaded at run time.
+Prep Stick ships a topo map of one region: roads, places, land cover, water, hillshade, contour lines, a few overlays (FEMA flood zones, shelter sites, hospitals, water sources), place search, the user's pins, a ruler, "Ask about this spot", and directions by road (car and on foot). Max zoom is 13 (the map overzooms past it). There is no GPS and no satellite imagery. Nothing is downloaded at run time.
 
 ![Map page](maps-screenshot.png)
 
@@ -13,6 +13,7 @@ maps/
 ├── contours-<region>.pmtiles    40 ft lines, 200 ft index lines (vector)
 ├── overlays-<region>.pmtiles    flood_zones, shelters, hospitals, water_sources, water_bodies (vector)
 ├── gazetteer-<region>.sqlite    place names, SQLite FTS5
+├── roads-<region>.bin           road graph for directions (car and foot contraction hierarchies)
 ├── region-<region>.json         display name, build date, credits, sizes, build notes
 └── ATTRIBUTION.md               data credits
 ```
@@ -67,6 +68,7 @@ Downloads and intermediates go to `tools/map-build/out/` (gitignored); the pack 
 | `osm` | `ogr2ogr` with `tools/map-build/profile/osmconf.ini`: named and POI points and areas as GeoJSON |
 | `overlays` | FEMA NFHL flood zones and FEMA NSS shelter sites (ArcGIS REST, paged), OSM hospitals, shelters, water; `tippecanoe` z8 to z13 |
 | `gazetteer` | classify OSM features (and FEMA shelter sites) into kinds and write the FTS5 file |
+| `roads` | `osmium tags-filter w/highway`, `osmium add-locations-to-ways -f opl`, then split ways at junctions and prepare car and foot contraction hierarchies in Rust (`fast_paths`); writes `roads-<region>.bin` |
 | `manifest` | `region-<region>.json` with sizes and build notes, and `ATTRIBUTION.md` |
 
 A source that cannot be reached is skipped and noted in `region-<region>.json` (`notes`). HIFLD Open is no longer online, so hospitals come from OSM.
@@ -83,6 +85,9 @@ Two real 0.75 x 0.5 degree boxes (about 3,770 km² each), built 2026-11-05:
 | overlays | 1.1 MB | 2.4 MB |
 | gazetteer | 0.14 MB (1,139 places) | 0.09 MB (534 places) |
 | total | 33.5 MB | 12.3 MB |
+| roads (built 2026-11-14) | 7.3 MB (71,551 junctions, 82,729 edges) | not built |
+
+The road graph for all of North Carolina is 219 MB (2.06 million junctions, built in 5 minutes); for the ten Southeast states that scales to about 1.4 to 2.0 GB, best shipped as one file per state (`docs/decisions/2026-11-14-directions-road-graph-and-ch.md`).
 
 Extrapolated by area, mixing the two per-km² rates (see `docs/decisions/2026-11-05-maps-dev-region-and-size-estimate.md`): a ten-state Southeast pack is about 5 GB (3.6 GB if all flat, 9.9 GB if all mountains); the continental US is about 38 to 42 GB, which does not fit next to the models and the Full library on a 64 GB stick without cutting hillshade detail.
 
@@ -90,7 +95,8 @@ Extrapolated by area, mixing the two per-km² rates (see `docs/decisions/2026-11
 
 - Server (`crates/server/src/maps_api.rs`): serves `maps/*.pmtiles` with HTTP range requests behind the session check, lists regions, searches places, and stores pins. API: `docs/api.md` "Maps".
 - Crate (`crates/maps`): reads PMTiles headers, the gazetteer (safe FTS5 queries), pins, and the `find_place` tool.
-- Chat: `find_place(query, near?)` returns up to five matches with straight-line distances; the stream sends `show_place` and the answer gets a "Show <name> on the map" link.
+- Chat: `find_place(query, near?)` returns up to five matches with straight-line distances; the stream sends `show_place` and the answer gets a "Show <name> on the map" link. With a road graph, `get_directions(to, from?, profile?)` routes from the "I'm here" spot (or a named start) to the quickest of the three nearest matches and returns distance, time, steps, and the closure notice; the answer gets "Show the route to <name> on the map".
+- Directions (`crates/maps/src/roads.rs`, `GET /api/maps/route`, `ui/src/lib/directions.ts`): the "Directions" button (shown when a region has `roads-<region>.bin`) opens a panel with a fixed notice that roads may be closed or damaged after a disaster and the directions do not know it. Start and destination each come from place search, "I'm here", or "Pick on map"; right click or long press also offers "Directions from here" and "Directions to here". Car or Walk, Swap, Clear. The route is drawn on the map with its start and end, the summary gives distance and time, and the step list (street names, turn directions, step distances) can be stepped through with Previous and Next or by tapping a step, which moves the map there. When a picked point is 30 m or more from a road, the panel says how far. The graph loads on the first route request and stays in memory (26 MB for Buncombe County). There is no live GPS: phones reach the app over plain `http://` on Wi-Fi, which browsers do not treat as a secure context, so they refuse geolocation (`docs/decisions/2026-11-14-directions-no-live-gps.md`). Not modelled: turn restrictions, gates, ferries, traffic, closures.
 - Ruler (`ui/src/lib/measure.ts`): "Measure", then tap or click points; the bar shows the straight-line total in miles and km (feet and metres under 0.1 mi), with Undo, Clear, and Done. Each point is labelled with the running total. It works the same with a mouse and on a touch screen.
 - Ask about this spot (`ui/src/lib/spot.ts`): right click, or long press (550 ms) on a touch screen, opens a menu: Ask about this spot, Measure from here, Drop a pin here, I'm here. "Ask about this spot" zooms to at least z13, waits for the tiles, and collects map facts: coordinates and region; elevation from the Terrain-RGB tiles; FEMA flood zones holding the point (point in polygon over the loaded `flood_zones` features, so the answer can say "not inside a mapped flood zone" only when the layer is there); named parks, forests, and water holding the point (basemap `landuse` and `water`); hospitals, shelters, water sources, and other POIs drawn within 10 px; and from `GET /api/maps/spot` the nearest places of any kind within 8 km and the nearest settlement, hospital, shelter, drinking water, fire station, police, and pharmacy with straight-line distance and compass direction. The panel lists the facts and a question box; "Ask in a new chat" sends the question followed by "Map facts for this spot" as the first message, so the user sees exactly what the model got. The map system prompt tells the model to answer only from those facts and the library.
 - UI (`ui/src/pages/MapPage.svelte`, `ui/src/lib/mapstyle.ts`): MapLibre GL JS and the `pmtiles` protocol, bundled from npm and loaded only when the map page opens. The style is built in code for light and dark themes. Glyphs are Noto Sans PBFs (Regular, Medium, Italic; ranges 0-255, 256-511, 8192-8447) in `ui/public/glyphs/`. No sprites: POIs are circles. Elevation under the cursor is read from the Terrain-RGB tiles. "© OpenStreetMap contributors" stays visible in the corner.

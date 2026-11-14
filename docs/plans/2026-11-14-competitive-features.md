@@ -129,15 +129,22 @@ Depends on: nothing. Branch: `worktree-agent-a15e1b22f95448194`
 
 ## Workstream F: Offline directions
 
-Depends on: E (shares the map page). Branch: _(fill in)_
+Depends on: E (shares the map page). Branch: `worktree-agent-a15e1b22f95448194`
 
-- [ ] F1. Decision record: routing engine. Default: build a road graph from the same OSM extract in `map-build` and route in Rust with contraction hierarchies (`fast_paths`, MIT or Apache 2.0); no JVM. Profiles: car and foot. Record graph size per region and query time.
-- [ ] F2. `map-build`: extract the road graph (nodes, edges, speeds, names, turn restrictions where cheap), write a compact file per region pack.
-- [ ] F3. Server: `GET /api/route?from&to&profile` returns the line, distance, time, and turn-by-turn steps with street names.
-- [ ] F4. UI: pick start and end (tap, search, "I'm here" pin), draw the route, list the steps, step through them. A notice that roads may be closed or damaged after a disaster and directions do not know it.
-- [ ] F5. Chat tool `get_directions` so "how do I get to the nearest hospital" can answer with a route.
-- [ ] F6. No live GPS (no secure context on a phone over Wi-Fi). Record this; revisit if a native app is chosen.
-- [ ] F7. Tests on the Asheville region; sizes for the Southeast estimate.
+- [x] F1. Decision record: routing engine. Default: build a road graph from the same OSM extract in `map-build` and route in Rust with contraction hierarchies (`fast_paths`, MIT or Apache 2.0); no JVM. Profiles: car and foot. Record graph size per region and query time.
+  _`docs/decisions/2026-11-14-directions-road-graph-and-ch.md`: fast_paths + postcard + gzip, in-process. Buncombe 7.3 MB, query p95 under 0.7 ms; all of NC 219 MB, p95 under 3.2 ms, loads in 8.7 s. Commit 714df7a._
+- [x] F2. `map-build`: extract the road graph (nodes, edges, speeds, names, turn restrictions where cheap), write a compact file per region pack.
+  _Step `roads`: osmium OPL with locations, split at junctions, car and foot hierarchies, `roads-<region>.bin`. Turn restrictions not cheap with a node-based CH: left out and recorded. Commit 09b4610._
+- [x] F3. Server: `GET /api/route?from&to&profile` returns the line, distance, time, and turn-by-turn steps with street names.
+  _Path is `GET /api/maps/route` (next to the other map routes, readable by paired phones). Graph loads on first use; 404 `no_roads`, 422 `no_route`. Commit a94aa9d._
+- [x] F4. UI: pick start and end (tap, search, "I'm here" pin), draw the route, list the steps, step through them. A notice that roads may be closed or damaged after a disaster and directions do not know it.
+  _Directions panel with the notice always shown; From/To by search, "I'm here", or Pick on map; right click or long press "Directions from/to here"; Car or Walk; route line, Previous/Next step. Checked in headless Chrome. Commit 7cd447c._
+- [x] F5. Chat tool `get_directions` so "how do I get to the nearest hospital" can answer with a route.
+  _Routes to the quickest of the 3 nearest matches from "I'm here" or a named start; asks for a start when none. Answer links "Show the route to X on the map". Qwen3.5 4B used it end to end (Mission Hospital, 1.9 mi, closure notice repeated). Commits a94aa9d (tool), ba3ecb7 (link)._
+- [x] F6. No live GPS (no secure context on a phone over Wi-Fi). Record this; revisit if a native app is chosen.
+  _`docs/decisions/2026-11-14-directions-no-live-gps.md`. Commit e95af4f._
+- [x] F7. Tests on the Asheville region; sizes for the Southeast estimate.
+  _Unit tests on a synthetic town (one-way, footpaths, snapping, steps), server and chat tests, UI tests, and ignored real-data tests (`asheville_routes`, `bench_real_graph`). Southeast road graphs: 1.4 to 2.0 GB, one file per state. `docs/maps.md` updated._
 
 ## Workstream G: Encrypted chats and notes
 

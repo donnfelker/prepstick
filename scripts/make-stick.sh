@@ -61,6 +61,9 @@
 #                            models the stick runs library only.
 #   --allow-unvetted-models  include every manifest model anyway (pilot and test images only,
 #                            never a stick you sell)
+#   --allow-unvetted-vision  keep vision projectors that have not passed the vision gate (the
+#                            "vision" section of FILE). Separate from --allow-unvetted-models:
+#                            without it a kept model ships with photo input turned off.
 #   --no-sums                do not write SHA256SUMS
 #   --force                  replace DIR if it already holds a stick image
 # Disk image (macOS only):
@@ -79,7 +82,7 @@ OUT=""; BIN_MAC_ARM=""; BIN_MAC_X64=""; BIN_LINUX=""; BIN_WIN=""; APPIMAGE=""
 ENGINES="$ROOT/dev-stick"; MODELS="$ROOT/dev-stick/models"; VCRT="$PKG/windows/vcruntime"
 LIBRARY=""; MAPS=""; VERSION=""; EXFAT_IMAGE=""
 LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0; REQUIRE_ALL=0
-GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0
+GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0; ALLOW_UNVETTED_VISION=0
 INCLUDE_PACKS=(); LIBRARY_BUILD="$ROOT/target/release/library-build"
 # Packs left off a stick unless --include-pack names them.
 DEFAULT_EXCLUDED_PACKS=(medlineplus)
@@ -105,6 +108,7 @@ while [[ $# -gt 0 ]]; do
     --skip-verify) VERIFY=0; shift ;;
     --gate) GATE="$2"; shift 2 ;;
     --allow-unvetted-models) ALLOW_UNVETTED=1; shift ;;
+    --allow-unvetted-vision) ALLOW_UNVETTED_VISION=1; shift ;;
     --no-sums) SUMS=0; shift ;;
     --sign) SIGN="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
@@ -178,11 +182,14 @@ mkdir -p "$OUT/.fseventsd"; : > "$OUT/.fseventsd/no_log"
 log "-- models"
 mkdir -p "$OUT/models"
 # Write the stick's manifest with only the models that passed the safety gate.
-python3 - "$MODELS/manifest.json" "$GATE" "$ALLOW_UNVETTED" "$OUT/models/manifest.json" <<'PY' >&2
+python3 - "$MODELS/manifest.json" "$GATE" "$ALLOW_UNVETTED" "$OUT/models/manifest.json" "$ALLOW_UNVETTED_VISION" <<'PY' >&2
 import json, os, sys
 src, gate_path, allow, out = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4]
+allow_vision = sys.argv[5] == "1"
 m = json.load(open(src))
-gate = json.load(open(gate_path))["models"] if os.path.exists(gate_path) else {}
+gate_all = json.load(open(gate_path)) if os.path.exists(gate_path) else {}
+gate = gate_all.get("models", {})
+vision_gate = gate_all.get("vision", {})
 kept = []
 for e in m["models"]:
     g = gate.get(e["id"], {})
@@ -201,8 +208,17 @@ if not kept:
     print("   no chat model on this stick: it runs library only")
 m["models"] = kept
 for e in kept:
-    if e.get("mmproj"):
-        print(f"   {e['id']}: vision projector {e['mmproj']['file']} included")
+    if not e.get("mmproj"):
+        continue
+    v = vision_gate.get(e["id"], {})
+    # Photo input has its own gate: a result counts only for the exact projector evaluated.
+    v_passed = v.get("passed") is True and v.get("mmproj_sha256") == e["mmproj"]["sha256"]
+    if allow_vision or v_passed:
+        note = "" if v_passed else "  (UNVETTED: --allow-unvetted-vision)"
+        print(f"   {e['id']}: vision projector {e['mmproj']['file']} included{note}")
+    else:
+        print(f"   {e['id']}: vision projector left off, vision gate not passed ({v.get('summary', 'no gate result')}); photo input is off")
+        del e["mmproj"]
 if m.get("embedding"):
     # Not a chat model, so not gated: it only ranks library passages.
     print(f"   {m['embedding']['id']}: included (embedding model for hybrid search)")

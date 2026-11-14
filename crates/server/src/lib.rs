@@ -31,9 +31,15 @@ mod engine;
 mod error;
 mod hybrid;
 pub mod judge;
+mod lan;
+mod lan_api;
 pub mod library_backend;
+mod lock_api;
 mod maps_api;
+mod notes;
+mod originals;
 mod state;
+mod vault;
 
 pub use browse::{BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery};
 pub use library_backend::{AnswerTools, LibraryBackend, RealLibrary};
@@ -75,7 +81,22 @@ pub struct ServerOptions {
     /// The same, when the last heartbeat said the page was hidden. Browsers slow or stop
     /// timers in background tabs, so this is much longer. Default 1 hour.
     pub hidden_heartbeat_timeout: Duration,
+    /// Phone access: the port tried first ([`DEFAULT_LAN_PORT`]); 0 picks a free one.
+    pub lan_port: u16,
+    /// Phone access: use these addresses instead of this computer's private IPv4
+    /// addresses (tests pass `127.0.0.1`).
+    pub lan_addresses: Option<Vec<Ipv4Addr>>,
+    /// How long a pairing code works. Default 5 minutes.
+    pub pairing_code_ttl: Duration,
+    /// Argon2id parameters for a new passphrase. Default [`DEFAULT_KDF`]; tests use
+    /// [`TEST_KDF`] because debug builds run Argon2 slowly.
+    pub lock_kdf: KdfParams,
+    /// The length of one auto-lock minute. Default 60 s; tests shorten it.
+    pub auto_lock_minute: Duration,
 }
+
+pub use lan::{CODE_MAX_WRONG, DEFAULT_LAN_PORT, PAIR_TRIES_PER_MINUTE};
+pub use vault::{DEFAULT_KDF, KdfParams, TEST_KDF};
 
 impl Default for ServerOptions {
     fn default() -> Self {
@@ -84,6 +105,11 @@ impl Default for ServerOptions {
             hazards: None,
             heartbeat_timeout: Duration::from_secs(30),
             hidden_heartbeat_timeout: Duration::from_secs(60 * 60),
+            lan_port: DEFAULT_LAN_PORT,
+            lan_addresses: None,
+            pairing_code_ttl: lan::CODE_TTL,
+            lock_kdf: DEFAULT_KDF,
+            auto_lock_minute: Duration::from_secs(60),
         }
     }
 }
@@ -111,6 +137,7 @@ impl RunningServer {
     pub async fn shutdown(self) -> anyhow::Result<()> {
         // End chat streams first: each saves its partial answer as "stopped".
         self.state.shutdown.cancel();
+        self.state.lan.disable().await;
         self.state.tasks.close();
         if tokio::time::timeout(Duration::from_secs(5), self.state.tasks.wait())
             .await
@@ -269,9 +296,21 @@ pub async fn start_with(
         documents_lock: tokio::sync::Mutex::new(()),
         embed_docs_running: AtomicBool::new(false),
         embed_docs_again: AtomicBool::new(false),
+        lan: lan::Lan::new(
+            data.dir.join("devices.json"),
+            lan::LanOptions {
+                preferred_port: options.lan_port,
+                addresses: options.lan_addresses,
+                code_ttl: options.pairing_code_ttl,
+            },
+        ),
+        last_activity: Mutex::new(std::time::Instant::now()),
+        lock_ops: tokio::sync::Mutex::new(()),
+        lock_kdf: options.lock_kdf,
+        auto_lock_minute: options.auto_lock_minute,
     });
 
-    let app = router(Arc::clone(&state));
+    let app = router(Arc::clone(&state)).layer(axum::Extension(lan::Listener::Loopback));
     let stop_serving = CancellationToken::new();
     let stop = stop_serving.clone();
     let serve = tokio::spawn(async move {
@@ -283,7 +322,10 @@ pub async fn start_with(
         }
     });
 
-    let mut background = vec![tokio::spawn(watch_heartbeats(Arc::clone(&state)))];
+    let mut background = vec![
+        tokio::spawn(watch_heartbeats(Arc::clone(&state))),
+        tokio::spawn(lock_api::watch_idle(Arc::clone(&state))),
+    ];
     if let Some(rx) = config.embedding {
         background.push(tokio::spawn(hybrid::watch_engine(Arc::clone(&state), rx)));
     }
@@ -312,6 +354,7 @@ pub async fn start_with(
     })
 }
 
+/// The app. The loopback and LAN listeners each wrap it with a [`lan::Listener`] layer.
 fn router(state: Arc<AppState>) -> Router {
     let upload_limit = api::MAX_UPLOAD_BYTES as usize + 1024 * 1024;
     Router::new()
@@ -346,6 +389,21 @@ fn router(state: Arc<AppState>) -> Router {
                 .layer(DefaultBodyLimit::max(upload_limit)),
         )
         .route("/api/documents/{id}", delete(api::delete_document))
+        .route("/api/notes", get(notes::list).post(notes::create))
+        .route(
+            "/api/notes/{id}",
+            get(notes::get).patch(notes::update).delete(notes::delete),
+        )
+        .route("/api/lock", get(lock_api::get))
+        .route("/api/lock/setup", post(lock_api::setup))
+        .route("/api/lock/unlock", post(lock_api::unlock))
+        .route("/api/lock/lock", post(lock_api::lock_now))
+        .route("/api/lock/change", post(lock_api::change))
+        .route("/api/lock/remove", post(lock_api::remove))
+        .route(
+            "/api/lock/settings",
+            axum::routing::put(lock_api::put_settings),
+        )
         .route("/api/about", get(api::about))
         .route("/api/maps", get(maps_api::packs))
         .route("/api/maps/places", get(maps_api::places))
@@ -362,6 +420,15 @@ fn router(state: Arc<AppState>) -> Router {
             axum::routing::put(maps_api::set_here).delete(maps_api::clear_here),
         )
         .route("/maps/{file}", get(maps_api::tile_file))
+        .route("/library/files/{pack}/{*path}", get(originals::file))
+        .route("/library/original/{id}", get(originals::original))
+        .route("/api/lan", get(lan_api::get_lan).put(lan_api::put_lan))
+        .route(
+            "/api/lan/pairing",
+            post(lan_api::new_code).delete(lan_api::cancel_code),
+        )
+        .route("/api/lan/devices/{id}", delete(lan_api::revoke))
+        .route("/api/pair", post(lan_api::pair))
         .route("/api/{*rest}", axum::routing::any(api::not_found))
         .fallback(assets::serve)
         .layer(axum::middleware::from_fn_with_state(
@@ -384,7 +451,8 @@ async fn watch_heartbeats(state: Arc<AppState>) {
             .ok()
             .and_then(|h| *h)
             .is_some_and(|d| std::time::Instant::now() >= d);
-        if stale {
+        // A paired phone still in use keeps Prep Stick running.
+        if stale && !state.lan.phone_alive(std::time::Instant::now()) {
             tracing::info!("no heartbeat before the deadline; quitting");
             state.send_quit();
             return;

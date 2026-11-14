@@ -25,7 +25,12 @@ describe('parseHash', () => {
     expect(parseHash('#/library/fema-kit?p=2')).toEqual({ name: 'article', id: 'fema-kit', passage: 2 });
     expect(parseHash('#/library/fema-kit')).toEqual({ name: 'article', id: 'fema-kit', passage: null });
     expect(parseHash('#/settings')).toEqual({ name: 'settings' });
+    expect(parseHash('#/notes')).toEqual({ name: 'notes', id: null });
+    expect(parseHash('#/notes/note-abc')).toEqual({ name: 'notes', id: 'note-abc' });
     expect(parseHash('#/nope')).toEqual({ name: 'not_found' });
+  });
+  it('sends a paired phone from the pairing link to the start page', () => {
+    expect(parseHash('#/pair?code=123456')).toEqual({ name: 'home' });
   });
   it('round-trips readerHref', () => {
     expect(parseHash(readerHref('a-1', 0))).toEqual({ name: 'article', id: 'a-1', passage: 0 });

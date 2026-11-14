@@ -51,6 +51,16 @@ pub struct AppState {
     pub embed_docs_running: AtomicBool,
     /// Run it once more when it finishes.
     pub embed_docs_again: AtomicBool,
+    /// Phone access over Wi-Fi (off at every launch).
+    pub lan: crate::lan::Lan,
+    /// Last request that counts as use, for the auto-lock (see `lock_api`).
+    pub last_activity: Mutex<Instant>,
+    /// One passphrase operation at a time (each runs Argon2id with 128 MiB).
+    pub lock_ops: tokio::sync::Mutex<()>,
+    /// Argon2id parameters for a new or changed passphrase.
+    pub lock_kdf: crate::vault::KdfParams,
+    /// How long "one minute" of auto-lock is (tests shorten it).
+    pub auto_lock_minute: Duration,
 }
 
 impl AppState {

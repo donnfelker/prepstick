@@ -11,7 +11,8 @@
   import type { Article } from '../lib/types';
   import Breadcrumbs from '../components/Breadcrumbs.svelte';
   import Icon from '../components/Icon.svelte';
-  import Markdown from '../components/Markdown.svelte';
+  import PassageBody from '../components/PassageBody.svelte';
+  import { hasPdfOriginal, originalPageUrl } from '../lib/originals';
 
   const SIZES = [16, 18, 20, 22, 25, 28, 32];
   const SIZE_KEY = 'prepstick.reader.fontSize';
@@ -46,6 +47,9 @@
   });
   const category = $derived(article?.category && article.category !== 'Other' ? article.category : null);
   const count = $derived(article?.passages.length ?? 0);
+  const hasOriginal = $derived(hasPdfOriginal(article));
+  /** Page of the part in view, when the original is a paged PDF. */
+  const currentPage = $derived(article?.passages[current]?.page ?? null);
 
   const crumbs = $derived.by(() => {
     const items: { label: string; href?: string }[] = [{ label: 'Library', href: '#/library' }];
@@ -214,6 +218,16 @@
         </span>
         <button type="button" class="btn small" onclick={openFind} aria-keyshortcuts="Control+F Meta+F"><Icon name="search" size={16} /> Find</button>
         <button type="button" class="btn small" onclick={() => window.print()}>Print</button>
+        {#if hasOriginal}
+          <a
+            class="btn small"
+            href={originalPageUrl(id, current)}
+            target="_blank"
+            rel="noopener"
+            title={currentPage ? `Opens the original PDF at page ${currentPage} in a new tab` : 'Opens the original PDF in a new tab'}
+            >View original page</a
+          >
+        {/if}
       {/if}
   </div>
 
@@ -276,6 +290,12 @@
             {/if}
             {#if article.license}<div><dt>License</dt><dd>{article.license}</dd></div>{/if}
             {#if article.credit}<div><dt>Credit</dt><dd>{article.credit}</dd></div>{/if}
+            {#if hasOriginal}
+              <div>
+                <dt>Original file</dt>
+                <dd><a href={originalPageUrl(id)} target="_blank" rel="noopener">PDF on this stick</a> (opens in a new tab)</dd>
+              </div>
+            {/if}
           </dl>
         </header>
         <div class="body" bind:this={body}>
@@ -288,7 +308,10 @@
               tabindex="-1"
               aria-label={count > 1 ? `Part ${p.index + 1} of ${count}` : undefined}
             >
-              <Markdown source={p.text} />
+              {#if hasOriginal && p.page && p.page !== article.passages[p.index - 1]?.page}
+                <a class="page-link no-print" href={originalPageUrl(id, p.index)} target="_blank" rel="noopener" title="Open this page of the original PDF">Page {p.page}</a>
+              {/if}
+              <PassageBody text={p.text} images={p.images} pack={article.pack} />
             </section>
           {/each}
         </div>
@@ -475,6 +498,12 @@
   .passage.hl {
     background: var(--highlight);
     border-left-color: var(--warn-border);
+  }
+  .page-link {
+    float: right;
+    margin: 0 0 0.25rem 0.75rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
   }
   .passage:focus {
     outline: none;

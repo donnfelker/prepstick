@@ -73,7 +73,7 @@ A complete answer ends `... delta*, verifying, (retry, tool*, delta*, verifying)
 
 Stop = the UI aborts the fetch. The server notices the disconnect, cancels the engine request, and saves the partial reply with `status: "stopped"`.
 
-`Source` = `{ "article_id", "passage", "title", "local_link": "prep://library/<id>#<passage>", "source_url", "license", "credit" }`.
+`Source` = `{ "article_id", "passage", "title", "local_link": "prep://library/<id>#<passage>", "source_url", "license", "credit", "original_url"? }`. `original_url` (`/library/original/<id>?p=<passage>`) is there only when the article's source PDF is on the stick; see "Library originals".
 
 An answer with an empty `sources` list and an empty `places` list is a general answer from the model's training data. The UI shows a warning under it. An answer with places but no sources shows the "From the offline map" line instead. The server lists only articles whose text the model was shown (a `search_library` hit or a `read_article` result, never the rest of the article) and whose shown text the answer matches, with answer words weighted by how rare they are in the index; the list is empty when none match or the model called `no_library_match` (see `docs/decisions/2026-11-05-grounded-sources-by-shown-passages.md`). Each source links to the best matching passage.
 
@@ -100,6 +100,20 @@ When the engine is not ready: `409 { "error": { "code": "engine_not_ready" } }`.
 - `GET /api/library/packs` → `[PackInfo]`.
 - When the library failed to open, library and document endpoints return `503 library_unavailable` (`/api/status` shows `library.available: false` and `library.error`). Chat still works, without tools.
 
+### Library originals
+
+Source PDFs and the pictures of HTML pages are kept in each pack (`library/packs/<pack>-<date>/originals/` and `images/`, schema v3; `docs/decisions/2026-11-14-library-originals-and-images.md`). In `Article`:
+
+- `original`: `{ "pack", "path": "originals/<file>.pdf", "kind": "pdf" }`, or left out when there is none.
+- each passage: `page` (the 1-based PDF page it starts on, left out when unknown) and `images`: `[ { "path": "images/<file>", "alt", "at" } ]` (left out when empty). A picture goes before paragraph `at` of the passage text (paragraphs are separated by a blank line; `at` equal to the paragraph count means after the last one). `alt` is empty for a decorative picture.
+
+Routes (outside `/api/`, behind the same session check):
+
+- `GET /library/files/<pack>/<path>` with `<path>` = `originals/<file>.pdf` or `images/<file>.<png|jpg|jpeg|gif|webp>`: the file, `Content-Type` from that list, `Accept-Ranges: bytes` with single byte ranges (`206`, `416`), `ETag` and `If-None-Match` (`304`), `Content-Disposition: inline`. `<pack>` is a pack id from the index; the path must be one of those two folders with a plain file name (letters, digits, `.`, `_`, `-`); symlinks and any other path are `404` (a small HTML page).
+- `GET /library/original/<id>?p=<passage>` → `303 See Other` to `/library/files/<pack>/<original path>#page=<N>`, the page passage `p` starts on (no fragment without `p` or a page). `404` HTML page when the article has no PDF original. The reader's "View original page" and chat sources open this in a new tab, where the browser's own PDF viewer shows the page.
+
+The UI builds picture URLs as `/library/files/<article pack>/<image path>`.
+
 ### Hybrid search
 
 When the stick has `models/manifest.json` → `embedding` (a small embedding GGUF), `library/index/vectors.bin` (built by `library-build embed` with that same file; its header holds the model id, SHA-256, dimensions, and query and document prefixes), and `hybrid_search` is on, the launcher starts a second llama-server with `--embedding` on 127.0.0.1 (same API key and lockdown flags as the chat engine, 2 slots of 512 tokens, 2 CPU threads, `--device none`). The server publishes its state on a second watch channel (`AppConfig::embedding`). While it is `ready` and its model's SHA-256 matches the vector file, `search_library` and `/api/library/search` embed the query, take the 100 nearest passages per database by cosine similarity (brute force over the memory-mapped int8 vectors), and fuse them with the BM25 list by reciprocal rank (`1/(k + rank_bm25) + w/(k + rank_vector)`; `k` and `w` in `prepstick_library::HybridConfig`). A missing vector file, a different model, an engine that is not ready, or a failed call means BM25 only, logged, with no error to the user. User documents get vectors in `passage_vectors` in `data/documents.sqlite` in the background after an upload (and at start for files indexed before the engine was ready); deleting a document deletes its vectors. Decision: `docs/decisions/2026-11-06-hybrid-search.md`.
@@ -112,6 +126,35 @@ In an emergency with no internet, people must be able to find stored material fa
 - `GET /api/library/articles/{id}` (above) also serves user documents (`doc-` ids).
 
 Library crate (owner: library agent): `articles.category` column filled from the `category:` front matter key (and the pack builder's own grouping, e.g. MedlinePlus health topic groups, FEMA manual title, "Medicines" for DailyMed); `Library::categories(pack: Option<&str>) -> Result<Vec<CategoryInfo { pack, name, article_count }>>`, `Library::list_articles(&ArticleQuery { pack, category, letter, title_prefix, offset, limit }) -> Result<ArticlePage { total, articles: Vec<ArticleInfo> }>`, `Library::letter_counts(pack, category) -> Result<BTreeMap<String, u64>>`. `ArticleInfo` gains `category: Option<String>`.
+
+### Notes
+Plain text notes the user writes, stored on the stick in `data/prepstick.sqlite` (table `notes`). Sealed with the chats when the passphrase lock is set (see "Passphrase lock").
+
+- `GET /api/notes?q=<words>` → `[{ "id", "title", "created_at", "updated_at" }]`, last changed first, without the text. With `q`, only notes whose title contains every word (case-insensitive). Search covers titles only.
+- `POST /api/notes` body `{ "title"?, "body"? }` (or no body) → `Note` = `{ "id", "title", "body", "created_at", "updated_at" }`. An empty title is saved as "Untitled note".
+- `GET /api/notes/{id}` → `Note`; `404` for an unknown id.
+- `PATCH /api/notes/{id}` body with `title`, `body`, or both → `Note`.
+- `DELETE /api/notes/{id}` → `204`.
+- Limits: title up to 200 characters (control characters become spaces), text up to 200,000 characters; over that is `400 bad_request`. The UI saves 1.2 s after the last key press and when a field loses focus, so typing does not write to the stick on every key.
+
+### Passphrase lock
+Optional. Decision: `docs/decisions/2026-11-14-encrypted-chats-and-notes.md`. With a passphrase set, chat titles, message text, the `sources` and `places` saved with answers, note titles and text (all in `data/prepstick.sqlite`), and the whole `data/pins.json` (pins and the "I'm here" spot) are stored sealed: `e1:` + base64 of a 24-byte nonce, XChaCha20-Poly1305 ciphertext and tag. Each field's associated data is `<field>:<row id>` (`chat:title`, `msg:content`, `msg:sources`, `msg:places`, `note:title`, `note:body`; `pins` for the pins file). A random data key seals the fields; Argon2id (128 MiB, 3 passes, 1 lane, 16-byte random salt) turns the passphrase into the key that seals the data key. The wrapped data key, salt, parameters and auto-lock time are one JSON row in table `lock`. Not covered: uploaded documents and their index, ids, times, roles, statuses, settings, `devices.json`, logs. There is no recovery.
+
+The data key is in memory only while unlocked. Prep Stick starts locked when a passphrase is set.
+
+While locked, `/api/chats` and everything under it, `/api/notes` and everything under it, `/api/maps/pins*` and `/api/maps/here` answer `423 { "error": { "code": "locked" } }`, on the computer and on phones. Everything else works (library, maps, documents, settings). `GET /api/status` has `"lock": { "enabled", "locked" }` for every client; the UI shows its lock screen while `locked` (a phone says to unlock on the computer and checks again every 3 s). Any `423 locked` answer also shows the lock screen at once.
+
+Auto-lock: after `auto_lock_minutes` (0 never, 5, 15, 30, 60; default 15) with no request that counts as use, the server drops the key. `GET /api/status`, `POST /api/heartbeat`, `GET /api/lock` and `GET /api/lan` do not count; every other API request from the computer or a phone does. It never locks while an answer is being written.
+
+Computer only (a phone gets `403 computer_only`). `LockStatus` = `{ "enabled", "locked", "auto_lock_minutes": number | null, "auto_lock_choices": [0, 5, 15, 30, 60], "min_passphrase_chars": 8 }`.
+
+- `GET /api/lock` → `LockStatus`.
+- `POST /api/lock/setup` body `{ "passphrase", "auto_lock_minutes"? }` → `LockStatus`. Seals every existing chat, message, note and the pins file in one transaction, then runs `VACUUM` and empties the WAL. Stays unlocked. Passphrase under 8 or over 1,024 characters, or another auto-lock value: `400`. Already set: `409 lock_set`.
+- `POST /api/lock/unlock` body `{ "passphrase" }` → `LockStatus`. Wrong: `403 wrong_passphrase`. No passphrase set: `409 no_lock`. Attempts run one at a time.
+- `POST /api/lock/lock` → `LockStatus` (locked). `409 no_lock` without a passphrase.
+- `POST /api/lock/change` body `{ "passphrase", "new_passphrase" }` → `LockStatus` (unlocked). Re-wraps the data key with a new salt; the data is not rewritten.
+- `POST /api/lock/remove` body `{ "passphrase" }` → `LockStatus`. Stores the pins file, then every field, as plain text again and deletes the `lock` row.
+- `PUT /api/lock/settings` body `{ "auto_lock_minutes" }` → `LockStatus`. Locked: `423`.
 
 ### Documents (user files)
 - `GET /api/documents` → `[DocumentInfo]`.
@@ -135,5 +178,58 @@ Region packs live in `maps/` on the stick (see `docs/maps.md`). A missing folder
 
 Chat tool: when a gazetteer is installed, the model also gets `find_place(query, near?)`. It returns up to 5 matches with coordinates and straight-line distances from `near` (a town), or from the "I'm here" spot when `near` is not given, and the stream sends `show_place` for the best match.
 
+### Phone access (LAN)
+Off at every launch, turned on from Settings on the computer. Decisions: `docs/decisions/2026-11-14-phone-access-lan-exception.md`, `2026-11-14-phone-pairing-and-device-tokens.md`.
+
+The server then runs a second listener on one private IPv4 address of the computer (`10/8`, `172.16/12`, `192.168/16`), port 47474 or a random free port when that is taken. The loopback listener does not change. Rules on the LAN listener:
+
+- `Host` must be exactly `<lan ip>:<lan port>`, else `403 bad_host` (`localhost` and other names are refused).
+- Static UI files (`GET`/`HEAD` outside `/api/`, `/maps/`, and `/library/`) need no auth, so the page can show the pairing screen. Other methods there: `405`.
+- `POST /api/pair` needs no device but must pass the Origin check below.
+- Everything else under `/api/`, `/maps/`, and `/library/` needs cookie `prepstick_device`. Missing, unknown, revoked or idle for 30 days: `401 pair_required`. The loopback session token (`X-Prepstick-Token` or `prepstick_session`) is not accepted.
+- State-changing requests need `Origin: http://<lan ip>:<lan port>`, or `Sec-Fetch-Site: same-origin` when `Origin` is missing. Otherwise `403 bad_origin`. This includes `POST /api/pair`.
+- Same CSP and security headers as loopback. No CORS headers.
+- Turning phone access off, or removing a device, ends that device's open responses (an answer stream, a map file) at once.
+
+Computer only (loopback; a phone gets `403 computer_only`):
+
+- `GET /api/lan` → `LanStatus` = `{ "enabled", "url": "http://<ip>:<port>/" | null, "address" | null, "port" | null, "addresses": [ { "address", "interface" } ], "pairing": { "code", "url", "expires_at", "tries_left", "qr_svg" } | null, "pairing_ended": "paired" | "too_many_tries" | "expired" | "cancelled" | null, "devices": [Device] }`. `addresses` are this computer's private IPv4 addresses, best first (`192.168`, then `10`, then `172.16-31`). `pairing.url` is `http://<ip>:<port>/#/pair?code=<code>`; `pairing.qr_svg` is that URL as an SVG QR code made on the server (the UI shows it as a `data:` image). `pairing_ended` says why the last code stopped. `Device` = `{ "id", "name", "created_at", "last_seen" }`.
+- `PUT /api/lan` body `{ "enabled": bool, "address"?: "<ipv4>" }` → `LanStatus`. With no `address`, the first of `addresses`. An address not in `addresses`: `400`. No private address: `409 no_network`. The port cannot be bound: `409 lan_bind_failed`. Off also ends the pairing code.
+- `POST /api/lan/pairing` → `LanStatus` with a new code (replaces the old one). Phone access off: `409 lan_off`.
+- `DELETE /api/lan/pairing` → `LanStatus` (code ended, `pairing_ended: "cancelled"`).
+- `DELETE /api/lan/devices/{id}` → `204`; `404` for an unknown id.
+
+Phone (LAN listener only; `404` on loopback):
+
+- `POST /api/pair` body `{ "code": "123456", "name"?: string }` → `{ "device": Device }` and `Set-Cookie: prepstick_device=<token>; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000`. `name` (up to 60 characters) defaults to a guess from the User-Agent ("iPhone", "iPad", "Android phone", "Phone"). Errors: `403 bad_code` (message says how many tries are left), `403 code_used_up` (the 5th wrong try ends the code), `403 code_expired` (no code, used, or past 5 minutes), `429 too_many_attempts` (more than 10 tries a minute from all clients), `409 too_many_devices` (10 paired).
+
+Permission split (`auth::lan_allowed`, decision `2026-11-14-lan-allow-list.md`). Default deny: a route not in this table is computer only (`403 computer_only` for a paired phone). When you add a route that phones should use, add it to `lan_allowed` and here.
+
+| Route | Computer | Phone |
+|---|---|---|
+| `GET /api/status`, `GET /api/about`, `GET /api/settings` | yes | yes |
+| `POST /api/heartbeat` | yes | yes (own deadline) |
+| `/api/chats` and everything under it | yes | yes |
+| `/api/notes` and everything under it | yes | yes |
+| `/api/lock` and everything under it | yes | no |
+| `GET` under `/api/library`, `/api/maps`, `/maps` | yes | yes |
+| `GET /library/files/...`, `GET /library/original/{id}` (original PDFs and pictures, "Library originals") | yes | yes |
+| `/api/documents` and `/api/documents/{id}` | yes | yes |
+| `/api/maps/pins`, `/api/maps/pins/{id}`, `/api/maps/here` | yes | yes |
+| `POST /api/quit` | yes | no |
+| `PUT /api/settings` | yes | no |
+| `POST /api/models/switch` | yes | no |
+| `/api/lan` and everything under it | yes | no |
+| `POST /api/pair` | no (`404`) | yes, before pairing |
+| anything else | yes | no |
+
+With the passphrase lock set and locked, chats, notes and pins answer `423 locked` to phones too; unlocking happens only on the computer (see "Passphrase lock").
+
+`GET /api/status` gains `"lan": { "enabled", "url"?, "client": "computer" | "phone", "device": Device | null }` (`url` only for the computer). An unpaired phone gets `401 pair_required` from `/api/status`; the UI then shows its pairing screen (route `#/pair?code=<code>` fills the code in). The computer shows a banner while `enabled`; a phone hides computer-only controls.
+
+Heartbeats from a phone set that phone's own deadline. Prep Stick quits when the computer's deadline has passed and no phone's deadline is ahead, so a phone in use keeps it running and a phone closing its tab never shortens the computer's deadline.
+
+Device tokens are 32 random bytes (hex). `data/devices.json` keeps only their SHA-256, with id, name, `created_at`, `last_seen` (written at most hourly).
+
 ### UI routes
-The SPA uses hash routes so the server only serves `/`: `#/chat/<id>`, `#/library` (and `#/library?q=<query>`), `#/library/browse?pack=<id>&category=<name>&letter=<A-Z or %23>&title=<prefix>&all=1` (browse; `pack=documents` for the user's files; `all=1` lists a whole pack A to Z instead of its categories; the id `browse` is reserved), `#/library/<id>?p=<passage>`, `#/documents`, `#/map` (and `#/map?lat=<lat>&lon=<lon>&z=<zoom>&name=<label>` to open the map at a place with a marker), `#/settings`, `#/about`. Rendered `prep://library/<id>#<passage>` links are rewritten to `#/library/<id>?p=<passage>`.
+The SPA uses hash routes so the server only serves `/`: `#/chat/<id>`, `#/library` (and `#/library?q=<query>`), `#/library/browse?pack=<id>&category=<name>&letter=<A-Z or %23>&title=<prefix>&all=1` (browse; `pack=documents` for the user's files; `all=1` lists a whole pack A to Z instead of its categories; the id `browse` is reserved), `#/library/<id>?p=<passage>`, `#/notes` (and `#/notes/<id>` for one note), `#/documents`, `#/map` (and `#/map?lat=<lat>&lon=<lon>&z=<zoom>&name=<label>` to open the map at a place with a marker), `#/settings`, `#/about`. Rendered `prep://library/<id>#<passage>` links are rewritten to `#/library/<id>?p=<passage>`.

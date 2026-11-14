@@ -9,10 +9,14 @@
   import AboutPage from './pages/AboutPage.svelte';
   import LibraryOnly from './pages/LibraryOnly.svelte';
   import BrowsePage from './pages/BrowsePage.svelte';
+  import PairPage from './pages/PairPage.svelte';
+  import NotesPage from './pages/NotesPage.svelte';
+  import LockScreen from './pages/LockScreen.svelte';
   import { browseHref } from './lib/links';
 
   const route = $derived(app.route);
   const warning = $derived(app.status?.profile_warning ?? null);
+  const lan = $derived(app.status?.lan);
 </script>
 
 {#if app.stopped}
@@ -22,6 +26,8 @@
       <p>Prep Stick has stopped. You can close this tab and remove the stick.</p>
     </div>
   </div>
+{:else if app.pairRequired}
+  <PairPage />
 {:else if !app.status}
   <div class="full">
     <div class="box" role="status" aria-live="polite">
@@ -34,6 +40,8 @@
       {/if}
     </div>
   </div>
+{:else if app.locked}
+  <LockScreen />
 {:else}
   <div class="shell">
     <a class="skip" href="#main" onclick={(e) => { e.preventDefault(); document.getElementById('main')?.focus(); }}>Skip to content</a>
@@ -42,6 +50,15 @@
       <div class="banner notice" role="alert">
         <span>{warning}</span>
         <button type="button" class="btn small" onclick={() => (app.profileWarningDismissed = true)}>Dismiss</button>
+      </div>
+    {/if}
+    {#if lan?.enabled && lan.client === 'computer'}
+      <div class="banner notice lan" role="status">
+        <span>
+          Phone access is on{#if lan.url}&nbsp;at <strong>{lan.url}</strong>{/if}. Paired phones on this Wi-Fi can use
+          Prep Stick.
+        </span>
+        <a class="btn small" href="#/settings">Phone access settings</a>
       </div>
     {/if}
     {#if app.connectionLost}
@@ -56,6 +73,10 @@
         {:else}
           <main class="scroll" id="main" tabindex="-1"><LibraryOnly /></main>
         {/if}
+      {:else if route.name === 'notes'}
+        <main id="main" tabindex="-1" class="notes-main">
+          <NotesPage id={route.id} />
+        </main>
       {:else if route.name === 'map'}
         <main id="main" tabindex="-1" class="map-main">
           <!-- MapLibre is large, so the map page loads only when opened. -->
@@ -163,6 +184,15 @@
     overflow: hidden;
   }
   .map-main > :global(*) {
+    flex: 1;
+    min-height: 0;
+  }
+  .notes-main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .notes-main > :global(*) {
     flex: 1;
     min-height: 0;
   }

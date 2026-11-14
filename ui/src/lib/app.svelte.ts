@@ -1,12 +1,14 @@
 // App-wide state: server status, settings, chats, route, lifecycle.
 
-import { api } from './api';
+import { ApiError, api, setLockedHandler } from './api';
 import { parseHash, type Route } from './links';
 import type { Chat, Settings, Status, Theme } from './types';
 
 const FAST_POLL_MS = 1000;
 const SLOW_POLL_MS = 10_000;
 const HEARTBEAT_MS = 5000;
+/** While locked, look for an unlock on the computer this often (phones mostly). */
+const LOCKED_POLL_MS = 3000;
 
 class AppState {
   status = $state<Status | null>(null);
@@ -19,11 +21,47 @@ class AppState {
   stopped = $state(false);
   sidebarOpen = $state(false);
   profileWarningDismissed = $state(false);
+  /** A phone on the Wi-Fi that is not paired (or was removed): show the pairing screen. */
+  pairRequired = $state(false);
   /** Article shown beside the chat (from `show_article` events). */
   panel = $state<{ articleId: string; passage: number | null } | null>(null);
 
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+
+  /** A passphrase is set and Prep Stick is locked: show the lock screen. */
+  get locked(): boolean {
+    return this.status?.lock?.locked === true;
+  }
+
+  get lockEnabled(): boolean {
+    return this.status?.lock?.enabled === true;
+  }
+
+  /** The server said `423 locked` (auto-lock): show the lock screen now. */
+  markLocked() {
+    if (this.status && !this.locked) {
+      this.status = { ...this.status, lock: { enabled: true, locked: true } };
+      this.chats = [];
+      this.panel = null;
+    }
+    this.pollNow();
+  }
+
+  /** After an unlock on this page. */
+  async unlocked() {
+    if (this.status) this.status = { ...this.status, lock: { enabled: true, locked: false } };
+    this.pollNow();
+    await this.refreshChats();
+  }
+
+  async lockNow() {
+    try {
+      await api.lockNow();
+    } finally {
+      this.markLocked();
+    }
+  }
 
   /** False on library-only hosts: no chat model at all. */
   get chatAvailable(): boolean {
@@ -41,12 +79,18 @@ class AppState {
     return st === 'loading' || st === 'not_started';
   }
 
+  /** This page is a paired phone on the Wi-Fi, not the computer running Prep Stick. */
+  get isPhone(): boolean {
+    return this.status?.lan?.client === 'phone';
+  }
+
   /** The server is not answering after it did before. */
   get connectionLost(): boolean {
     return this.status !== null && this.statusFailures >= 3;
   }
 
   start() {
+    setLockedHandler(() => this.markLocked());
     window.addEventListener('hashchange', () => {
       this.route = parseHash(location.hash);
       this.sidebarOpen = false;
@@ -70,7 +114,7 @@ class AppState {
   }
 
   private beat() {
-    if (this.stopped) return;
+    if (this.stopped || this.pairRequired) return;
     const visibility = document.visibilityState === 'hidden' ? 'hidden' : 'visible';
     api.heartbeat(visibility).catch(() => {});
   }
@@ -78,14 +122,28 @@ class AppState {
   private async poll() {
     if (this.stopped) return;
     try {
+      const wasLocked = this.locked;
       this.status = await api.status();
       this.statusFailures = 0;
-    } catch {
+      // Unlocked on the computer (seen from a phone, or another tab).
+      if (wasLocked && !this.locked) void this.refreshChats();
+      if (!wasLocked && this.locked) {
+        this.chats = [];
+        this.panel = null;
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'pair_required') {
+        // Not paired, or removed on the computer. The pairing screen reloads the page.
+        this.pairRequired = true;
+        this.status = null;
+        return;
+      }
       this.statusFailures += 1;
     }
     const st = this.status?.engine.state;
     const fast = !this.status || st === 'loading' || st === 'not_started';
-    this.pollTimer = setTimeout(() => this.poll(), fast ? FAST_POLL_MS : SLOW_POLL_MS);
+    const wait = fast ? FAST_POLL_MS : this.locked ? LOCKED_POLL_MS : SLOW_POLL_MS;
+    this.pollTimer = setTimeout(() => this.poll(), wait);
   }
 
   /** Poll right away (after a model switch, for example). */

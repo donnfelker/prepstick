@@ -85,6 +85,9 @@ enum Command {
         /// Work folder for the download cache and the libzim venv.
         #[arg(long)]
         work: Option<PathBuf>,
+        /// Leave out the pictures of HTML pages (Ready.gov, CDC, EPA).
+        #[arg(long)]
+        no_images: bool,
     },
     /// Embed every passage of a built index (writes index/vectors.bin for hybrid search).
     Embed(embed::EmbedArgs),
@@ -122,6 +125,7 @@ fn main() -> Result<()> {
             zim,
             limit,
             work,
+            no_images,
         } => fetch::fetch(&fetch::FetchArgs {
             source,
             out,
@@ -131,6 +135,7 @@ fn main() -> Result<()> {
             zim,
             limit,
             work: work.unwrap_or_else(fetch::default_work_dir),
+            no_images,
         })?,
         Command::Embed(args) => embed::embed(args)?,
         Command::Search { index, n, queries } => {

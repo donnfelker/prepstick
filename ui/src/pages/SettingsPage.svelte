@@ -3,6 +3,8 @@
   import { formatBytes } from '../lib/clipboard';
   import type { Theme } from '../lib/types';
   import EngineStatus from '../components/EngineStatus.svelte';
+  import PhoneAccess from '../components/PhoneAccess.svelte';
+  import LockSettings from '../components/LockSettings.svelte';
 
   let error = $state<string | null>(null);
   let saved = $state(false);
@@ -48,6 +50,20 @@
   {#if error}<p class="error-box" role="alert">{error}</p>{/if}
   <p class="visually-hidden" aria-live="polite">{saved ? 'Saved' : ''}</p>
 
+  {#if app.isPhone}
+    <section class="card">
+      <p>
+        This phone is paired{#if status?.lan?.device}&nbsp;as <strong>{status.lan.device.name}</strong>{/if}. Settings,
+        the model, and phone access are changed on the computer running Prep Stick.
+      </p>
+      <p class="muted small">To unpair this phone, remove it in Settings, Phone access on that computer.</p>
+      {#if app.lockEnabled}
+        <p class="muted small">
+          Chats, notes and pins are locked with a passphrase. When Prep Stick locks, unlock it on the computer.
+        </p>
+      {/if}
+    </section>
+  {:else}
   <section class="card">
     <fieldset>
       <legend>Theme</legend>
@@ -112,6 +128,11 @@
         </span>
       </label>
     </section>
+  {/if}
+
+  <LockSettings />
+
+  <PhoneAccess />
   {/if}
 </div>
 

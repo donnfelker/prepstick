@@ -4,10 +4,10 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::Json;
 use axum::extract::{Multipart, Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use prepstick_common::{ControlEvent, EngineState, Settings};
 use prepstick_library::{Article, DocumentInfo, PackInfo, SearchHit};
 use serde::Deserialize;
@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::db::{self, Chat, Message};
 use crate::error::{ApiError, ApiJson, ApiQuery, ApiResult};
+use crate::lan::Client;
 use crate::library_backend::LibraryBackend;
 use crate::state::AppState;
 
@@ -51,7 +52,7 @@ fn library_missing(state: &AppState) -> ApiError {
 
 // ---------- status and lifecycle ----------
 
-pub async fn status(State(state): S) -> Json<Value> {
+pub async fn status(State(state): S, Extension(client): Extension<Client>) -> Json<Value> {
     let engine = state.engine.borrow().clone();
     let models: Vec<_> = state
         .manifest
@@ -85,6 +86,8 @@ pub async fn status(State(state): S) -> Json<Value> {
         },
         "profile_warning": state.profile_warning,
         "maps": crate::maps_api::status(&state),
+        "lan": crate::lan_api::status_brief(&state, &client),
+        "lock": crate::lock_api::status_brief(&state),
     }))
 }
 
@@ -108,14 +111,26 @@ pub struct Heartbeat {
 /// Push the quit deadline out. A hidden page gets the long timeout, because browsers
 /// slow its timers to about one a minute (Chrome) or stop them; a visible or closing
 /// page gets the short one, so closing the tab still quits soon.
-pub async fn heartbeat(State(state): S, body: Option<ApiJson<Heartbeat>>) -> StatusCode {
+/// A paired phone's heartbeat sets its own deadline, so a phone closing its tab never
+/// shortens the computer's (see `docs/decisions/2026-11-14-lan-allow-list.md`).
+pub async fn heartbeat(
+    State(state): S,
+    Extension(client): Extension<Client>,
+    body: Option<ApiJson<Heartbeat>>,
+) -> StatusCode {
     let visibility = body.map(|ApiJson(b)| b.visibility).unwrap_or_default();
     let timeout = match visibility {
         Visibility::Hidden => state.hidden_heartbeat_timeout,
         Visibility::Visible | Visibility::Closing => state.heartbeat_timeout,
     };
-    if let Ok(mut h) = state.heartbeat_deadline.lock() {
-        *h = Some(Instant::now() + timeout);
+    let deadline = Instant::now() + timeout;
+    match client {
+        Client::Phone { device_id } => state.lan.heartbeat(&device_id, deadline),
+        Client::Local => {
+            if let Ok(mut h) = state.heartbeat_deadline.lock() {
+                *h = Some(deadline);
+            }
+        }
     }
     StatusCode::NO_CONTENT
 }

@@ -84,25 +84,37 @@ Depends on: nothing (UI composer shared with A5: merge A first or rebase). Branc
 
 ## Workstream C: Phone access over Wi-Fi
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-acd00f2837b19576e`
 
-- [ ] C1. Decision record: exception to loopback only. Opt-in setting, off by default, off again at every launch unless the user turns it on that session (decide and record). Binds the LAN interface on a separate port; the loopback app stays as is.
-- [ ] C2. Pairing: the laptop shows a QR code and a 6-digit code; the phone opens the URL, enters the code, gets its own device token (cookie). Codes expire in 5 minutes; rate limit wrong codes; the laptop lists paired devices and can revoke them. Origin and CSRF checks extend to the LAN origin.
-- [ ] C3. Limits on LAN clients: no `/api/quit`, no settings that change the engine or LAN mode, no model switching. Document the permission split in `docs/api.md`.
-- [ ] C4. UI: settings panel to turn on LAN mode, QR code (generated locally, no network), paired devices list, a banner on the laptop while LAN mode is on.
-- [ ] C5. PWA: web app manifest and icons so the phone can add it to the home screen. No service worker caching of chats.
-- [ ] C6. Firewall notes per OS in `packaging/README.txt` (Windows and macOS will prompt).
-- [ ] C7. Tests: pairing flow, expired code, revoked device, LAN client blocked from admin routes, loopback unaffected. Manual test on a real phone added to `docs/needs-donn.md`.
+- [x] C1. Decision record: exception to loopback only. Opt-in setting, off by default, off again at every launch unless the user turns it on that session (decide and record). Binds the LAN interface on a separate port; the loopback app stays as is.
+  _`docs/decisions/2026-11-14-phone-access-lan-exception.md`: off at every launch, never saved; second in-process listener on one private IPv4, port 47474 or random; plain HTTP stated in the UI._
+- [x] C2. Pairing: the laptop shows a QR code and a 6-digit code; the phone opens the URL, enters the code, gets its own device token (cookie). Codes expire in 5 minutes; rate limit wrong codes; the laptop lists paired devices and can revoke them. Origin and CSRF checks extend to the LAN origin.
+  _`crates/server/src/lan.rs`, `lan_api.rs`, LAN guard in `auth.rs`; 6-digit code in the QR fragment, 5 min, single use, dies after 5 wrong tries, 10 tries a minute overall; SHA-256-hashed device tokens in `data/devices.json`; revoke cuts open responses; tests in `crates/server/tests/lan.rs`. Decision `2026-11-14-phone-pairing-and-device-tokens.md`._
+- [x] C3. Limits on LAN clients: no `/api/quit`, no settings that change the engine or LAN mode, no model switching. Document the permission split in `docs/api.md`.
+  _Default-deny allow list `auth::lan_allowed` (`403 computer_only`); phones get chats, library, maps, documents, pins, read-only settings; per-phone heartbeat deadlines. Table in `docs/api.md` "Phone access"; decision `2026-11-14-lan-allow-list.md`._
+- [x] C4. UI: settings panel to turn on LAN mode, QR code (generated locally, no network), paired devices list, a banner on the laptop while LAN mode is on.
+  _`ui/src/components/PhoneAccess.svelte` (toggle, address pick, QR + code with countdown, devices with Remove), `PairPage.svelte` (code from the QR fragment), banner in `App.svelte`; phones hide Quit, model switcher and settings. QR is SVG from the `qrcode` crate (decision `2026-11-14-pairing-qr-code-rust-svg.md`). Checked in headless Chrome against 192.168.40.137:47474._
+- [x] C5. PWA: web app manifest and icons so the phone can add it to the home screen. No service worker caching of chats.
+  _`ui/public/manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png` (also maskable), `apple-touch-icon.png`; links in `ui/index.html`; no service worker. Test `home_screen_manifest_loads_before_pairing`. Decision `2026-11-14-phone-home-screen-no-service-worker.md` (iOS home screen app may need a second pairing; Android makes a shortcut over HTTP)._
+- [x] C6. Firewall notes per OS in `packaging/README.txt` (Windows and macOS will prompt).
+  _New section "Using Prep Stick on a phone" in `packaging/README.txt`: Windows alert (Private only, Public network profile), macOS incoming-connections prompt and how to undo Deny, Linux ufw/firewalld for port 47474, guest Wi-Fi isolation._
+- [x] C7. Tests: pairing flow, expired code, revoked device, LAN client blocked from admin routes, loopback unaffected. Manual test on a real phone added to `docs/needs-donn.md`.
+  _`crates/server/tests/lan.rs` (14 tests, one ignored manual hold on the real address): pairing, wrong and expired codes, rate limit, Host/Origin/CSRF, revoke incl. a live answer stream cut, admin routes blocked, loopback unaffected, phone heartbeats, manifest. Real LAN checked on this Mac (192.168.40.137:47474) with curl and headless Chrome. Real-phone steps in `docs/needs-donn.md`._
 
 ## Workstream D: Original pages with pictures
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-ad5c2ff04a86e6029`
 
-- [ ] D1. Decision record: how to keep originals. Default: ship source PDFs as files in each pack (`library/packs/<pack>/originals/`), record the page number for each passage at build time, and open them in the browser's built-in PDF viewer at `#page=N` (served by our server, no network). For HTML sources (CDC, Ready.gov), keep the images referenced by the page and show them inline in the reader.
-- [ ] D2. `library-build`: carry page numbers per passage for PDF sources (schema change: bump schema version with a migration path); copy originals; keep HTML images, rewrite their URLs to local paths. Record the added pack size.
-- [ ] D3. Server: serve originals and images with range requests, path checks, correct content types.
-- [ ] D4. UI: "View original page" in the reader and in source citations; images inline for HTML sources with alt text.
-- [ ] D5. Rebuild the Essentials pack and vectors; check licenses for every shipped original (public domain or CC; note any exception).
+- [x] D1. Decision record: how to keep originals. Default: ship source PDFs as files in each pack (`library/packs/<pack>/originals/`), record the page number for each passage at build time, and open them in the browser's built-in PDF viewer at `#page=N` (served by our server, no network). For HTML sources (CDC, Ready.gov), keep the images referenced by the page and show them inline in the reader.
+  _`docs/decisions/2026-11-14-library-originals-and-images.md`: PDFs in `originals/` with a page per passage, opened at `#page=N` through a redirect route; filtered same-host images for HTML pages in `images/`; schema v3; vectors reused by exact text match._
+- [x] D2. `library-build`: carry page numbers per passage for PDF sources (schema change: bump schema version with a migration path); copy originals; keep HTML images, rewrite their URLs to local paths. Record the added pack size.
+  _Schema v3 (`articles.original`, `passages.page`, `passage_images`; v1 and v2 still read, documents index migrated, newer refused). `library-build` writes page markers, cuts ATP 3-50.21 Chapter 2 from its PDF with qpdf, keeps filtered same-host pictures (`--no-images` to skip), and `embed --reuse` copies unchanged vectors. Added pack size 200.6 MB (PDFs 53.3 MB, 626 pictures 147.1 MB); see `docs/library-sources.md`._
+- [x] D3. Server: serve originals and images with range requests, path checks, correct content types.
+  _`crates/server/src/originals.rs`: `GET /library/files/<pack>/{originals,images}/<file>` with ranges, ETag, fixed content types, pack and path checks, no symlinks; `GET /library/original/<id>?p=` redirects to the PDF at `#page=N`. Tests in `crates/server/tests/originals.rs`; `docs/api.md` "Library originals"._
+- [x] D4. UI: "View original page" in the reader and in source citations; images inline for HTML sources with alt text.
+  _Reader and chat panel show pictures inline (`PassageBody.svelte`, `lib/originals.ts`) and "View original page" (toolbar, per-page links, header); chat sources link to the PDF page. Checked in headless Chrome: Ready.gov water pictures load under the app CSP; USDA Guide 4 part 6 opens page 8 and an ATP 4-02.11 hypothermia source opens page 104, both the cited text._
+- [x] D5. Rebuild the Essentials pack and vectors; check licenses for every shipped original (public domain or CC; note any exception).
+  _Essentials rebuilt as `essentials-2026-11-14` (65,799 articles, 474,611 passages; with MedlinePlus 479,351) and installed in `dev-stick/library`; vectors reused for 478,776 passages, 575 embedded (9 s); danger list 36 of 36 still match. Licenses checked: 11 PDFs (HQDA x2 approved for public release, FEMA, USDA x8) and 626 pictures (CDC 481, Ready.gov 125, EPA 19, NHLBI 1), all US federal; exception for review: possible unmarked stock photos and one product photo on a CDC page (`docs/library-sources.md`). Old index, vectors, LICENSES.md, and essentials-2026-11-05 kept in `dev-stick/backups/library-2026-11-05/`._
 
 ## Workstream E: Map ruler and "ask about this spot"
 
@@ -126,12 +138,16 @@ Depends on: E (shares the map page). Branch: _(fill in)_
 
 ## Workstream G: Encrypted chats and notes
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-af9a8b52acbff7577`
 
-- [ ] G1. Decision record: encryption design. Default: optional passphrase lock; Argon2id key derivation; XChaCha20-Poly1305 or AES-256-GCM from RustCrypto (pure Rust, not a TLS crate; check `cargo deny`); encrypt message content, chat titles, notes and pins at the field level so SQLite WAL and small writes still work. No recovery: a lost passphrase loses the data, said plainly in the UI. Uploaded documents: decide whether they are covered (their search index holds plain text).
-- [ ] G2. Notes: a simple notes page (create, edit, delete, search titles), stored on the stick.
-- [ ] G3. Lock flow: set, change, remove passphrase; unlock screen at start; auto-lock after idle; migrate existing plain data on first set.
-- [ ] G4. Tests: wrong passphrase, migration, change passphrase, data unreadable on disk without the key.
+- [x] G1. Decision record: encryption design. Default: optional passphrase lock; Argon2id key derivation; XChaCha20-Poly1305 or AES-256-GCM from RustCrypto (pure Rust, not a TLS crate; check `cargo deny`); encrypt message content, chat titles, notes and pins at the field level so SQLite WAL and small writes still work. No recovery: a lost passphrase loses the data, said plainly in the UI. Uploaded documents: decide whether they are covered (their search index holds plain text).
+  _`docs/decisions/2026-11-14-encrypted-chats-and-notes.md`: Argon2id 128 MiB, 3 passes, 1 lane (140 ms on an M3 Max, about 0.5 to 1 s expected on the baseline); XChaCha20-Poly1305 per field with row-bound associated data; random data key wrapped by the passphrase key (the wrapped key is the check value); chat titles, message text, sources, places, notes and the whole pins file sealed; uploaded documents not covered, said in the UI._
+- [x] G2. Notes: a simple notes page (create, edit, delete, search titles), stored on the stick.
+  _`notes` table (migration 4) in `data/prepstick.sqlite`, `crates/server/src/notes.rs` (`/api/notes`, phones allowed), `ui/src/pages/NotesPage.svelte` (`#/notes/<id>`, list plus editor, saves 1.2 s after typing stops, one pane on phones); tests `notes_crud_search_and_limits`, `db::tests::notes_crud_and_title_search`; checked in Chrome on a temp stick._
+- [x] G3. Lock flow: set, change, remove passphrase; unlock screen at start; auto-lock after idle; migrate existing plain data on first set.
+  _`crates/server/src/vault.rs` (Argon2id, XChaCha20-Poly1305, zeroized keys), sealing in `db.rs` through a `Conn` wrapper (chat.rs only lost two log fields), `lock_api.rs` (`/api/lock*`, computer only; `423 locked` gate for chats, notes, pins on computer and phones; auto-lock 5/15/30/60/never, default 15, not while an answer is written), pins file sealed whole in `maps_api.rs`; UI `LockScreen.svelte`, `LockSettings.svelte` (what is and is not encrypted, no recovery), "Lock now" in the menu. Checked on a temp stick with the real 4B engine: set in Chrome, sqlite3 and grep found no message, title, note or pin text in the db, WAL, pins file or logs; restart started locked, wrong passphrase refused, unlock showed everything, a new answer was sealed, auto-lock fired after 5 idle minutes and the page showed the lock screen; change and remove in Settings worked (old passphrase refused, plain text back on disk after remove)._
+- [x] G4. Tests: wrong passphrase, migration, change passphrase, data unreadable on disk without the key.
+  _`crates/server/tests/lock.rs` (6 tests: plain data sealed on first set and unreadable with a separate SQLite connection and raw byte search, restart locked plus 423s and wrong passphrases, change keeps data and kills the old passphrase, remove stores plain text, auto-lock and settings, short passphrase), `lan.rs` `a_locked_stick_refuses_phones_and_only_the_computer_unlocks`, `vault` unit tests (tamper, moved field, rewrap)._
 
 ## Workstream H: Full Wikipedia pack
 

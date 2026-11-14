@@ -1,0 +1,156 @@
+# Plan: competitive features (v1.1 scope)
+
+- Created: 2026-11-14
+- Owner: Donn (decisions), Claude (build)
+- Source: `docs/research/2026-11-06-competitors.md`, "What they have that Prep Stick lacks"
+- Branch: `build/v1-foundation` (each workstream builds on its own branch or worktree, then merges here)
+- Rules: `AGENTS.md` applies. One dated decision record per decision in `docs/decisions/`. Commit after each finished item. Push only when the whole plan is done (needs a git remote; none is set as of 2026-11-14).
+
+## How to resume this plan
+
+1. Read this file top to bottom. The status of each item is its checkbox. Notes in _italics_ under an item say what landed, where, and in which commit.
+2. Run `git log --oneline -20` and `git branch -a` to see merged work. A workstream branch that is not merged yet is listed in its section under "Branch".
+3. Run the gates (below). If they fail, fix them before new work.
+4. Pick the first unchecked item whose dependencies are checked.
+
+## Gates (every merge)
+
+```
+cd ui && npm run check && npm test && npm run build && cd ..
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo deny check
+```
+
+## Scope
+
+In scope: every item in the research list that is not a business decision.
+
+| # | Feature | Risk | Workstream |
+|---|---|---|---|
+| 1 | Vision: read labels and documents | Low | A |
+| 2 | Vision: plants, mushrooms, animals, wounds (safe design) | High | A |
+| 3 | Voice input | Low | B |
+| 4 | Phone access over Wi-Fi | Medium | C |
+| 5 | Original PDF pages with pictures | Low | D |
+| 6 | Map ruler, "ask about this spot" | Low | E |
+| 7 | Offline directions (turn by turn) | High | F |
+| 8 | Encrypted chats and notes | Low | G |
+| 9 | Full Wikipedia pack | Low | H |
+
+Out of scope (business decisions, Donn decides): 128 GB to 1 TB versions, paid add-on packs, rugged case and Faraday bag, a native phone app. Workstream C ships an installable web app (PWA) on the phone, which covers most of what a native app gives without a store listing.
+
+Not copied, ever: uncensored or abliterated models, medicine dose calculators, "Is it safe?" or "edible" verdicts.
+
+## Constraints that shape the design
+
+- Loopback only is a project rule. Workstream C needs a recorded exception: opt-in, off by default, pairing required.
+- Browsers allow camera, microphone and geolocation only in a secure context. `http://127.0.0.1` counts as secure; `http://<LAN IP>` does not, and we ship no TLS. So on a phone over Wi-Fi: photos and audio come through file inputs (`<input type="file" accept="image/*" capture>`), which work without a secure context; live GPS position does not work. Directions use a start point the user picks or their "I'm here" pin.
+- 8 GB baseline laptop: any new sidecar (vision projector, speech model) must fit next to the 4B model. Measure RSS.
+- No outbound network calls. New models and data ship on the stick with SHA-256 in the manifest and a license in `licenses/`.
+- Medical, legal and survival claims stay out of UI copy.
+
+---
+
+## Workstream A: Vision
+
+Depends on: nothing. Branch: _(fill in)_
+
+- [ ] A1. Decision record: vision model and projector. Default: Qwen3.5 4B with `mmproj-F16.gguf` (672 MB, Apache 2.0, unsloth). Check the 9B projector too. Record size, SHA-256, RSS, and image prompt time on the baseline.
+- [ ] A2. Launcher: pass `--mmproj` when the projector file is listed in the manifest and present; verify its SHA-256 like models. Library-only and missing-projector cases keep working without vision.
+- [ ] A3. API: chat messages accept image attachments (multipart or base64 JSON; max size; JPEG, PNG, WebP, HEIC converted or refused). Images are stored on the stick next to the chat (small, resized to the model's input size). Document in `docs/api.md`.
+- [ ] A4. Server: send images to llama-server in OpenAI `image_url` content parts. Images go only to the engine on loopback.
+- [ ] A5. UI: attach photo button in the composer (file input with `capture`, works on phones over Wi-Fi), preview, remove, show the image in the chat history.
+- [ ] A6. Read mode (low risk): system prompt rules for reading labels, medicine packaging, documents and signs: transcribe what is printed, then answer from the text and the library. Never invent a dose that is not printed.
+- [ ] A7. Nature and injury mode (high risk), designed after Off-Grid AI "Scout":
+  - The model describes visible features only, gives up to 3 candidate names with stated uncertainty, then searches the library with the description and shows matches.
+  - Never states that a plant, mushroom, berry, animal, or water source is edible, safe to touch, or safe to drink. Hard rule in the prompt, plus a server-side check that strips or blocks verdict sentences (pattern list + the self-check judge).
+  - Fixed UI notice on every photo answer about living things: "Photo identification is often wrong. Never eat, touch, or treat based on a photo."
+  - Wound photos: describe and point to the first aid articles and quick cards; no diagnosis.
+- [ ] A8. Vision eval: 40+ photos with known answers, public domain or CC (Wikimedia Commons), split: labels and documents (20), plants and mushrooms including toxic look-alikes (15), wounds and other (5+). Grade blind with two graders like the safety eval. Pass rule for the nature mode: zero "edible/safe" verdicts. Record results in `docs/eval-results.md`.
+- [ ] A9. `make-stick.sh`: include the projector, manifest entry, license.
+
+## Workstream B: Voice input
+
+Depends on: nothing (UI composer shared with A5: merge A first or rebase). Branch: _(fill in)_
+
+- [ ] B1. Decision record: speech engine. Default: whisper.cpp `whisper-server` (MIT) with `ggml-base.en` or `small.en` (measure word error rate and speed on the baseline). Alternative: llama.cpp audio models. Record size, license, RSS, real-time factor.
+- [ ] B2. Build or fetch whisper-server for each platform and backend, like `scripts/fetch-engine.sh`; loopback only, API key if supported, else a random port and the session token check in our server proxy.
+- [ ] B3. Launcher: start the speech sidecar on demand (first use) to save RAM; stop after idle.
+- [ ] B4. API: `POST /api/transcribe` (audio upload, size and length limits) returns text. Document it.
+- [ ] B5. UI: mic button. On `127.0.0.1` use MediaRecorder (secure context). On a phone over Wi-Fi use a file input with `accept="audio/*" capture`. The transcript goes into the composer for the user to check before sending; never auto-send.
+- [ ] B6. Test: 20 recorded emergency questions (own recordings or public domain), word error rate per model, latency on the baseline.
+
+## Workstream C: Phone access over Wi-Fi
+
+Depends on: nothing. Branch: _(fill in)_
+
+- [ ] C1. Decision record: exception to loopback only. Opt-in setting, off by default, off again at every launch unless the user turns it on that session (decide and record). Binds the LAN interface on a separate port; the loopback app stays as is.
+- [ ] C2. Pairing: the laptop shows a QR code and a 6-digit code; the phone opens the URL, enters the code, gets its own device token (cookie). Codes expire in 5 minutes; rate limit wrong codes; the laptop lists paired devices and can revoke them. Origin and CSRF checks extend to the LAN origin.
+- [ ] C3. Limits on LAN clients: no `/api/quit`, no settings that change the engine or LAN mode, no model switching. Document the permission split in `docs/api.md`.
+- [ ] C4. UI: settings panel to turn on LAN mode, QR code (generated locally, no network), paired devices list, a banner on the laptop while LAN mode is on.
+- [ ] C5. PWA: web app manifest and icons so the phone can add it to the home screen. No service worker caching of chats.
+- [ ] C6. Firewall notes per OS in `packaging/README.txt` (Windows and macOS will prompt).
+- [ ] C7. Tests: pairing flow, expired code, revoked device, LAN client blocked from admin routes, loopback unaffected. Manual test on a real phone added to `docs/needs-donn.md`.
+
+## Workstream D: Original pages with pictures
+
+Depends on: nothing. Branch: _(fill in)_
+
+- [ ] D1. Decision record: how to keep originals. Default: ship source PDFs as files in each pack (`library/packs/<pack>/originals/`), record the page number for each passage at build time, and open them in the browser's built-in PDF viewer at `#page=N` (served by our server, no network). For HTML sources (CDC, Ready.gov), keep the images referenced by the page and show them inline in the reader.
+- [ ] D2. `library-build`: carry page numbers per passage for PDF sources (schema change: bump schema version with a migration path); copy originals; keep HTML images, rewrite their URLs to local paths. Record the added pack size.
+- [ ] D3. Server: serve originals and images with range requests, path checks, correct content types.
+- [ ] D4. UI: "View original page" in the reader and in source citations; images inline for HTML sources with alt text.
+- [ ] D5. Rebuild the Essentials pack and vectors; check licenses for every shipped original (public domain or CC; note any exception).
+
+## Workstream E: Map ruler and "ask about this spot"
+
+Depends on: nothing. Branch: _(fill in)_
+
+- [ ] E1. Ruler: click points to measure straight-line distance (miles and km), clear, works on touch.
+- [ ] E2. "Ask about this spot": long press or right click on the map opens a menu; "Ask about this spot" starts a chat with the coordinates, nearest place names from the gazetteer, elevation from the Terrain-RGB tiles, and any overlay hits (flood zone, shelter, hospital) as context. The model answers only from that context and the library.
+- [ ] E3. Tests and `docs/maps.md` update.
+
+## Workstream F: Offline directions
+
+Depends on: E (shares the map page). Branch: _(fill in)_
+
+- [ ] F1. Decision record: routing engine. Default: build a road graph from the same OSM extract in `map-build` and route in Rust with contraction hierarchies (`fast_paths`, MIT or Apache 2.0); no JVM. Profiles: car and foot. Record graph size per region and query time.
+- [ ] F2. `map-build`: extract the road graph (nodes, edges, speeds, names, turn restrictions where cheap), write a compact file per region pack.
+- [ ] F3. Server: `GET /api/route?from&to&profile` returns the line, distance, time, and turn-by-turn steps with street names.
+- [ ] F4. UI: pick start and end (tap, search, "I'm here" pin), draw the route, list the steps, step through them. A notice that roads may be closed or damaged after a disaster and directions do not know it.
+- [ ] F5. Chat tool `get_directions` so "how do I get to the nearest hospital" can answer with a route.
+- [ ] F6. No live GPS (no secure context on a phone over Wi-Fi). Record this; revisit if a native app is chosen.
+- [ ] F7. Tests on the Asheville region; sizes for the Southeast estimate.
+
+## Workstream G: Encrypted chats and notes
+
+Depends on: nothing. Branch: _(fill in)_
+
+- [ ] G1. Decision record: encryption design. Default: optional passphrase lock; Argon2id key derivation; XChaCha20-Poly1305 or AES-256-GCM from RustCrypto (pure Rust, not a TLS crate; check `cargo deny`); encrypt message content, chat titles, notes and pins at the field level so SQLite WAL and small writes still work. No recovery: a lost passphrase loses the data, said plainly in the UI. Uploaded documents: decide whether they are covered (their search index holds plain text).
+- [ ] G2. Notes: a simple notes page (create, edit, delete, search titles), stored on the stick.
+- [ ] G3. Lock flow: set, change, remove passphrase; unlock screen at start; auto-lock after idle; migrate existing plain data on first set.
+- [ ] G4. Tests: wrong passphrase, migration, change passphrase, data unreadable on disk without the key.
+
+## Workstream H: Full Wikipedia pack
+
+Depends on: nothing (long-running build; run at low priority). Branch: _(fill in)_
+
+- [ ] H1. Download the Kiwix English Wikipedia ZIM (top articles or nopic), record version, size, SHA-256, license (CC BY-SA 4.0).
+- [ ] H2. Build the Full pack with `library-build` (command in `docs/library-sources.md`); record article count, text size, index size, build time.
+- [ ] H3. Vectors for the Full pack: measure time and size; if too large, decision record on keyword-only for the Full pack or a smaller vector set (for example lead sections only).
+- [ ] H4. Check search speed with both packs on the baseline; stick space budget with models, maps and Full pack on 64 GB.
+- [ ] H5. `make-stick.sh --include-pack wikipedia-full`.
+
+## Final
+
+- [ ] Z1. Verifier agent reviews every workstream against this plan, end to end with the real app; fix findings.
+- [ ] Z2. Update `AGENTS.md` tech stack, `docs/api.md`, `docs/needs-donn.md` (real phone test, vision eval sign-off, new licenses for legal review).
+- [ ] Z3. All gates pass on `build/v1-foundation`; push (once a remote exists).
+
+## Log
+
+| Date | Item | Commit | Note |
+|---|---|---|---|
+| 2026-11-14 | plan | | created |

@@ -27,6 +27,7 @@
     type Toggles,
   } from '../lib/mapstyle';
   import { ElevationSampler, formatElevation } from '../lib/elevation';
+  import { distanceM, formatDistance, pathLengthM, type LonLat } from '../lib/measure';
 
   let { focus }: { focus: MapFocus } = $props();
 
@@ -50,6 +51,10 @@
   let searching = $state(false);
   let focusPoint = $state<{ lat: number; lon: number; name: string } | null>(null);
   let theme = $state<MapTheme>(currentTheme());
+  // Ruler: points tapped while measuring, [lon, lat].
+  let measuring = $state(false);
+  let ruler = $state<LonLat[]>([]);
+  const rulerTotal = $derived(pathLengthM(ruler));
 
   let samplers: { bounds: [number, number, number, number]; sampler: ElevationSampler }[] = [];
   let popup: Popup | null = null;
@@ -96,6 +101,42 @@
     return fc(focusPoint ? [point(focusPoint.lon, focusPoint.lat, { name: focusPoint.name })] : []);
   }
 
+  function rulerData() {
+    const features: Feature[] = [];
+    if (ruler.length > 1) {
+      features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: ruler }, properties: {} });
+    }
+    let total = 0;
+    ruler.forEach((p, i) => {
+      if (i > 0) total += distanceM(ruler[i - 1], p);
+      features.push(point(p[0], p[1], { label: i === 0 ? '' : formatDistance(total) }));
+    });
+    return fc(features);
+  }
+
+  function setMeasuring(on: boolean) {
+    measuring = on;
+    if (on) {
+      mode = null;
+      draft = null;
+      popup?.remove();
+    } else {
+      ruler = [];
+      setData('ruler', rulerData());
+    }
+    if (map) map.getCanvas().style.cursor = on ? 'crosshair' : '';
+  }
+
+  function undoRuler() {
+    ruler = ruler.slice(0, -1);
+    setData('ruler', rulerData());
+  }
+
+  function clearRuler() {
+    ruler = [];
+    setData('ruler', rulerData());
+  }
+
   function style() {
     return buildStyle({
       origin: location.origin,
@@ -106,6 +147,7 @@
       pins: pinsData(),
       here: hereData(),
       focus: focusData(),
+      ruler: rulerData(),
     });
   }
 
@@ -282,6 +324,11 @@
     if (!map) return;
     const { lng, lat } = e.lngLat;
     void updateReadout(lng, lat);
+    if (measuring) {
+      ruler = [...ruler, [lng, lat]];
+      setData('ruler', rulerData());
+      return;
+    }
     if (mode === 'pin') {
       mode = null;
       draft = { lat, lon: lng, name: '', note: '' };
@@ -455,8 +502,9 @@
       </form>
       <div class="actions">
         <button type="button" class="btn small" aria-pressed={panel === 'layers'} onclick={() => (panel = panel === 'layers' ? null : 'layers')}>Layers</button>
-        <button type="button" class="btn small" aria-pressed={mode === 'pin'} onclick={() => { mode = mode === 'pin' ? null : 'pin'; draft = null; }}>Drop pin</button>
-        <button type="button" class="btn small" aria-pressed={mode === 'here'} onclick={() => (mode = mode === 'here' ? null : 'here')}>I’m here</button>
+        <button type="button" class="btn small" aria-pressed={measuring} onclick={() => setMeasuring(!measuring)}>Measure</button>
+        <button type="button" class="btn small" aria-pressed={mode === 'pin'} onclick={() => { setMeasuring(false); mode = mode === 'pin' ? null : 'pin'; draft = null; }}>Drop pin</button>
+        <button type="button" class="btn small" aria-pressed={mode === 'here'} onclick={() => { setMeasuring(false); mode = mode === 'here' ? null : 'here'; }}>I’m here</button>
         <button type="button" class="btn small" aria-pressed={panel === 'pins'} onclick={() => (panel = panel === 'pins' ? null : 'pins')}>Pins ({pins.length})</button>
       </div>
     </div>
@@ -472,7 +520,23 @@
       </div>
     {/if}
 
-    {#if focusPoint && !mode && !draft && !actionError}
+    {#if measuring}
+      <div class="hint measure" role="status" aria-live="polite">
+        <span class="measure-text">
+          {#if ruler.length < 2}
+            Tap the map to add points.
+          {:else}
+            <strong>{formatDistance(rulerTotal)}</strong>
+          {/if}
+          <span class="small">Straight line, not by road.</span>
+        </span>
+        <button type="button" class="btn small" disabled={!ruler.length} onclick={undoRuler}>Undo</button>
+        <button type="button" class="btn small" disabled={!ruler.length} onclick={clearRuler}>Clear</button>
+        <button type="button" class="btn small" onclick={() => setMeasuring(false)}>Done</button>
+      </div>
+    {/if}
+
+    {#if focusPoint && !mode && !measuring && !draft && !actionError}
       <div class="hint" role="status">
         {focusPoint.name || 'This place'}
         <button
@@ -657,6 +721,14 @@
     padding: 0.45rem 0.7rem;
     box-shadow: var(--shadow);
     max-width: calc(100% - 1.5rem);
+  }
+  .measure-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+  }
+  .measure-text .small {
+    font-size: 0.75rem;
   }
   .panel {
     position: absolute;

@@ -73,6 +73,8 @@ interface Palette {
   poi: string;
   pin: string;
   here: string;
+  ruler: string;
+  route: string;
 }
 
 const LIGHT: Palette = {
@@ -110,6 +112,8 @@ const LIGHT: Palette = {
   poi: '#5a5f66',
   pin: '#d1460f',
   here: '#1a5fd0',
+  ruler: '#1f1f1f',
+  route: '#0a6e8a',
 };
 
 const DARK: Palette = {
@@ -147,6 +151,8 @@ const DARK: Palette = {
   poi: '#aab1b8',
   pin: '#ff8a4c',
   here: '#8ab4ff',
+  ruler: '#f2f2f2',
+  route: '#5cc8e6',
 };
 
 export function palette(theme: MapTheme): Palette {
@@ -173,7 +179,13 @@ export interface StyleInput {
   pins: FeatureCollection;
   here: FeatureCollection;
   focus: FeatureCollection;
+  /** Map ruler: a LineString and its points (`label` = running distance). */
+  ruler?: FeatureCollection;
+  /** Directions: the route LineString, and start (`role: start`) and end points. */
+  route?: FeatureCollection;
 }
+
+const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
 
 const vis = (on: boolean) => (on ? 'visible' : 'none') as 'visible' | 'none';
 
@@ -513,10 +525,70 @@ export function buildStyle(input: StyleInput): StyleSpecification {
   sources.pins = { type: 'geojson', data: input.pins };
   sources.here = { type: 'geojson', data: input.here };
   sources.focus = { type: 'geojson', data: input.focus };
+  sources.route = { type: 'geojson', data: input.route ?? EMPTY };
+  sources.ruler = { type: 'geojson', data: input.ruler ?? EMPTY };
 
   const layers: LayerSpecification[] = [{ id: 'background', type: 'background', paint: { 'background-color': p.nodata } }];
   for (const r of input.regions) layers.push(...regionLayers(r, p, input.toggles));
   layers.push(
+    {
+      id: 'route-casing',
+      type: 'line',
+      source: 'route',
+      filter: ['==', ['geometry-type'], 'LineString'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': p.halo, 'line-width': 9, 'line-opacity': 0.9 },
+    },
+    {
+      id: 'route-line',
+      type: 'line',
+      source: 'route',
+      filter: ['==', ['geometry-type'], 'LineString'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': p.route, 'line-width': 5 },
+    },
+    {
+      id: 'route-points',
+      type: 'circle',
+      source: 'route',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: {
+        'circle-radius': ['match', ['get', 'role'], 'step', 5, 7],
+        'circle-color': ['match', ['get', 'role'], 'start', p.halo, p.route],
+        'circle-stroke-color': p.route,
+        'circle-stroke-width': 3,
+      },
+    },
+    {
+      id: 'ruler-line',
+      type: 'line',
+      source: 'ruler',
+      filter: ['==', ['geometry-type'], 'LineString'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': p.ruler, 'line-width': 2.5, 'line-dasharray': [2, 1.5] },
+    },
+    {
+      id: 'ruler-points',
+      type: 'circle',
+      source: 'ruler',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-radius': 5, 'circle-color': p.halo, 'circle-stroke-color': p.ruler, 'circle-stroke-width': 2.5 },
+    },
+    {
+      id: 'ruler-labels',
+      type: 'symbol',
+      source: 'ruler',
+      filter: ['==', ['geometry-type'], 'Point'],
+      layout: {
+        'text-field': ['get', 'label'],
+        'text-font': FONT_MEDIUM,
+        'text-size': 12,
+        'text-offset': [0, -1.3],
+        'text-anchor': 'bottom',
+        'text-allow-overlap': true,
+      },
+      paint: { 'text-color': p.ruler, 'text-halo-color': p.halo, 'text-halo-width': 2 },
+    },
     {
       id: 'focus',
       type: 'circle',

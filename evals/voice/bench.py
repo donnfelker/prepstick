@@ -208,6 +208,9 @@ def run_app(args):
         rows.append({"id": q["id"], "seconds": duration(path), "latency": lat, "text": text,
                      "errors": wer_counts(ref, hyp), "ref_words": len(ref)})
     print_rows(f"app /api/transcribe ({args.ext})", rows)
+    if args.out:
+        with open(args.out, "w") as f:
+            json.dump({"setting": f"app /api/transcribe ({args.ext})", "wer": score(rows), "rows": rows}, f, indent=1)
 
 
 def main():
@@ -224,6 +227,7 @@ def main():
     a.add_argument("--url", required=True)
     a.add_argument("--token", required=True)
     a.add_argument("--ext", choices=["wav", "m4a"], default="wav")
+    a.add_argument("--out")
     args = p.parse_args()
     run_engine(args) if args.mode == "engine" else run_app(args)
 

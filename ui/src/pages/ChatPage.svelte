@@ -108,7 +108,7 @@
           {#if error}<p class="error-box" role="alert">{error}</p>{/if}
         </div>
         <div class="bottom">
-          <Composer streaming={false} disabled={creating} vision={app.vision} onsend={startChat} onstop={() => {}} />
+          <Composer streaming={false} disabled={creating} vision={app.vision} voice={app.voice} onsend={startChat} onstop={() => {}} />
         </div>
       </div>
     {/if}

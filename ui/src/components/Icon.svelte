@@ -24,6 +24,7 @@
     map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',
     image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9h.01',
     camera: 'M4 8h4l2-3h4l2 3h4v11H4zM12 11a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
   };
   let { name, size = 20, label }: { name: string; size?: number; label?: string } = $props();
 </script>

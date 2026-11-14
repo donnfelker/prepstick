@@ -80,6 +80,11 @@ class AppState {
     return e?.state === 'ready' && e.vision === true;
   }
 
+  /** This stick and computer have the speech engine: show the microphone. */
+  get voice(): boolean {
+    return this.status?.speech?.available === true;
+  }
+
   get engineBusy(): boolean {
     const st = this.status?.engine.state;
     return st === 'loading' || st === 'not_started';

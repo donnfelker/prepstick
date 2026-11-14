@@ -57,6 +57,17 @@ export interface Status {
   lan?: LanBrief;
   /** Passphrase lock. Older servers omit it. */
   lock?: { enabled: boolean; locked: boolean };
+  /** Voice input: the speech engine starts on first use. Older servers omit it. */
+  speech?: {
+    available: boolean;
+    engine?: { state: 'stopped' | 'starting' | 'ready' } | { state: 'failed'; message: string };
+  };
+}
+
+/** `POST /api/transcribe`. */
+export interface Transcript {
+  text: string;
+  seconds: number;
 }
 
 /** `GET /api/lock` and the lock routes (computer only). */

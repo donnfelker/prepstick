@@ -162,3 +162,14 @@ Tested by the agent on a Mac at `192.168.40.137:47474` with curl and headless Ch
 9. Guest Wi-Fi: if you can, try a hotel or guest network and note whether it blocks phone to laptop traffic (expected).
 
 Report anything that fails, with the phone model, OS version, and browser.
+
+## Voice input: real microphones, real phones, Windows (Workstream B)
+
+Tested by the agent on a Mac (M3 Max) with synthetic speech from macOS `say`: the speech engine on Metal, CPU and x86 under Rosetta; the Linux build in Docker; the microphone path in Chrome with a test clip fed in as the microphone; the phone path with an `.m4a` file through the file input on an emulated phone. Not tested: a real microphone and real voices, a real phone recorder app, the Windows build, and the 8 GB baseline laptop.
+
+1. Computer (each OS you can): start Prep Stick, press the microphone in the composer, allow the microphone when the browser asks, say "How do I purify water if I have no filter?", press it again. The text should appear in the box and nothing should be sent. Note how long the first one takes (the speech engine starts then) and the next ones.
+2. Deny the microphone once: the message should say how to allow it.
+3. Windows: check that voice input works from the stick on a clean Windows 10 or 11 machine (it needs `VCOMP140.DLL` beside `whisper-server.exe` in `bin/windows-x64/engine-speech/`). If it fails, send `data/logs/speech-engine.log`.
+4. iPhone (paired over Wi-Fi): tap the microphone. iOS shows a menu instead of a recorder; record with Voice Memos if offered, or pick a file. Note what iOS offers. Android: tap the microphone; it should open a recorder app; record, confirm, and check the text appears.
+5. Say five of your own emergency questions on the 8 GB laptop and note any wrong words. If many are wrong, tell the lead (a bigger model or a vocabulary hint may be needed; see `docs/decisions/2026-11-14-speech-engine.md`).
+6. After 5 minutes without voice input, check in Task Manager or Activity Monitor that `whisper-server` has stopped.

@@ -20,6 +20,7 @@ import type {
   Settings,
   Status,
   StreamEvent,
+  Transcript,
 } from './types';
 
 export class ApiError extends Error {
@@ -66,8 +67,9 @@ async function toError(res: Response): Promise<ApiError> {
     // not JSON
   }
   if (code === 'library_unavailable') message = 'The library on the stick could not be opened. Chat still works, but without citations.';
-  if (code === 'too_large' && !/photo/i.test(message)) message = 'That file is over the 50 MB limit.';
-  if (code === 'unsupported_type' && !/photo/i.test(message)) message = 'Only PDF, .txt, and .md files can be added.';
+  // Document upload wording, unless the server's message is about photos or recordings.
+  if (code === 'too_large' && !/photo|record/i.test(message)) message = 'That file is over the 50 MB limit.';
+  if (code === 'unsupported_type' && !/photo|record/i.test(message)) message = 'Only PDF, .txt, and .md files can be added.';
   if (code === 'locked') onLocked();
   if (res.status === 401 && code === 'pair_required') message = 'This phone is not paired. Pair it again from Settings on the computer.';
   else if (res.status === 401) message = 'This tab lost its session. Open Prep Stick again from its launcher.';
@@ -142,6 +144,13 @@ export const api = {
     return request<DocumentInfo>('POST', '/api/documents', fd);
   },
   deleteDocument: (id: string) => request<void>('DELETE', `/api/documents/${enc(id)}`),
+
+  /** Voice input: the recording to text, for the composer (docs/api.md "Voice input"). */
+  transcribe: (audio: Blob, name: string) => {
+    const fd = new FormData();
+    fd.append('audio', audio, name);
+    return request<Transcript>('POST', '/api/transcribe', fd);
+  },
 
   about: () => request<About>('GET', '/api/about'),
 

@@ -34,8 +34,12 @@
 #   --library DIR            default: dev-stick/library if it exists
 #   --include-pack ID        keep a library pack that is left out by default (repeatable).
 #                            Left out by default: medlineplus (pending legal review, not in
-#                            the safety eval). When packs are left out, the stick's index is
-#                            rebuilt from the kept packs with library-build.
+#                            the safety eval) and wikipedia-full (Full Wikipedia, about
+#                            1 million articles, CC BY-SA 4.0; --include-pack wikipedia-full).
+#                            When the kept packs differ from the prebuilt index, the stick's
+#                            index is rebuilt from the kept packs with library-build.
+#                            Article markdown copies in library/packs/ are not put on the
+#                            stick (the app reads the index only).
 #   --library-build PATH     library-build binary for that rebuild
 #                            (default: target/release/library-build)
 #   --maps DIR               default: dev-stick/maps if it exists, else an empty maps/ folder
@@ -76,7 +80,10 @@ LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0; REQUIRE_ALL=0
 GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0
 INCLUDE_PACKS=(); LIBRARY_BUILD="$ROOT/target/release/library-build"
 # Packs left off a stick unless --include-pack names them.
-DEFAULT_EXCLUDED_PACKS=(medlineplus)
+DEFAULT_EXCLUDED_PACKS=(medlineplus wikipedia-full)
+# Packs whose vectors cover each article's lead passage only
+# (docs/decisions/2026-11-14-wikipedia-full-lead-vectors.md).
+LEAD_ONLY_PACKS=(wikipedia-full)
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -158,6 +165,25 @@ log "== Prep Stick $VERSION -> $OUT"
 # Copy without extended attributes (macOS cp -X) so exFAT gets no ._ files.
 CP=(cp); [[ "$HOST_OS" == Darwin ]] && CP=(cp -X)
 copy_dir() { mkdir -p "$2"; "${CP[@]}" -R "$1/." "$2/"; }
+# Copy a built library without the article markdown in packs/<pack>/ (the app reads passages
+# from the index; the copies are only input for rebuilding an index). Uses find, not a glob:
+# a pack folder can hold a million files.
+copy_library() {
+  local src="$1" dst="$2" e p f
+  mkdir -p "$dst"
+  while IFS= read -r -d '' e; do
+    if [[ "$(basename "$e")" == packs && -d "$e" ]]; then
+      while IFS= read -r -d '' p; do
+        mkdir -p "$dst/packs/$(basename "$p")"
+        while IFS= read -r -d '' f; do
+          if [[ -d "$f" ]]; then copy_dir "$f" "$dst/packs/$(basename "$p")/$(basename "$f")"
+          else "${CP[@]}" "$f" "$dst/packs/$(basename "$p")/"; fi
+        done < <(find "$p" -mindepth 1 -maxdepth 1 ! -name '*.md' ! -name '._*' -print0)
+      done < <(find "$e" -mindepth 1 -maxdepth 1 -type d -print0)
+    elif [[ -d "$e" ]]; then copy_dir "$e" "$dst/$(basename "$e")"
+    else "${CP[@]}" "$e" "$dst/"; fi
+  done < <(find "$src" -mindepth 1 -maxdepth 1 ! -name '._*' ! -name '.DS_Store' -print0)
+}
 
 # ---- common files ----
 "${CP[@]}" "$PKG/README.txt" "$OUT/README.txt"
@@ -261,13 +287,23 @@ PY
   [[ ${#keep_dirs[@]} -gt 0 ]] || die "no library packs left to put on the stick"
   kept_sorted="$(printf '%s\n' "${keep_ids[@]}" | sort | paste -sd, -)"
   if [[ "$kept_sorted" == "$index_ids" ]]; then
-    copy_dir "$LIBRARY" "$OUT/library"
+    copy_library "$LIBRARY" "$OUT/library"
   else
     [[ -x "$LIBRARY_BUILD" ]] || die "the index holds packs $index_ids but the stick keeps $kept_sorted, so it must be rebuilt; build library-build first: cargo build --release -p library-build (or pass --library-build PATH)"
     log "   rebuilding the index with $kept_sorted (the prebuilt one holds $index_ids)"
-    "$LIBRARY_BUILD" build --out "$OUT/library" "${keep_dirs[@]}" >&2
+    "$LIBRARY_BUILD" build --no-article-copies --out "$OUT/library" "${keep_dirs[@]}" >&2
   fi
   [[ -f "$OUT/library/LICENSES.md" ]] || die "library has no LICENSES.md (per-source license and credit lines are required)"
+  # A pack too large to list in LICENSES.md (wikipedia-full) has its own LICENSES-<pack>.md,
+  # which LICENSES.md names. Every list it names must be on the stick.
+  for lf in $(grep -o 'LICENSES-[a-z0-9-]*\.md' "$OUT/library/LICENSES.md" | sort -u); do
+    [[ -f "$OUT/library/$lf" ]] || die "library/LICENSES.md points to $lf, which is missing"
+    log "   $lf: article list ($(wc -c < "$OUT/library/$lf" | tr -d ' ') bytes)"
+  done
+  if [[ " ${keep_ids[*]} " == *" wikipedia-full "* ]]; then
+    [[ -f "$OUT/licenses/Wikipedia-CC-BY-SA-4.0.txt" ]] || die "wikipedia-full needs licenses/Wikipedia-CC-BY-SA-4.0.txt (packaging/licenses)"
+    log "   wikipedia-full: CC BY-SA 4.0 notice in licenses/Wikipedia-CC-BY-SA-4.0.txt"
+  fi
   # Danger list for the answer self-check: keep only entries whose quote is in this
   # stick's index (a pack left out takes its entries with it).
   hazards_src="$ROOT/tools/library-build/data/hazards.json"
@@ -324,8 +360,10 @@ with open(path, "rb") as f:
 db = sqlite3.connect("file:" + os.path.join(idx, "library.sqlite") + "?immutable=1", uri=True)
 built = db.execute("SELECT value FROM meta WHERE key = 'built_at'").fetchone()
 n = db.execute("SELECT COUNT(*) FROM passages").fetchone()[0]
+# Lead-only packs leave passages without a vector, so a file may hold fewer records than
+# the index has passages; it must still be built for this index.
 ok = (meta["model"]["model_sha256"] == sha and meta.get("index_built_at") == (built[0] if built else None)
-      and meta.get("index_passages") == n and meta.get("count") == n)
+      and meta.get("index_passages") == n and 0 < meta.get("count", 0) <= n)
 print("ok" if ok else "stale")
 PY
 )"
@@ -344,8 +382,10 @@ PY
         reuse=(--reuse "$LIBRARY/index/vectors.bin" --reuse-index "$LIBRARY/index/library.sqlite")
       fi
       log "   vectors $vec_state for this index; embedding with $EMBED_ID${reuse[*]:+ (reusing $LIBRARY/index/vectors.bin for unchanged passages)}"
+      lead=()
+      for p in "${LEAD_ONLY_PACKS[@]}"; do lead+=(--lead-only-pack "$p"); done
       "$LIBRARY_BUILD" embed --index "$OUT/library/index/library.sqlite" --engine "$engine" \
-        ${reuse[@]+"${reuse[@]}"} \
+        ${reuse[@]+"${reuse[@]}"} "${lead[@]}" \
         --model-file "$MODELS/$EMBED_ID" \
         --model-id "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["embedding"]["id"])' "$OUT/models/manifest.json")" \
         --query-prefix "Represent this sentence for searching relevant passages: " >&2
@@ -473,6 +513,11 @@ if [[ "$SUMS" == 1 ]]; then
 fi
 
 log "== done: $(du -sh "$OUT" | cut -f1) in $OUT (platforms: ${INCLUDED[*]})"
+# A 64 GB stick holds about 59.6 GiB; leave room for exFAT, chats, and user documents.
+out_kb="$(du -sk "$OUT" | cut -f1)"
+if (( out_kb > 56 * 1024 * 1024 )); then
+  log "   warning: $((out_kb / 1024 / 1024)) GiB will not fit a 64 GB stick with room to spare (about 59.6 GiB usable)"
+fi
 
 # ---- exFAT disk image ----
 if [[ -n "$EXFAT_IMAGE" ]]; then

@@ -157,7 +157,8 @@ Depends on: nothing (long-running build; run at low priority). Branch: `worktree
   _Every passage: 11,164,054 vectors, 4.38 GB, 15 to 23 h (137/s measured on a 20k sample), both over the limits. Chose lead passage per article (`embed --lead-only-pack wikipedia-full`, first mostly-prose passage of the first 3): 971,778 embedded in 5,464 s, `vectors.bin` 1,451,129 vectors, 568.8 MB. Hybrid tuning hit@5 0.857 (Essentials alone 0.943), keyword only 0.743. `2026-11-14-wikipedia-full-lead-vectors.md`._
 - [x] H4. Check search speed with both packs on the baseline; stick space budget with models, maps and Full pack on 64 GB.
   _M3 Max under load (baseline laptop not available, step in `docs/needs-donn.md`): keyword p50/p90 141/256 ms, hybrid 163/269 ms with Essentials + Full (Essentials alone 106/189 and 119/205; every word searched was 6.1/13.7 s). Capped word counts and no count for a prefix of a common word. Budget: about 40.1 GB of 64 GB with the Full pack (+22.6 GB), 23.9 GB left; tables in `docs/library-sources.md`. Full library installed in `dev-stick/library`; Essentials-only library kept in `dev-stick/backups/library-2026-11-14-essentials/`._
-- [ ] H5. `make-stick.sh --include-pack wikipedia-full`.
+- [x] H5. `make-stick.sh --include-pack wikipedia-full`.
+  _Left off by default; `--include-pack wikipedia-full` rebuilds the index (20 min), embeds with `--lead-only-pack wikipedia-full` reusing vectors, checks `LICENSES-wikipedia-full.md` and `licenses/Wikipedia-CC-BY-SA-4.0.txt`; sticks get no `packs/*/*.md` (saves 0.64 GB on Essentials too); warning over 56 GiB. Test image: `library/` 23.9 GB in 22 min. `docs/release.md`._
 
 ## Final
 

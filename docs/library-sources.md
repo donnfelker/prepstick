@@ -309,6 +309,8 @@ A 64 GB stick holds about 64.0 billion bytes (59.6 GiB) on exFAT. Sizes in GB (1
 
 Without the Full pack the stick uses about 17.5 GB. MedlinePlus (left off by default) would add 0.01 GB.
 
+Checked with `scripts/make-stick.sh --include-pack wikipedia-full` (2026-11-14, macOS only, `--allow-unvetted-models`): the script rebuilt the index for Essentials + Full (1,219 s), reused 1,446,320 vectors and embedded 69, and wrote `library/` at **23.9 GB** (index 22.86 GB, vectors 0.57 GB, `LICENSES-wikipedia-full.md` 0.26 GB, `LICENSES.md` 0.02 GB, Essentials originals and pictures 0.20 GB, no markdown copies). The whole run took 22 minutes.
+
 ## Follow-up
 
 - Done 2026-11-14: `build_library` streams article bodies, and sticks no longer carry the `packs/` markdown copies (`docs/decisions/2026-11-14-library-large-pack-build.md`).

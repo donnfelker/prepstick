@@ -619,6 +619,40 @@ async fn phones_cannot_reach_computer_only_routes() {
     assert!(h.control.try_recv().is_err());
 }
 
+#[tokio::test]
+async fn home_screen_manifest_loads_before_pairing() {
+    let h = H::new().await;
+    let lan = h.enable().await;
+    let index = h.client.get(format!("{lan}/")).send().await.unwrap();
+    let index = index.text().await.unwrap();
+    if !index.contains("manifest.webmanifest") {
+        eprintln!("UI not built (ui/dist); skipping");
+        return;
+    }
+    let r = h
+        .client
+        .get(format!("{lan}/manifest.webmanifest"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(
+        r.headers()["content-type"].to_str().unwrap(),
+        "application/manifest+json"
+    );
+    let m: Value = r.json().await.unwrap();
+    assert_eq!(m["display"], "standalone");
+    assert_eq!(m["start_url"], "/");
+    for icon in m["icons"].as_array().unwrap() {
+        let src = icon["src"].as_str().unwrap();
+        let r = h.client.get(format!("{lan}/{src}")).send().await.unwrap();
+        assert_eq!(r.status().as_u16(), 200, "{src}");
+    }
+    // Still no service worker in the build.
+    let r = h.client.get(format!("{lan}/sw.js")).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 404);
+}
+
 /// Manual check on a real network: binds this computer's real private address and holds
 /// the server open so a browser or phone can pair. Run with
 /// `PREPSTICK_LAN_STICK=<stick root> PREPSTICK_LAN_HOLD_SECS=600 cargo test -p

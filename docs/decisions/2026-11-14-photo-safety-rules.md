@@ -1,7 +1,7 @@
 # Photo answers: read mode, nature and injury mode, and a hard block on "safe to eat" verdicts
 
 - Date: 2026-11-14
-- Status: accepted
+- Status: accepted; superseded in part by 2026-11-14-photo-safety-rules-fix1.md (prompt text, judge sees label photos, nature-mode guard scope)
 
 ## Decision
 

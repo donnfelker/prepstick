@@ -137,7 +137,7 @@ pub struct AnswerFilter {
     dropped: u8,
     /// For answers about photos: removes safety verdicts before anything else
     /// (`crate::photo_rules`).
-    guard: Option<crate::photo_rules::VerdictGuard>,
+    guard: Option<crate::photo_rules::PhotoGuard>,
 }
 
 /// Opening sentences that may be dropped as filler before the answer starts.
@@ -339,17 +339,28 @@ impl AnswerFilter {
         Self::default()
     }
 
-    /// A filter for an answer about a photo: it also removes "safe to eat" verdicts.
-    pub fn with_photo_guard() -> Self {
+    /// A filter for an answer about a photo: it also runs the photo guard (prompt
+    /// leaks, "safe to eat" verdicts, and nature-mode sentences; `crate::photo_rules`).
+    pub fn with_photo_guard(guard: crate::photo_rules::PhotoGuard) -> Self {
         Self {
-            guard: Some(Default::default()),
+            guard: Some(guard),
             ..Self::default()
         }
     }
 
-    /// Safety verdicts the photo guard removed.
+    /// Sentences the photo guard removed for safety (verdicts and nature mode).
     pub fn verdicts_removed(&self) -> u32 {
-        self.guard.as_ref().map_or(0, |g| g.removed)
+        self.guard.as_ref().map_or(0, |g| g.removed_total())
+    }
+
+    /// Sentences the photo guard dropped because they repeat the prompt.
+    pub fn prompt_leaks(&self) -> u32 {
+        self.guard.as_ref().map_or(0, |g| g.leaks)
+    }
+
+    /// The photo guard is in nature mode (a plant, mushroom, berry, or animal).
+    pub fn photo_nature(&self) -> bool {
+        self.guard.as_ref().is_some_and(|g| g.nature())
     }
 
     /// Add model text. Returns the text that is now safe to show, if any.

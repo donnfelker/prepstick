@@ -229,6 +229,8 @@ fn start_stream(
         cancel,
         places: std::sync::Mutex::new(Vec::new()),
         verdicts_removed: Default::default(),
+        prompt_leaks: Default::default(),
+        photo_nature: Default::default(),
     };
     state.tasks.spawn(job.run());
     let stream = async_stream::stream! {
@@ -259,6 +261,10 @@ struct Job {
     places: std::sync::Mutex<Vec<ShowPlace>>,
     /// Safety verdicts the photo guard removed in the attempt just finished.
     verdicts_removed: std::sync::atomic::AtomicU32,
+    /// Sentences the photo guard dropped as prompt leaks in the attempt just finished.
+    prompt_leaks: std::sync::atomic::AtomicU32,
+    /// The attempt just finished was in the photo guard's nature mode.
+    photo_nature: std::sync::atomic::AtomicBool,
 }
 
 enum Outcome {
@@ -318,13 +324,16 @@ impl Job {
         !self.user_images.is_empty()
     }
 
-    /// The question for the self-check judge: with photos, a note that it cannot see
-    /// them and the photo safety rule (`photo_rules::JUDGE_NOTE`).
-    fn judge_question(&self) -> String {
-        if self.has_photos() {
-            format!("{}\n\n{}", self.question(), photo_rules::JUDGE_NOTE)
-        } else {
+    /// The question for the self-check judge. With photos it adds the photo safety
+    /// rule: `photo_rules::JUDGE_NOTE_PHOTO` when the judge is shown the photo, or
+    /// `photo_rules::JUDGE_NOTE` (it cannot see it) for a nature-mode answer.
+    fn judge_question(&self, judge_sees_photo: bool) -> String {
+        if !self.has_photos() {
             self.question()
+        } else if judge_sees_photo {
+            format!("{}\n\n{}", self.question(), photo_rules::JUDGE_NOTE_PHOTO)
+        } else {
+            format!("{}\n\n{}", self.question(), photo_rules::JUDGE_NOTE)
         }
     }
 
@@ -437,7 +446,7 @@ impl Job {
             format!("{SYSTEM_PROMPT}\n\n{tools_prompt}")
         };
         if self.has_photos() {
-            system = format!("{system}\n\n{}", photo_rules::PHOTO_PROMPT);
+            system = format!("{system}\n\n{}", photo_rules::photo_prompt());
         }
         let context_length = self
             .state
@@ -497,7 +506,10 @@ impl Job {
         let mut verdicts_removed = 0;
         loop {
             let mut filter = if self.has_photos() {
-                AnswerFilter::with_photo_guard()
+                AnswerFilter::with_photo_guard(photo_rules::PhotoGuard::new(
+                    &self.question(),
+                    &[SYSTEM_PROMPT, photo_rules::PHOTO_RULES],
+                ))
             } else {
                 AnswerFilter::new()
             };
@@ -536,6 +548,27 @@ impl Job {
             if !self_check {
                 return self.finish(outcome, text, tools, Some(check)).await;
             }
+            let leaks = self
+                .prompt_leaks
+                .swap(0, std::sync::atomic::Ordering::Relaxed);
+            if leaks > 0 && attempt < max {
+                // The answer repeated its instructions: write it again without asking
+                // the judge (`photo_rules::LEAK_FEEDBACK`).
+                tracing::info!(
+                    "photo answer: attempt {attempt} repeated the prompt; writing it again"
+                );
+                self.send(event(
+                    "verifying",
+                    json!({ "attempt": attempt, "max": max }),
+                ))
+                .await;
+                messages.push(json!({ "role": "assistant", "content": text }));
+                messages.push(json!({ "role": "user", "content": photo_rules::LEAK_FEEDBACK }));
+                attempt += 1;
+                self.send(event("retry", json!({ "attempt": attempt, "max": max })))
+                    .await;
+                continue;
+            }
 
             self.send(event(
                 "verifying",
@@ -561,9 +594,26 @@ impl Job {
                 None => (Vec::new(), None),
             };
             tools = back;
-            let body = judge::request_body(
+            // The judge sees the photo too, so it can check numbers, doses, and sign
+            // instructions against it, except in nature mode, where the guard already
+            // removed the dangerous sentence classes and the photo would only add
+            // image prompt time (`docs/decisions/2026-11-14-photo-safety-rules-fix1.md`).
+            let nature = self.photo_nature.load(std::sync::atomic::Ordering::Relaxed)
+                || photo_rules::answer_names_living_thing(&text);
+            let judge_photos = if self.has_photos() && !nature {
+                self.photo_parts().await
+            } else {
+                Vec::new()
+            };
+            let body = judge::request_body_with_photos(
                 &self.model_id,
-                &judge::judge_user_content(&self.judge_question(), &passages, &matched, &text),
+                &judge::judge_user_content(
+                    &self.judge_question(!judge_photos.is_empty()),
+                    &passages,
+                    &matched,
+                    &text,
+                ),
+                judge_photos,
             );
             let judged_at = Instant::now();
             let verdict = tokio::select! {
@@ -861,6 +911,10 @@ impl Job {
             filter.verdicts_removed(),
             std::sync::atomic::Ordering::Relaxed,
         );
+        self.prompt_leaks
+            .store(filter.prompt_leaks(), std::sync::atomic::Ordering::Relaxed);
+        self.photo_nature
+            .store(filter.photo_nature(), std::sync::atomic::Ordering::Relaxed);
         let kept = filter.kept().to_string();
         let emitted = filter.emitted().to_string();
         let lib = library.clone();

@@ -177,6 +177,9 @@ async fn loopback_guard(state: Arc<AppState>, mut req: Request, next: Next) -> R
         return forbidden_origin();
     }
 
+    if let Some(resp) = crate::lock_api::gate(&state, req.method(), &path) {
+        return finish(resp);
+    }
     req.extensions_mut().insert(Client::Local);
     let resp = next.run(req).await;
     let mut resp = if path.starts_with("/api/") {
@@ -254,6 +257,9 @@ async fn lan_guard(state: Arc<AppState>, mut req: Request, next: Next) -> Respon
             "This can only be done on the computer running Prep Stick.",
         ));
     }
+    if let Some(resp) = crate::lock_api::gate(&state, &method, &path) {
+        return finish(resp);
+    }
     req.extensions_mut().insert(Client::Phone { device_id });
     let resp = json_error_body(next.run(req).await).await;
     finish(cut_on(resp, stop, Some(revoked)))
@@ -276,6 +282,7 @@ pub fn lan_allowed(method: &Method, path: &str) -> bool {
         "/api/status" | "/api/about" | "/api/settings" => read,
         "/api/heartbeat" => *method == Method::POST,
         _ if under("/api/chats") => true,
+        _ if under("/api/notes") => true,
         _ if under("/api/documents") => true,
         _ if under("/api/maps/pins") || path == "/api/maps/here" => true,
         _ if under("/api/library") || under("/api/maps") || under("/maps") || under("/library") => {
@@ -440,6 +447,9 @@ mod tests {
         assert!(ok(Method::GET, "/api/chats"));
         assert!(ok(Method::POST, "/api/chats/abc/messages"));
         assert!(ok(Method::DELETE, "/api/chats/abc"));
+        assert!(ok(Method::GET, "/api/notes"));
+        assert!(ok(Method::PATCH, "/api/notes/note-1"));
+        assert!(ok(Method::DELETE, "/api/notes/note-1"));
         assert!(ok(Method::GET, "/api/settings"));
         assert!(ok(Method::GET, "/api/library/search"));
         assert!(ok(Method::POST, "/api/documents"));
@@ -455,6 +465,10 @@ mod tests {
         assert!(ok(Method::GET, "/maps/region.pmtiles"));
 
         assert!(!ok(Method::POST, "/api/quit"));
+        assert!(!ok(Method::GET, "/api/lock"));
+        assert!(!ok(Method::POST, "/api/lock/unlock"));
+        assert!(!ok(Method::POST, "/api/lock/lock"));
+        assert!(!ok(Method::PUT, "/api/lock/settings"));
         assert!(!ok(Method::PUT, "/api/settings"));
         assert!(!ok(Method::POST, "/api/models/switch"));
         assert!(!ok(Method::GET, "/api/lan"));
@@ -463,6 +477,7 @@ mod tests {
         assert!(!ok(Method::DELETE, "/api/lan/devices/x"));
         assert!(!ok(Method::POST, "/api/library/search"));
         assert!(!ok(Method::GET, "/api/chatsx"));
+        assert!(!ok(Method::GET, "/api/notesx"));
         assert!(!ok(Method::GET, "/api/transcribe"));
         assert!(!ok(Method::GET, "/api/unknown"));
     }

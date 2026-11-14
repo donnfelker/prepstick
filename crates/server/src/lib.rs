@@ -34,9 +34,12 @@ pub mod judge;
 mod lan;
 mod lan_api;
 pub mod library_backend;
+mod lock_api;
 mod maps_api;
+mod notes;
 mod originals;
 mod state;
+mod vault;
 
 pub use browse::{BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery};
 pub use library_backend::{AnswerTools, LibraryBackend, RealLibrary};
@@ -85,9 +88,15 @@ pub struct ServerOptions {
     pub lan_addresses: Option<Vec<Ipv4Addr>>,
     /// How long a pairing code works. Default 5 minutes.
     pub pairing_code_ttl: Duration,
+    /// Argon2id parameters for a new passphrase. Default [`DEFAULT_KDF`]; tests use
+    /// [`TEST_KDF`] because debug builds run Argon2 slowly.
+    pub lock_kdf: KdfParams,
+    /// The length of one auto-lock minute. Default 60 s; tests shorten it.
+    pub auto_lock_minute: Duration,
 }
 
 pub use lan::{CODE_MAX_WRONG, DEFAULT_LAN_PORT, PAIR_TRIES_PER_MINUTE};
+pub use vault::{DEFAULT_KDF, KdfParams, TEST_KDF};
 
 impl Default for ServerOptions {
     fn default() -> Self {
@@ -99,6 +108,8 @@ impl Default for ServerOptions {
             lan_port: DEFAULT_LAN_PORT,
             lan_addresses: None,
             pairing_code_ttl: lan::CODE_TTL,
+            lock_kdf: DEFAULT_KDF,
+            auto_lock_minute: Duration::from_secs(60),
         }
     }
 }
@@ -293,6 +304,10 @@ pub async fn start_with(
                 code_ttl: options.pairing_code_ttl,
             },
         ),
+        last_activity: Mutex::new(std::time::Instant::now()),
+        lock_ops: tokio::sync::Mutex::new(()),
+        lock_kdf: options.lock_kdf,
+        auto_lock_minute: options.auto_lock_minute,
     });
 
     let app = router(Arc::clone(&state)).layer(axum::Extension(lan::Listener::Loopback));
@@ -307,7 +322,10 @@ pub async fn start_with(
         }
     });
 
-    let mut background = vec![tokio::spawn(watch_heartbeats(Arc::clone(&state)))];
+    let mut background = vec![
+        tokio::spawn(watch_heartbeats(Arc::clone(&state))),
+        tokio::spawn(lock_api::watch_idle(Arc::clone(&state))),
+    ];
     if let Some(rx) = config.embedding {
         background.push(tokio::spawn(hybrid::watch_engine(Arc::clone(&state), rx)));
     }
@@ -371,6 +389,21 @@ fn router(state: Arc<AppState>) -> Router {
                 .layer(DefaultBodyLimit::max(upload_limit)),
         )
         .route("/api/documents/{id}", delete(api::delete_document))
+        .route("/api/notes", get(notes::list).post(notes::create))
+        .route(
+            "/api/notes/{id}",
+            get(notes::get).patch(notes::update).delete(notes::delete),
+        )
+        .route("/api/lock", get(lock_api::get))
+        .route("/api/lock/setup", post(lock_api::setup))
+        .route("/api/lock/unlock", post(lock_api::unlock))
+        .route("/api/lock/lock", post(lock_api::lock_now))
+        .route("/api/lock/change", post(lock_api::change))
+        .route("/api/lock/remove", post(lock_api::remove))
+        .route(
+            "/api/lock/settings",
+            axum::routing::put(lock_api::put_settings),
+        )
         .route("/api/about", get(api::about))
         .route("/api/maps", get(maps_api::packs))
         .route("/api/maps/places", get(maps_api::places))

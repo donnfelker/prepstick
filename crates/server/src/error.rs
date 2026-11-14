@@ -47,8 +47,22 @@ impl ApiError {
     }
 }
 
+impl ApiError {
+    /// `423 locked`: the passphrase lock is set and Prep Stick is locked.
+    pub fn locked() -> Self {
+        Self::new(
+            StatusCode::LOCKED,
+            "locked",
+            "Prep Stick is locked. Unlock it on the computer running Prep Stick.",
+        )
+    }
+}
+
 impl From<anyhow::Error> for ApiError {
     fn from(err: anyhow::Error) -> Self {
+        if crate::db::is_locked_error(&err) {
+            return Self::locked();
+        }
         Self::internal(format!("{err:#}"))
     }
 }
@@ -147,6 +161,7 @@ pub fn code_for(status: StatusCode) -> &'static str {
         StatusCode::METHOD_NOT_ALLOWED => "method_not_allowed",
         StatusCode::PAYLOAD_TOO_LARGE => "too_large",
         StatusCode::UNSUPPORTED_MEDIA_TYPE => "unsupported_media_type",
+        StatusCode::LOCKED => "locked",
         s if s.is_server_error() => "internal",
         _ => "bad_request",
     }

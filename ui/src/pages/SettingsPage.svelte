@@ -4,6 +4,7 @@
   import type { Theme } from '../lib/types';
   import EngineStatus from '../components/EngineStatus.svelte';
   import PhoneAccess from '../components/PhoneAccess.svelte';
+  import LockSettings from '../components/LockSettings.svelte';
 
   let error = $state<string | null>(null);
   let saved = $state(false);
@@ -56,6 +57,11 @@
         the model, and phone access are changed on the computer running Prep Stick.
       </p>
       <p class="muted small">To unpair this phone, remove it in Settings, Phone access on that computer.</p>
+      {#if app.lockEnabled}
+        <p class="muted small">
+          Chats, notes and pins are locked with a passphrase. When Prep Stick locks, unlock it on the computer.
+        </p>
+      {/if}
     </section>
   {:else}
   <section class="card">
@@ -123,6 +129,8 @@
       </label>
     </section>
   {/if}
+
+  <LockSettings />
 
   <PhoneAccess />
   {/if}

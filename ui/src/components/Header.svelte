@@ -49,6 +49,7 @@
       <a href="#/" aria-current={onChat ? 'page' : undefined}>Chat</a>
     {/if}
     <a href="#/library" aria-current={r === 'library' || r === 'article' || r === 'browse' ? 'page' : undefined}>Library</a>
+    <a href="#/notes" aria-current={r === 'notes' ? 'page' : undefined}>Notes</a>
     <a href="#/documents" aria-current={r === 'documents' ? 'page' : undefined}>Documents</a>
     <a href="#/map" aria-current={r === 'map' ? 'page' : undefined}>Map</a>
   </nav>
@@ -73,6 +74,11 @@
         <div class="menu" role="menu">
           <a role="menuitem" href="#/settings" onclick={() => (menuOpen = false)}>Settings</a>
           <a role="menuitem" href="#/about" onclick={() => (menuOpen = false)}>About and licenses</a>
+          {#if !app.isPhone && app.lockEnabled}
+            <button role="menuitem" type="button" onclick={() => ((menuOpen = false), app.lockNow())}>
+              <Icon name="lock" size={16} /> Lock now
+            </button>
+          {/if}
           {#if !app.isPhone}
             <!-- Only the computer running Prep Stick can quit it. -->
             <button role="menuitem" type="button" class="quit" onclick={askQuit}>

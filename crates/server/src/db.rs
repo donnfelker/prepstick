@@ -11,6 +11,8 @@ use prepstick_maps::ShowPlace;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+use crate::images::ImageRef;
+
 pub const DEFAULT_TITLE: &str = "New chat";
 const TITLE_CHARS: usize = 60;
 
@@ -41,6 +43,8 @@ pub struct Message {
     pub verification: Option<Verification>,
     /// The question or answer matched a danger-list topic (`library/hazards.json`).
     pub high_risk: bool,
+    /// Photos attached to a user message (`crate::images`). Empty otherwise.
+    pub images: Vec<ImageRef>,
 }
 
 /// How the answer self-check ended for one answer.
@@ -95,6 +99,8 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN verification TEXT;
      ALTER TABLE messages ADD COLUMN attempts INTEGER;
      ALTER TABLE messages ADD COLUMN high_risk INTEGER NOT NULL DEFAULT 0;",
+    // 4: photos on user messages (ids and sizes; the files are in data/images/<chat>/).
+    "ALTER TABLE messages ADD COLUMN images TEXT NOT NULL DEFAULT '[]';",
 ];
 
 impl Db {
@@ -196,6 +202,7 @@ fn message_row(r: &rusqlite::Row) -> rusqlite::Result<Message> {
             attempts: attempts.unwrap_or(1),
         }),
         high_risk: r.get::<_, i64>(9)? != 0,
+        images: serde_json::from_str(&r.get::<_, String>(10)?).unwrap_or_default(),
     })
 }
 
@@ -245,7 +252,7 @@ pub fn delete_chat(c: &Connection, id: &str) -> rusqlite::Result<bool> {
 pub fn list_messages(c: &Connection, chat_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut st = c.prepare(
         "SELECT id, role, content, sources, status, created_at, places, verification, attempts,
-         high_risk FROM messages
+         high_risk, images FROM messages
          WHERE chat_id = ?1 ORDER BY seq",
     )?;
     st.query_map([chat_id], message_row)?.collect()
@@ -268,6 +275,7 @@ pub fn insert_message(
         status: status.to_string(),
         verification: None,
         high_risk: false,
+        images: Vec::new(),
     };
     c.execute(
         "INSERT INTO messages (id, chat_id, role, content, status, created_at)
@@ -317,6 +325,16 @@ pub fn update_message(
             )?;
         }
     }
+    Ok(())
+}
+
+/// Attach photos to a message (a user message, right after it is inserted).
+pub fn set_message_images(c: &Connection, id: &str, images: &[ImageRef]) -> rusqlite::Result<()> {
+    let json = serde_json::to_string(images).unwrap_or_else(|_| "[]".into());
+    c.execute(
+        "UPDATE messages SET images = ?2 WHERE id = ?1",
+        params![id, json],
+    )?;
     Ok(())
 }
 

@@ -27,7 +27,7 @@ The server agent implements this; the UI agent builds against it. Change it only
   "product": "Prep Stick",
   "version": "0.1.0",
   "offline": true,
-  "engine": { "state": "ready", "model_id": "qwen3.5-4b-q4_k_m", "backend": "metal", "base_url": "..." },
+  "engine": { "state": "ready", "model_id": "qwen3.5-4b-q4_k_m", "backend": "metal", "base_url": "...", "vision": true },
   "host": { "os": "macos", "arch": "aarch64", "cpu_brand": "...", "total_ram_bytes": 0, "unified_memory": true, "gpus": [], "cpu_features": {"avx2": false, "neon": true}, "os_version": null },
   "host_tier": "standard",
   "active_model": { "id": "...", "display_name": "...", "tier": "standard", "small_model_notice": true, "license": "Apache-2.0", "size_bytes": 0, "file": "...", "sha256": "...", "context_length": 8192 },
@@ -39,7 +39,7 @@ The server agent implements this; the UI agent builds against it. Change it only
 ```
 `library.search.mode` is `hybrid` while the embedding engine is ready and its model matches `library/index/vectors.bin`, else `keyword` (BM25 only). `embedding_model` is the running embedding model or `null`; `library_vectors` is how many library passages have vectors (0 without a vector file). The UI does not show it. See "Hybrid search" below.
 
-`engine` is the serialized `EngineState` from `prepstick-common` (`state` is one of `not_started`, `no_model`, `loading`, `ready`, `failed`; `loading` has `progress` and `message`, `failed` has `message`). Leave `base_url` in; the UI ignores it. The UI polls this every second while `state` is `loading` or `not_started`, then every 10 s.
+`engine` is the serialized `EngineState` from `prepstick-common` (`ready` has `vision`: true when the engine runs with the model's vision projector, so messages may carry photos; the UI shows the photo button only then; `state` is one of `not_started`, `no_model`, `loading`, `ready`, `failed`; `loading` has `progress` and `message`, `failed` has `message`). Leave `base_url` in; the UI ignores it. The UI polls this every second while `state` is `loading` or `not_started`, then every 10 s.
 
 ### Lifecycle
 - `POST /api/heartbeat` body `{ "visibility": "visible" | "hidden" | "closing" }` (optional; no body means `visible`) → `204`. The UI sends one every 5 s while any tab is open, with `document.visibilityState`, plus one right away on `visibilitychange`, and `closing` from `pagehide` (a `keepalive` fetch). Each heartbeat sets the quit deadline: 30 s after a `visible` or `closing` heartbeat, 1 hour after a `hidden` one (browsers slow hidden-tab timers to about one a minute, or stop them). When the deadline passes, the server sends `ControlEvent::Quit`. See `docs/decisions/2026-11-06-heartbeat-page-visibility.md`.
@@ -50,10 +50,10 @@ The server agent implements this; the UI agent builds against it. Change it only
 - `POST /api/chats` body `{ "title"?: string }` → chat. Default title "New chat"; the server renames it from the first user message (first ~60 chars).
 - `PATCH /api/chats/{id}` body `{ "title" }` → chat.
 - `DELETE /api/chats/{id}` → `204`.
-- `GET /api/chats/{id}/messages` → `[{ "id", "role": "user"|"assistant", "content", "sources": [Source], "places": [Place], "created_at", "status": "complete"|"stopped"|"error", "verification": { "status": "verified"|"unverified"|"off", "attempts" } | null, "high_risk": bool }]`. `Place` is the `show_place` payload below; `places` lists every place `find_place` showed during that answer, saved when the answer ends (empty for user messages and older answers). `verification` and `high_risk` are the answer self-check result (see "Answer self-check" below), saved when a complete answer ends; `verification` is `null` for user messages, stopped or failed answers, and answers saved before the self-check existed.
+- `GET /api/chats/{id}/messages` → `[{ "id", "role": "user"|"assistant", "content", "sources": [Source], "places": [Place], "created_at", "status": "complete"|"stopped"|"error", "verification": { "status": "verified"|"unverified"|"off", "attempts" } | null, "high_risk": bool, "images": [ImageRef] }]`. `ImageRef` = `{ "id", "width", "height" }`: photos on a user message (empty otherwise; see "Photos" below). `Place` is the `show_place` payload below; `places` lists every place `find_place` showed during that answer, saved when the answer ends (empty for user messages and older answers). `verification` and `high_risk` are the answer self-check result (see "Answer self-check" below), saved when a complete answer ends; `verification` is `null` for user messages, stopped or failed answers, and answers saved before the self-check existed.
 
 ### Send and stream
-`POST /api/chats/{id}/messages` body `{ "content": string }` → SSE stream. The server saves the user message, then streams the assistant reply:
+`POST /api/chats/{id}/messages` body `{ "content": string, "images"?: [{ "data": string }] }` → SSE stream (`content` may be empty when `images` has a photo; see "Photos"). The server saves the user message, then streams the assistant reply:
 
 | event | data | meaning |
 |---|---|---|
@@ -85,6 +85,13 @@ After the model finishes an answer (tool rounds done), the server asks the engin
 UI copy under a finished answer: `verified` shows a small line "Checked against the library" (or "Checked after 1 revision" / "Checked after 2 revisions"); `unverified` shows "Prep Stick could not verify this answer after 3 tries. Here is what it found. Use it with skepticism: there is no outside source to check it against on an offline device."; `high_risk` shows "This topic can cause harm if the answer is wrong. Check it against the library article before you act." The general-answer warning is unchanged. See `docs/decisions/2026-11-06-answer-self-check.md`.
 
 `POST /api/chats/{id}/regenerate` → same SSE stream. Deletes the last assistant message and answers the last user message again.
+
+#### Photos
+A message can carry up to 4 photos. `data` is the file as base64, or a `data:image/...;base64,` URL. Each photo is at most 15 MB after decoding (`413 too_large`); the request body limit for this endpoint is about 81 MB. The server reads the type from the first bytes: JPEG, PNG, and WebP are accepted; HEIC, AVIF, and anything else get `415 unsupported_type` (the UI converts photos to JPEG in the browser first, so a phone's HEIC photo still works). A file that does not decode, or claims more than 12,000 pixels a side, is `400 bad_request`; bad base64 is `400`; more than 4 photos is `400`; a chat that does not exist is `404` and nothing is written. When the engine is not `ready` with `vision: true`, a message with photos is `409 { "error": { "code": "no_vision" } }` (text-only messages still work).
+
+Each accepted photo is turned upright from its EXIF orientation, flattened onto white, shrunk so its longest side is at most 1024 pixels, and saved as a new JPEG (quality 85, no metadata: EXIF and GPS position are dropped) at `data/images/<chat id>/<image id>.jpg`. The photos are attached to the user message before the answer starts, and the chat is titled "Photo" when the first message has no text. Regenerate reuses the stored photos. Deleting the chat deletes its photo folder. See `docs/decisions/2026-11-14-chat-photos.md`.
+
+- `GET /api/chats/{id}/images/{image_id}` → the stored JPEG (`Content-Type: image/jpeg`, `Cache-Control: private, max-age=31536000, immutable`); `404` for an unknown or malformed id. Same session check as every other path.
 
 When the engine is not ready: `409 { "error": { "code": "engine_not_ready" } }`. When the host is library-only: `409 { "error": { "code": "no_model" } }`.
 

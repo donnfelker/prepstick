@@ -15,10 +15,11 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::answer_filter::AnswerFilter;
-use crate::api::engine_ready;
+use crate::api::{engine_ready, engine_vision};
 use crate::db::{self, Message};
 use crate::engine::{Chunk, EngineStream, ToolCall, ToolCallAccumulator};
 use crate::error::{ApiError, ApiJson, ApiResult};
+use crate::images;
 use crate::judge;
 use crate::library_backend::{AnswerTools, LibraryBackend};
 use crate::state::AppState;
@@ -49,8 +50,15 @@ Safety rules:\n\
 
 #[derive(Deserialize)]
 pub struct SendBody {
+    #[serde(default)]
     pub content: String,
+    /// Photos (see `crate::images` and docs/api.md).
+    #[serde(default)]
+    pub images: Vec<images::ImageUpload>,
 }
+
+/// Chat title for a message that is only photos.
+const PHOTO_TITLE: &str = "Photo";
 
 pub async fn send(
     State(state): State<Arc<AppState>>,
@@ -58,10 +66,24 @@ pub async fn send(
     ApiJson(body): ApiJson<SendBody>,
 ) -> ApiResult<Response> {
     let content = body.content.trim().to_string();
-    if content.is_empty() {
+    if content.is_empty() && body.images.is_empty() {
         return Err(ApiError::bad_request("The message is empty."));
     }
+    if body.images.len() > images::MAX_IMAGES {
+        return Err(ApiError::bad_request(format!(
+            "Send up to {} photos at a time.",
+            images::MAX_IMAGES
+        )));
+    }
     let (model_id, base_url) = engine_ready(&state)?;
+    if !body.images.is_empty() && !engine_vision(&state) {
+        return Err(ApiError::new(
+            axum::http::StatusCode::CONFLICT,
+            "no_vision",
+            "The model on this stick cannot read photos right now. You can still ask in words.",
+        ));
+    }
+    let photos = save_photos(&state, &chat_id, body.images).await?;
     let cid = chat_id.clone();
     let prepared = state
         .db
@@ -70,8 +92,17 @@ pub async fn send(
                 return Ok(None);
             }
             let history = db::list_messages(c, &cid)?;
-            let user = db::insert_message(c, &cid, "user", &content, "complete")?;
-            db::title_from_first_message(c, &cid, &content)?;
+            let mut user = db::insert_message(c, &cid, "user", &content, "complete")?;
+            if !photos.is_empty() {
+                db::set_message_images(c, &user.id, &photos)?;
+                user.images = photos;
+            }
+            let title_text = if content.is_empty() {
+                PHOTO_TITLE
+            } else {
+                content.as_str()
+            };
+            db::title_from_first_message(c, &cid, title_text)?;
             // Saved as "stopped" until it finishes, so a crash leaves an honest status.
             let assistant = db::insert_message(c, &cid, "assistant", "", "stopped")?;
             Ok(Some((history, user, assistant)))
@@ -83,6 +114,42 @@ pub async fn send(
     Ok(start_stream(
         state, model_id, base_url, history, user, assistant,
     ))
+}
+
+/// Check, shrink, and store a message's photos before the message is saved. A chat that
+/// does not exist is a 404 and nothing is written.
+async fn save_photos(
+    state: &Arc<AppState>,
+    chat_id: &str,
+    uploads: Vec<images::ImageUpload>,
+) -> ApiResult<Vec<images::ImageRef>> {
+    if uploads.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cid = chat_id.to_string();
+    if state
+        .db
+        .call(move |c| db::get_chat(c, &cid))
+        .await?
+        .is_none()
+    {
+        return Err(ApiError::not_found("No chat with that id."));
+    }
+    let dir = state.data.dir.clone();
+    let cid = chat_id.to_string();
+    tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for u in &uploads {
+            let bytes = images::decode_upload(&u.data)?;
+            let (jpeg, width, height) = images::prepare(&bytes)?;
+            let id = images::new_id();
+            images::save(&dir, &cid, &id, &jpeg).map_err(ApiError::internal)?;
+            out.push(images::ImageRef { id, width, height });
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(ApiError::internal)?
 }
 
 pub async fn regenerate(
@@ -787,6 +854,7 @@ mod tests {
             status: "complete".into(),
             verification: None,
             high_risk: false,
+            images: vec![],
         }
     }
 

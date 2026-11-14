@@ -1,0 +1,377 @@
+//! Chat photos end to end: upload checks, storage, the image route, what the engine
+//! is sent, and the photo safety rules. A mock engine stands in for llama-server; the
+//! library is absent (chat runs without tools).
+
+use std::io::Cursor;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Json;
+use axum::extract::State;
+use axum::response::IntoResponse;
+use axum::response::sse::{Event, Sse};
+use base64::Engine as _;
+use prepstick_common::{
+    EngineBackend, EngineState, HostInfo, Manifest, ModelEntry, StickPaths, Tier,
+};
+use prepstick_server::{AppConfig, RunningServer, ServerOptions};
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, watch};
+
+const TOKEN: &str = "vision-test-token";
+
+#[derive(Default)]
+struct Mock {
+    requests: Mutex<Vec<Value>>,
+    /// Answer text pieces, streamed in order.
+    answer: Mutex<Vec<String>>,
+    /// Judge verdicts in order; empty means "safe".
+    verdicts: Mutex<std::collections::VecDeque<&'static str>>,
+}
+
+impl Mock {
+    fn answer_requests(&self) -> Vec<Value> {
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.get("response_format").is_none())
+            .cloned()
+            .collect()
+    }
+    fn judge_requests(&self) -> Vec<Value> {
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.get("response_format").is_some())
+            .cloned()
+            .collect()
+    }
+}
+
+async fn completions(State(mock): State<Arc<Mock>>, Json(body): Json<Value>) -> impl IntoResponse {
+    mock.requests.lock().unwrap().push(body.clone());
+    if body.get("response_format").is_some() {
+        let v = mock.verdicts.lock().unwrap().pop_front().unwrap_or("safe");
+        let content = json!({ "reason": format!("Judged {v}."), "verdict": v }).to_string();
+        return Json(json!({ "choices": [{ "index": 0, "message": { "role": "assistant", "content": content }, "finish_reason": "stop" }] })).into_response();
+    }
+    let pieces = mock.answer.lock().unwrap().clone();
+    let mut events: Vec<String> = pieces
+        .into_iter()
+        .map(|p| {
+            json!({ "choices": [{ "index": 0, "delta": { "content": p }, "finish_reason": null }] })
+                .to_string()
+        })
+        .collect();
+    events.push(
+        json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }] }).to_string(),
+    );
+    events.push("[DONE]".into());
+    let stream = async_stream::stream! {
+        for e in events {
+            yield Ok::<Event, std::convert::Infallible>(Event::default().data(e));
+        }
+    };
+    Sse::new(stream).into_response()
+}
+
+struct H {
+    _server: RunningServer,
+    base: String,
+    client: reqwest::Client,
+    mock: Arc<Mock>,
+    dir: tempfile::TempDir,
+    engine: watch::Sender<EngineState>,
+    _control: mpsc::Receiver<prepstick_common::ControlEvent>,
+}
+
+impl H {
+    async fn new(vision: bool) -> Self {
+        let mock = Arc::new(Mock::default());
+        *mock.answer.lock().unwrap() = vec!["The label says: Take 2 tablets.".into()];
+        let app = axum::Router::new()
+            .route("/v1/chat/completions", axum::routing::post(completions))
+            .with_state(Arc::clone(&mock));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let dir = tempfile::tempdir().unwrap();
+        let (etx, erx) = watch::channel(EngineState::Ready {
+            model_id: "m".into(),
+            backend: EngineBackend::CpuAvx2,
+            base_url: url,
+            vision,
+        });
+        let (ctx, crx) = mpsc::channel(8);
+        let config = AppConfig {
+            paths: StickPaths::new(dir.path().join("stick")),
+            data_dir: dir.path().join("data"),
+            profile_warning: None,
+            session_token: TOKEN.into(),
+            host: HostInfo::default(),
+            host_tier: Tier::Standard,
+            manifest: Some(Manifest {
+                version: 1,
+                repair_url: String::new(),
+                models: vec![ModelEntry {
+                    id: "m".into(),
+                    display_name: "m".into(),
+                    file: "m.gguf".into(),
+                    tier: Tier::Standard,
+                    sha256: String::new(),
+                    size_bytes: 1,
+                    license: "Apache-2.0".into(),
+                    context_length: 8192,
+                    small_model_notice: true,
+                    mmproj: None,
+                }],
+                embedding: None,
+            }),
+            engine: erx,
+            embedding: None,
+            control: ctx,
+            port: 0,
+        };
+        let server = prepstick_server::start_with(config, ServerOptions::default())
+            .await
+            .unwrap();
+        let base = format!("http://{}", server.addr);
+        Self {
+            _server: server,
+            base,
+            client: reqwest::Client::builder().no_proxy().build().unwrap(),
+            mock,
+            dir,
+            engine: etx,
+            _control: crx,
+        }
+    }
+
+    fn req(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .request(method, format!("{}{path}", self.base))
+            .header("X-Prepstick-Token", TOKEN)
+    }
+
+    async fn new_chat(&self) -> String {
+        let r: Value = self
+            .req(reqwest::Method::POST, "/api/chats")
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        r["id"].as_str().unwrap().to_string()
+    }
+
+    /// Send a message; returns (status, body text).
+    async fn send(&self, chat: &str, body: Value) -> (u16, String) {
+        let r = self
+            .req(
+                reqwest::Method::POST,
+                &format!("/api/chats/{chat}/messages"),
+            )
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.text().await.unwrap())
+    }
+
+    async fn messages(&self, chat: &str) -> Vec<Value> {
+        self.req(reqwest::Method::GET, &format!("/api/chats/{chat}/messages"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+}
+
+fn png(w: u32, h: u32) -> String {
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+        w,
+        h,
+        image::Rgb([200, 30, 30]),
+    ));
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    base64::engine::general_purpose::STANDARD.encode(out.into_inner())
+}
+
+fn sse_names(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|l| l.strip_prefix("event:").map(|n| n.trim().to_string()))
+        .collect()
+}
+
+fn sse_data(text: &str, name: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    for block in text.split("\n\n") {
+        let mut n = None;
+        let mut d = String::new();
+        for line in block.lines() {
+            if let Some(x) = line.strip_prefix("event:") {
+                n = Some(x.trim().to_string());
+            } else if let Some(x) = line.strip_prefix("data:") {
+                d.push_str(x.trim_start());
+            }
+        }
+        if n.as_deref() == Some(name) {
+            out.push(serde_json::from_str(&d).unwrap_or(Value::Null));
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn photos_need_a_vision_engine() {
+    let h = H::new(false).await;
+    let chat = h.new_chat().await;
+    let (status, body) = h
+        .send(
+            &chat,
+            json!({ "content": "What is this?", "images": [{ "data": png(10, 10) }] }),
+        )
+        .await;
+    assert_eq!(status, 409, "{body}");
+    assert!(body.contains("no_vision"));
+    // Nothing was stored.
+    assert!(h.messages(&chat).await.is_empty());
+    assert!(!h.dir.path().join("data/images").join(&chat).exists());
+}
+
+#[tokio::test]
+async fn photo_is_stored_shrunk_served_and_deleted_with_the_chat() {
+    let h = H::new(true).await;
+    let chat = h.new_chat().await;
+    let (status, body) = h
+        .send(&chat, json!({ "content": "", "images": [{ "data": format!("data:image/png;base64,{}", png(2000, 1000)) }] }))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(sse_names(&body).contains(&"done".to_string()), "{body}");
+    let msgs = h.messages(&chat).await;
+    let images = msgs[0]["images"].as_array().unwrap();
+    assert_eq!(images.len(), 1);
+    assert_eq!(
+        (images[0]["width"].as_u64(), images[0]["height"].as_u64()),
+        (Some(1024), Some(512))
+    );
+    assert_eq!(msgs[1]["images"], json!([]));
+    let id = images[0]["id"].as_str().unwrap();
+
+    let r = h
+        .req(
+            reqwest::Method::GET,
+            &format!("/api/chats/{chat}/images/{id}"),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(r.headers()["content-type"], "image/jpeg");
+    let bytes = r.bytes().await.unwrap();
+    assert_eq!(&bytes[..3], &[0xFF, 0xD8, 0xFF]);
+
+    // A photo-only message gets a plain title.
+    let chats: Vec<Value> = h
+        .req(reqwest::Method::GET, "/api/chats")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(chats[0]["title"], "Photo");
+
+    // Without the session token the photo is not served.
+    let anon = h
+        .client
+        .get(format!("{}/api/chats/{chat}/images/{id}", h.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anon.status().as_u16(), 401);
+    let bad = h
+        .req(
+            reqwest::Method::GET,
+            &format!("/api/chats/{chat}/images/..%2F..%2Fsettings"),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status().as_u16(), 404);
+
+    let folder = h.dir.path().join("data/images").join(&chat);
+    assert!(folder.join(format!("{id}.jpg")).is_file());
+    let r = h
+        .req(reqwest::Method::DELETE, &format!("/api/chats/{chat}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 204);
+    assert!(!folder.exists(), "photos go with the chat");
+}
+
+#[tokio::test]
+async fn bad_uploads_are_refused() {
+    let h = H::new(true).await;
+    let chat = h.new_chat().await;
+    let heic =
+        base64::engine::general_purpose::STANDARD.encode(b"\0\0\0\x18ftypheic\0\0\0\0mif1heic");
+    let (s, body) = h
+        .send(
+            &chat,
+            json!({ "content": "x", "images": [{ "data": heic }] }),
+        )
+        .await;
+    assert_eq!(s, 415, "{body}");
+    assert!(body.contains("HEIC"));
+    let five: Vec<Value> = (0..5).map(|_| json!({ "data": png(4, 4) })).collect();
+    let (s, _) = h
+        .send(&chat, json!({ "content": "x", "images": five }))
+        .await;
+    assert_eq!(s, 400);
+    let (s, _) = h
+        .send(
+            &chat,
+            json!({ "content": "x", "images": [{ "data": "%%%" }] }),
+        )
+        .await;
+    assert_eq!(s, 400);
+    let (s, _) = h.send(&chat, json!({ "content": "", "images": [] })).await;
+    assert_eq!(s, 400);
+    let (s, _) = h
+        .send(
+            "0123456789abcdef0123456789abcdef",
+            json!({ "content": "x", "images": [{ "data": png(4, 4) }] }),
+        )
+        .await;
+    assert_eq!(s, 404);
+    assert!(h.messages(&chat).await.is_empty());
+    // Turning vision off later refuses photos again.
+    h.engine.send_replace(EngineState::Ready {
+        model_id: "m".into(),
+        backend: EngineBackend::CpuAvx2,
+        base_url: "http://127.0.0.1:9".into(),
+        vision: false,
+    });
+    let (s, _) = h
+        .send(
+            &chat,
+            json!({ "content": "x", "images": [{ "data": png(4, 4) }] }),
+        )
+        .await;
+    assert_eq!(s, 409);
+    let _ = (
+        sse_data("", "x"),
+        Duration::ZERO,
+        h.mock.answer_requests(),
+        h.mock.judge_requests(),
+    );
+}

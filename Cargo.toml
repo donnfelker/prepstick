@@ -51,6 +51,9 @@ chrono = { version = "0.4.45", features = ["serde"] }
 clap = { version = "4.6.7", features = ["derive"] }
 directories = "6.0.0"
 pdf-extract = "0.12.1"
+# Chat photos: decode JPEG, PNG, WebP; resize; re-encode as JPEG (pure Rust).
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+base64 = "0.23.1"
 tempfile = "3.27.0"
 
 [profile.release]

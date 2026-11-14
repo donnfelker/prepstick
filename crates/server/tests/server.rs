@@ -496,6 +496,7 @@ impl H {
             model_id: "test-model".into(),
             backend: EngineBackend::CpuAvx2,
             base_url: engine_url,
+            vision: false,
         });
         let (ctx, crx) = mpsc::channel(8);
         if options.library.is_none() {
@@ -577,6 +578,7 @@ fn model(id: &str, tier: Tier) -> ModelEntry {
         license: "Apache-2.0".into(),
         context_length: 8192,
         small_model_notice: true,
+        mmproj: None,
     }
 }
 

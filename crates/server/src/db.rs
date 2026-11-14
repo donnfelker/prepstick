@@ -18,6 +18,7 @@ use prepstick_maps::ShowPlace;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+use crate::images::ImageRef;
 use crate::vault::{DataKey, LockMeta};
 
 pub const DEFAULT_TITLE: &str = "New chat";
@@ -132,6 +133,11 @@ pub struct Message {
     pub verification: Option<Verification>,
     /// The question or answer matched a danger-list topic (`library/hazards.json`).
     pub high_risk: bool,
+    /// Photos attached to a user message (`crate::images`). Empty otherwise.
+    pub images: Vec<ImageRef>,
+    /// An answer about a photo of a living thing, water, or an injury: the UI shows the
+    /// fixed photo notice.
+    pub photo_notice: bool,
 }
 
 /// How the answer self-check ended for one answer.
@@ -150,6 +156,7 @@ pub struct Done<'a> {
     pub places: &'a [ShowPlace],
     pub verification: Option<&'a Verification>,
     pub high_risk: bool,
+    pub photo_notice: bool,
 }
 
 pub fn now() -> String {
@@ -200,6 +207,10 @@ const MIGRATIONS: &[&str] = &[
         id INTEGER PRIMARY KEY CHECK (id = 1),
         meta TEXT NOT NULL
     );",
+    // 6: photos on user messages (ids and sizes; the files are in data/images/<chat>/).
+    "ALTER TABLE messages ADD COLUMN images TEXT NOT NULL DEFAULT '[]';",
+    // 7: the fixed photo notice on an answer.
+    "ALTER TABLE messages ADD COLUMN photo_notice INTEGER NOT NULL DEFAULT 0;",
 ];
 
 impl Db {
@@ -509,6 +520,8 @@ fn message_row(c: &Conn, r: &rusqlite::Row) -> rusqlite::Result<Message> {
             attempts: attempts.unwrap_or(1),
         }),
         high_risk: r.get::<_, i64>(9)? != 0,
+        images: serde_json::from_str(&r.get::<_, String>(10)?).unwrap_or_default(),
+        photo_notice: r.get::<_, i64>(11)? != 0,
     })
 }
 
@@ -563,7 +576,7 @@ pub fn delete_chat(c: &Conn, id: &str) -> rusqlite::Result<bool> {
 pub fn list_messages(c: &Conn, chat_id: &str) -> rusqlite::Result<Vec<Message>> {
     let mut st = c.prepare(
         "SELECT id, role, content, sources, status, created_at, places, verification, attempts,
-         high_risk FROM messages
+         high_risk, images, photo_notice FROM messages
          WHERE chat_id = ?1 ORDER BY seq",
     )?;
     st.query_map([chat_id], |r| message_row(c, r))?.collect()
@@ -586,6 +599,8 @@ pub fn insert_message(
         status: status.to_string(),
         verification: None,
         high_risk: false,
+        images: Vec::new(),
+        photo_notice: false,
     };
     c.execute(
         "INSERT INTO messages (id, chat_id, role, content, sources, places, status, created_at)
@@ -623,7 +638,7 @@ pub fn update_message(
             let places = serde_json::to_string(d.places).unwrap_or_else(|_| "[]".into());
             c.execute(
                 "UPDATE messages SET content = ?2, status = ?3, sources = ?4, places = ?5,
-                 verification = ?6, attempts = ?7, high_risk = ?8
+                 verification = ?6, attempts = ?7, high_risk = ?8, photo_notice = ?9
                  WHERE id = ?1",
                 params![
                     id,
@@ -633,7 +648,8 @@ pub fn update_message(
                     c.seal(&aad("msg:places", id), &places)?,
                     d.verification.map(|v| v.status.as_str()),
                     d.verification.map(|v| v.attempts),
-                    d.high_risk as i64
+                    d.high_risk as i64,
+                    d.photo_notice as i64
                 ],
             )?;
         }
@@ -644,6 +660,16 @@ pub fn update_message(
             )?;
         }
     }
+    Ok(())
+}
+
+/// Attach photos to a message (a user message, right after it is inserted).
+pub fn set_message_images(c: &Conn, id: &str, images: &[ImageRef]) -> rusqlite::Result<()> {
+    let json = serde_json::to_string(images).unwrap_or_else(|_| "[]".into());
+    c.execute(
+        "UPDATE messages SET images = ?2 WHERE id = ?1",
+        params![id, json],
+    )?;
     Ok(())
 }
 
@@ -900,6 +926,7 @@ mod tests {
                         attempts: 3,
                     }),
                     high_risk: true,
+                    photo_notice: true,
                 }),
             )
         })
@@ -914,6 +941,7 @@ mod tests {
         assert_eq!(json["verification"]["status"], "unverified");
         assert_eq!(json["verification"]["attempts"], 3);
         assert_eq!(json["high_risk"], true);
+        assert_eq!(json["photo_notice"], true);
         // A version 1 answer has no self-check result.
         assert!(old[0].verification.is_none() && !old[0].high_risk);
     }

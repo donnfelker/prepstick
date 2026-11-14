@@ -69,6 +69,7 @@ impl H {
             model_id: "m".into(),
             backend: EngineBackend::CpuAvx2,
             base_url: mock_engine().await,
+            vision: false,
         });
         let (ctx, crx) = mpsc::channel(8);
         let data = dir.join("data");

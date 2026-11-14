@@ -208,6 +208,7 @@ pub async fn setup(
         .await
         .map_err(ApiError::internal)??;
     crate::maps_api::reseal_pins(&state).await?;
+    seal_photos(&state).await?;
     state.touch();
     tracing::info!("passphrase lock set");
     Ok(Json(lock_status(&state)))
@@ -234,6 +235,7 @@ pub async fn unlock(
     state.touch();
     // A pins file left plain by a stick pulled while the lock was set or removed.
     crate::maps_api::reseal_pins(&state).await?;
+    seal_photos(&state).await?;
     tracing::info!("unlocked");
     Ok(Json(lock_status(&state)))
 }
@@ -267,6 +269,41 @@ pub async fn change(
     Ok(Json(lock_status(&state)))
 }
 
+/// Seal every chat photo still stored plain (lock just set, or a stick pulled mid-change).
+async fn seal_photos(state: &Arc<AppState>) -> ApiResult<()> {
+    let db = Arc::clone(&state.db);
+    let dir = state.data.dir.clone();
+    let n = tokio::task::spawn_blocking(move || {
+        db.with_key(|key| match key {
+            Some(k) => crate::images::seal_all(&dir, k),
+            None => Ok(0),
+        })
+    })
+    .await
+    .map_err(ApiError::internal)??
+    .map_err(ApiError::internal)?;
+    if n > 0 {
+        tracing::info!("sealed {n} chat photos");
+    }
+    Ok(())
+}
+
+/// Before the passphrase is removed: store chat photos as plain JPEGs again.
+async fn unseal_photos(state: &Arc<AppState>) -> ApiResult<()> {
+    let db = Arc::clone(&state.db);
+    let dir = state.data.dir.clone();
+    tokio::task::spawn_blocking(move || {
+        db.with_key(|key| match key {
+            Some(k) => crate::images::unseal_all(&dir, k),
+            None => Ok(0),
+        })
+    })
+    .await
+    .map_err(ApiError::internal)??
+    .map_err(ApiError::internal)?;
+    Ok(())
+}
+
 /// Remove the passphrase: store chats, notes and pins as plain text again.
 pub async fn remove(
     State(state): S,
@@ -279,6 +316,7 @@ pub async fn remove(
     // Pins first: if the stick is pulled between the two steps, a plain pins file with
     // the lock still set is read fine and sealed again at the next unlock.
     crate::maps_api::unseal_pins(&state).await?;
+    unseal_photos(&state).await?;
     let db = Arc::clone(&state.db);
     tokio::task::spawn_blocking(move || db.disable_lock())
         .await

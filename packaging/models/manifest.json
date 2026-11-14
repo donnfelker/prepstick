@@ -11,7 +11,13 @@
       "size_bytes": 2740937888,
       "license": "Apache-2.0",
       "context_length": 16384,
-      "small_model_notice": true
+      "small_model_notice": true,
+      "mmproj": {
+        "file": "mmproj-Qwen3.5-4B-F16.gguf",
+        "sha256": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
+        "size_bytes": 672423616,
+        "license": "Apache-2.0"
+      }
     },
     {
       "id": "qwen3.5-9b-q4_k_m",
@@ -22,7 +28,13 @@
       "size_bytes": 5680522464,
       "license": "Apache-2.0",
       "context_length": 16384,
-      "small_model_notice": false
+      "small_model_notice": false,
+      "mmproj": {
+        "file": "mmproj-Qwen3.5-9B-F16.gguf",
+        "sha256": "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f",
+        "size_bytes": 918166080,
+        "license": "Apache-2.0"
+      }
     }
   ],
   "embedding": {

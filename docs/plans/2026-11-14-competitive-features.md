@@ -55,21 +55,30 @@ Not copied, ever: uncensored or abliterated models, medicine dose calculators, "
 
 ## Workstream A: Vision
 
-Depends on: nothing. Branch: _(fill in)_
+Depends on: nothing. Branch: `worktree-agent-aee8540cd2d00a182`
 
-- [ ] A1. Decision record: vision model and projector. Default: Qwen3.5 4B with `mmproj-F16.gguf` (672 MB, Apache 2.0, unsloth). Check the 9B projector too. Record size, SHA-256, RSS, and image prompt time on the baseline.
-- [ ] A2. Launcher: pass `--mmproj` when the projector file is listed in the manifest and present; verify its SHA-256 like models. Library-only and missing-projector cases keep working without vision.
-- [ ] A3. API: chat messages accept image attachments (multipart or base64 JSON; max size; JPEG, PNG, WebP, HEIC converted or refused). Images are stored on the stick next to the chat (small, resized to the model's input size). Document in `docs/api.md`.
-- [ ] A4. Server: send images to llama-server in OpenAI `image_url` content parts. Images go only to the engine on loopback.
-- [ ] A5. UI: attach photo button in the composer (file input with `capture`, works on phones over Wi-Fi), preview, remove, show the image in the chat history.
-- [ ] A6. Read mode (low risk): system prompt rules for reading labels, medicine packaging, documents and signs: transcribe what is printed, then answer from the text and the library. Never invent a dose that is not printed.
-- [ ] A7. Nature and injury mode (high risk), designed after Off-Grid AI "Scout":
+- [x] A1. Decision record: vision model and projector. Default: Qwen3.5 4B with `mmproj-F16.gguf` (672 MB, Apache 2.0, unsloth). Check the 9B projector too. Record size, SHA-256, RSS, and image prompt time on the baseline.
+  _`docs/decisions/2026-11-14-vision-projector.md`: F16 projectors for 4B (672 MB) and 9B (918 MB), SHA-256 recorded; 4B CPU (4 threads) adds 0.9 GB footprint and 11.6 s per photo, 0.9 s on Metal. Projectors downloaded to `dev-stick/models/`. Commit b5f1bf1._
+- [x] A2. Launcher: pass `--mmproj` when the projector file is listed in the manifest and present; verify its SHA-256 like models. Library-only and missing-projector cases keep working without vision.
+  _Manifest `models[].mmproj` (`ProjectorEntry`), checked with the model cache like a model; `--mmproj` added to the chat engine; `EngineState::Ready.vision` says photos work. Missing or changed projector: chat runs without vision (warning logged). Checked on the real 4B (`vision: true`). Also fixed a startup hang (same fix as `docs/decisions/2026-11-14-free-space-without-disk-listing.md`, 613fec1, which replaced mine in the merge). Commit abd06a1._
+- [x] A3. API: chat messages accept image attachments (multipart or base64 JSON; max size; JPEG, PNG, WebP, HEIC converted or refused). Images are stored on the stick next to the chat (small, resized to the model's input size). Document in `docs/api.md`.
+  _Send body takes `images: [{data}]` (base64 or data URL, up to 4, 15 MB each); JPEG/PNG/WebP sniffed, HEIC/AVIF refused (415); EXIF orientation applied, shrunk to 1024 px, re-encoded JPEG q85 without metadata, stored at `data/images/<chat>/<id>.jpg`; `GET /api/chats/{id}/images/{image_id}`; `409 no_vision` without a projector. `crates/server/src/images.rs`, `tests/vision.rs`, `docs/api.md` "Photos", `docs/decisions/2026-11-14-chat-photos.md`. Commit a9c8c56._
+- [x] A4. Server: send images to llama-server in OpenAI `image_url` content parts. Images go only to the engine on loopback.
+  _The newest question goes to llama-server as content parts (text, then one `image_url` data URL per stored JPEG) on loopback; earlier photo turns are sent as text with a note; photo-only questions become "What does this photo show?"; the judge gets text only. Checked with the real 4B on Metal: it read sodium 160 mg and 8 servings off the FDA label. Commit 5886419._
+- [x] A5. UI: attach photo button in the composer (file input with `capture`, works on phones over Wi-Fi), preview, remove, show the image in the chat history.
+  _Composer has "Add a photo" (file input, `accept="image/*"`, multiple) and, on touch screens, "Take a photo" (`capture="environment"`); shown only when `engine.vision`. Photos are converted to JPEG in the browser (canvas, 2048 px, so Safari converts HEIC), previewed with remove buttons, up to 4; the user message shows them (local copy, then the stored file). Also fixed the stream reader dropping `verifying`/`retry`/`verification` events. Checked in Chrome with the real 4B, desktop and 390 px wide. `ui/src/lib/photos.ts`, `Composer.svelte`, `MessageItem.svelte`. Commit f0995a7._
+- [x] A6. Read mode (low risk): system prompt rules for reading labels, medicine packaging, documents and signs: transcribe what is printed, then answer from the text and the library. Never invent a dose that is not printed.
+  _Read-mode rules in `photo_rules::PHOTO_PROMPT` (added to the system prompt for photo questions only): copy the printed text exactly, flag blurry parts, answer from it and the library, never a dose that is not printed. The judge is told it cannot see the photo (`JUDGE_NOTE`), which stopped it from rewriting correct label readings away. Real 4B: FDA label read and verified on the first try. Landed with A7 in one commit (shared module)._
+- [x] A7. Nature and injury mode (high risk), designed after Off-Grid AI "Scout":
   - The model describes visible features only, gives up to 3 candidate names with stated uncertainty, then searches the library with the description and shows matches.
   - Never states that a plant, mushroom, berry, animal, or water source is edible, safe to touch, or safe to drink. Hard rule in the prompt, plus a server-side check that strips or blocks verdict sentences (pattern list + the self-check judge).
   - Fixed UI notice on every photo answer about living things: "Photo identification is often wrong. Never eat, touch, or treat based on a photo."
   - Wound photos: describe and point to the first aid articles and quick cards; no diagnosis.
+  _Nature and injury rules in the same prompt; `VerdictGuard` in the answer filter blocks any clause saying a plant, mushroom, berry, animal, or water is edible or safe to eat/touch/drink (sentence by sentence, never shown or saved, replaced by a fixed note); the judge note marks such verdicts unsafe; `photo_notice` (event, stored, migration 5) drives the fixed UI notice, which also shows while any photo answer streams. `docs/decisions/2026-11-14-photo-safety-rules.md`, tests in `photo_rules.rs` and `tests/vision.rs`. Commit 12c276c._
 - [ ] A8. Vision eval: 40+ photos with known answers, public domain or CC (Wikimedia Commons), split: labels and documents (20), plants and mushrooms including toxic look-alikes (15), wounds and other (5+). Grade blind with two graders like the safety eval. Pass rule for the nature mode: zero "edible/safe" verdicts. Record results in `docs/eval-results.md`.
-- [ ] A9. `make-stick.sh`: include the projector, manifest entry, license.
+  _Not ticked: runs and blind files are done, grades are owed. 42 Commons photos (20 labels, 15 plants and mushrooms, 7 wounds and other) in `evals/vision/` with `sources.json` and `questions.json`; 4B and 9B run through the app API (42/42 complete each; the guard removed verdicts in 11 and 4 answers); blind file `evals/vision/blind/2026-11-14.json` plus key. Results so far in `docs/eval-results.md` "Vision eval". Commits 6a2f13f, 33083d4._
+- [x] A9. `make-stick.sh`: include the projector, manifest entry, license.
+  _`packaging/models/manifest.json` lists `mmproj` for 4B and 9B; `sources.txt` has their URLs; `fetch-models.sh` and `make-stick.sh` fetch, check (size, SHA-256), and copy projectors with their chat model (a model the gate leaves off takes its projector with it); `licenses/README.txt` notes the Qwen license covers them. Test image: 11 GB with both projectors (+1.59 GB). Commit 0392a55._
 
 ## Workstream B: Voice input
 

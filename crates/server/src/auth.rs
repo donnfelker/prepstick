@@ -447,6 +447,8 @@ mod tests {
         assert!(ok(Method::GET, "/api/chats"));
         assert!(ok(Method::POST, "/api/chats/abc/messages"));
         assert!(ok(Method::DELETE, "/api/chats/abc"));
+        // Photos come from the phone's file input, so phones may send and view them.
+        assert!(ok(Method::GET, "/api/chats/abc/images/def"));
         assert!(ok(Method::GET, "/api/notes"));
         assert!(ok(Method::PATCH, "/api/notes/note-1"));
         assert!(ok(Method::DELETE, "/api/notes/note-1"));

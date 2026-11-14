@@ -46,7 +46,8 @@ while IFS=$'\t' read -r file size sha; do
 done < <(python3 -c '
 import json,sys
 m = json.load(open(sys.argv[1]))
-for e in m["models"] + ([m["embedding"]] if m.get("embedding") else []):
+files = m["models"] + [e["mmproj"] for e in m["models"] if e.get("mmproj")]
+for e in files + ([m["embedding"]] if m.get("embedding") else []):
     print(e["file"], e["size_bytes"], e["sha256"], sep="\t")
 ' "$MANIFEST")
 echo "   -> $OUT" >&2

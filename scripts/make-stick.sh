@@ -9,7 +9,7 @@
 #   README.txt
 #   bin/windows-x64/engine-*/   llama-server.exe + DLLs + VC++ runtime DLLs (app-local)
 #   bin/linux-x64/              prepstick, VERSION, Prep_Stick.AppImage, engine-*/ (+ libgomp)
-#   models/manifest.json + *.gguf
+#   models/manifest.json + *.gguf (chat models, their vision projectors, the embedding model)
 #   library/  maps/  licenses/  data/
 #   SHA256SUMS                  every file above except data/, for checking a flashed stick
 #
@@ -194,6 +194,9 @@ for e in m["models"]:
 if not kept:
     print("   no chat model on this stick: it runs library only")
 m["models"] = kept
+for e in kept:
+    if e.get("mmproj"):
+        print(f"   {e['id']}: vision projector {e['mmproj']['file']} included")
 if m.get("embedding"):
     # Not a chat model, so not gated: it only ranks library passages.
     print(f"   {m['embedding']['id']}: included (embedding model for hybrid search)")
@@ -219,7 +222,10 @@ done < <(python3 -c '
 import json,sys,re
 m=json.load(open(sys.argv[1]))
 assert m.get("version")==1, "manifest version must be 1"
-for e in m["models"] + ([m["embedding"]] if m.get("embedding") else []):
+# Vision projectors ride with their chat model: a model left off takes its projector with it.
+files = m["models"] + [e["mmproj"] for e in m["models"] if e.get("mmproj")]
+files += [m["embedding"]] if m.get("embedding") else []
+for e in files:
     assert re.fullmatch(r"[0-9a-f]{64}", e["sha256"]), "bad sha256 for "+e["file"]
     assert "/" not in e["file"] and "\\" not in e["file"], "model file must be a plain name"
     print(e["file"], e["size_bytes"], e["sha256"], sep="\t")

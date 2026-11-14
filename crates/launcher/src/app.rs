@@ -30,6 +30,7 @@ use crate::selection;
 pub const MSG_CHECKING: &str = "Checking model files";
 pub const MSG_COPYING: &str = "Copying the model to this computer";
 pub const MSG_CHECKING_COPY: &str = "Checking the copy on this computer";
+pub const MSG_CHECKING_VISION: &str = "Checking the photo reader";
 pub const MSG_NO_ENGINE: &str =
     "Prep Stick has no engine for this computer, so chat is off. The library still works.";
 pub const MSG_NO_MANIFEST: &str = "Prep Stick could not read its model list (models/manifest.json), so chat is off. The library still works.";
@@ -238,7 +239,15 @@ pub async fn prepare_and_run(
         });
         return;
     }
-    let health_timeout = engine::health_timeout(model.size_bytes);
+    let Some(mmproj) = check_projector(&ctx, &model, &state, &cancel).await else {
+        return;
+    };
+    let load_bytes = model.size_bytes
+        + mmproj
+            .as_ref()
+            .and(model.mmproj.as_ref())
+            .map_or(0, |p| p.size_bytes);
+    let health_timeout = engine::health_timeout(load_bytes);
     let job = EngineJob {
         health_timeout,
         model,
@@ -249,8 +258,49 @@ pub async fn prepare_and_run(
         pid_file: ctx.pid_file(),
         api_key: ctx.api_key.clone(),
         kind: engine::EngineKind::Chat,
+        mmproj,
     };
     engine::supervise(job, state, cancel).await;
+}
+
+/// Verify the model's vision projector, if the manifest lists one. `None` means
+/// cancelled; `Some(None)` means no photos (none listed, missing, or a bad checksum:
+/// chat still runs, without vision); `Some(Some(path))` is the checked file.
+async fn check_projector(
+    ctx: &EngineContext,
+    model: &ModelEntry,
+    state: &watch::Sender<EngineState>,
+    cancel: &CancellationToken,
+) -> Option<Option<PathBuf>> {
+    let Some(p) = &model.mmproj else {
+        return Some(None);
+    };
+    let path = ctx.paths.model_file(&p.file);
+    let cache_file = ctx.data.dir.join(integrity::CACHE_FILE);
+    let entry = p.as_model_entry(&model.id);
+    let verdict = verify_file(
+        path.clone(),
+        &entry,
+        cache_file,
+        MSG_CHECKING_VISION,
+        state,
+        cancel,
+    )
+    .await?;
+    match verdict {
+        Ok(Verdict::Ok { hashed }) => {
+            tracing::info!(model = model.id, hashed, "vision projector verified");
+            Some(Some(path))
+        }
+        Ok(Verdict::Cancelled) => None,
+        other => {
+            tracing::warn!(
+                "vision projector {} failed its check ({other:?}); photos are off",
+                path.display()
+            );
+            Some(None)
+        }
+    }
 }
 
 /// Verify the embedding model, then supervise its engine (hybrid search). Failures
@@ -311,6 +361,7 @@ pub async fn run_embedding(
         pid_file: ctx.data.dir.join(EMBED_PID_FILE),
         api_key: ctx.api_key.clone(),
         kind: engine::EngineKind::Embedding,
+        mmproj: None,
     };
     engine::supervise(job, state, cancel).await;
 }
@@ -678,6 +729,63 @@ mod tests {
         assert_eq!(a.len(), 64);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);
+    }
+
+    /// A listed, present, matching projector is used; a missing or changed one turns
+    /// photos off without failing the model; no listing means no photos.
+    #[tokio::test]
+    async fn projector_check_turns_photos_off_on_problems() {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir().unwrap();
+        let paths = StickPaths::new(dir.path().join("stick"));
+        std::fs::create_dir_all(paths.model_file("x").parent().unwrap()).unwrap();
+        std::fs::write(paths.model_file("p.gguf"), b"projector").unwrap();
+        let good = hex::encode(Sha256::digest(b"projector"));
+        let data = DataPaths::new(dir.path().join("data"));
+        std::fs::create_dir_all(&data.dir).unwrap();
+        let ctx = EngineContext {
+            paths: paths.clone(),
+            data,
+            manifest: Manifest {
+                version: 1,
+                repair_url: String::new(),
+                models: vec![],
+                embedding: None,
+            },
+            order: vec![],
+            forced: None,
+            exe_dir: None,
+            arch: "x86_64".into(),
+            engine_log: None,
+            local_cache: None,
+            api_key: None,
+        };
+        let (tx, _rx) = watch::channel(EngineState::NotStarted);
+        let cancel = CancellationToken::new();
+        let with = |file: &str, sha: &str| ModelEntry {
+            mmproj: Some(prepstick_common::ProjectorEntry {
+                file: file.into(),
+                sha256: sha.into(),
+                size_bytes: 9,
+                license: "Apache-2.0".into(),
+            }),
+            ..crate::selection::tests::entry("m", Tier::Standard)
+        };
+        let none = crate::selection::tests::entry("m", Tier::Standard);
+        assert_eq!(check_projector(&ctx, &none, &tx, &cancel).await, Some(None));
+        assert_eq!(
+            check_projector(&ctx, &with("p.gguf", &good), &tx, &cancel).await,
+            Some(Some(paths.model_file("p.gguf")))
+        );
+        assert_eq!(
+            check_projector(&ctx, &with("missing.gguf", &good), &tx, &cancel).await,
+            Some(None)
+        );
+        let bad = "0".repeat(64);
+        assert_eq!(
+            check_projector(&ctx, &with("p.gguf", &bad), &tx, &cancel).await,
+            Some(None)
+        );
     }
 
     fn dev_stick() -> PathBuf {

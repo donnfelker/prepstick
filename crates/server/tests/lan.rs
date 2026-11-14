@@ -48,6 +48,7 @@ impl H {
             model_id: "m".into(),
             backend: EngineBackend::CpuAvx2,
             base_url: engine_url,
+            vision: false,
         });
         let (ctx, crx) = mpsc::channel(8);
         let config = AppConfig {

@@ -66,8 +66,8 @@ async function toError(res: Response): Promise<ApiError> {
     // not JSON
   }
   if (code === 'library_unavailable') message = 'The library on the stick could not be opened. Chat still works, but without citations.';
-  if (code === 'too_large') message = 'That file is over the 50 MB limit.';
-  if (code === 'unsupported_type') message = 'Only PDF, .txt, and .md files can be added.';
+  if (code === 'too_large' && !/photo/i.test(message)) message = 'That file is over the 50 MB limit.';
+  if (code === 'unsupported_type' && !/photo/i.test(message)) message = 'Only PDF, .txt, and .md files can be added.';
   if (code === 'locked') onLocked();
   if (res.status === 401 && code === 'pair_required') message = 'This phone is not paired. Pair it again from Settings on the computer.';
   else if (res.status === 401) message = 'This tab lost its session. Open Prep Stick again from its launcher.';
@@ -168,13 +168,29 @@ export const api = {
   pair: (code: string, name?: string) =>
     request<{ device: PairedDevice }>('POST', '/api/pair', name ? { code, name } : { code }),
 
-  /** Send a message and stream the reply. Abort `signal` to stop. */
-  send: (chatId: string, content: string, signal: AbortSignal) =>
-    stream(`/api/chats/${enc(chatId)}/messages`, { content }, signal),
+  /** Send a message (with optional photos as JPEG data URLs) and stream the reply. Abort `signal` to stop. */
+  send: (chatId: string, content: string, signal: AbortSignal, photos: string[] = []) =>
+    stream(
+      `/api/chats/${enc(chatId)}/messages`,
+      photos.length ? { content, images: photos.map((data) => ({ data })) } : { content },
+      signal,
+    ),
   regenerate: (chatId: string, signal: AbortSignal) => stream(`/api/chats/${enc(chatId)}/regenerate`, {}, signal),
 };
 
-const KNOWN = new Set(['message', 'tool', 'show_article', 'show_place', 'delta', 'sources', 'done', 'error']);
+const KNOWN = new Set([
+  'message',
+  'tool',
+  'show_article',
+  'show_place',
+  'delta',
+  'verifying',
+  'retry',
+  'verification',
+  'sources',
+  'done',
+  'error',
+]);
 
 async function* stream(path: string, body: unknown, signal: AbortSignal): AsyncGenerator<StreamEvent> {
   const res = await fetch(path, {

@@ -11,11 +11,13 @@ An optional passphrase lock, off until the user sets a passphrase in Settings on
 
 - Chats: the title, each message's text, and the sources and map places saved with each answer (`chats.title`, `messages.content`, `messages.sources`, `messages.places` in `data/prepstick.sqlite`).
 - Notes: title and text (`notes.title`, `notes.body`, same database).
+- Chat photos: each file in `data/images/<chat id>/` is sealed as one value (bound to `img:<chat id>:<image id>`) while the lock is set; photos stored before are sealed when it is set, and opened back to JPEG when it is removed. Added by `2026-11-14-chat-photos-sealed.md`.
 - Map pins: the whole `data/pins.json` (pin names, notes, coordinates, and the "I'm here" spot) as one sealed value. The file then is not JSON (`e1:...`), so any old code that reads it fails with "damaged" instead of reading an empty list and saving over the pins.
 
 **What is not encrypted**, said plainly in Settings next to the lock:
 
 - Uploaded documents: the files in `data/documents/` and their search index `data/documents.sqlite` (FTS5 text and vectors). See "Why" below.
+- A photo's size in pixels, its id, and roughly how large the file is.
 - Ids, times, roles (`user`/`assistant`), answer status, self-check status, the number of chats, messages and notes, and roughly how long each one is (a sealed value is 40 bytes plus base64 longer than its text).
 - Settings (`data/settings.json`), the paired phones list (`data/devices.json`), logs (`data/logs/`), the library and maps.
 - Anything on the computer while Prep Stick runs: the browser's memory, the engine's memory, and the computer's swap or sleep file.
@@ -55,4 +57,4 @@ Judge reasons in logs: the answer self-check logged the judge's reason, which ca
 ## Follow-up
 
 - Check the unlock time on the 8 GB baseline laptop (`key derivation took N ms` in `data/logs/prepstick.log`). If it is over 1.5 s, add a new record with lower parameters; old sticks keep working because each stick stores its own.
-- Photos attached to chats (Workstream A) are stored as files. When they land they need the same lock (seal each file with the data key) or a line in the "not encrypted" list.
+- Photos attached to chats (Workstream A) are stored as files. Done: they are sealed with the data key (`2026-11-14-chat-photos-sealed.md`).

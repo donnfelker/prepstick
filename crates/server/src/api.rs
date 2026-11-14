@@ -185,7 +185,10 @@ pub async fn rename_chat(
 }
 
 pub async fn delete_chat(State(state): S, Path(id): Path<String>) -> ApiResult<StatusCode> {
-    if state.db.call(move |c| db::delete_chat(c, &id)).await? {
+    let cid = id.clone();
+    if state.db.call(move |c| db::delete_chat(c, &cid)).await? {
+        let dir = state.data.dir.clone();
+        let _ = tokio::task::spawn_blocking(move || crate::images::delete_chat(&dir, &id)).await;
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(ApiError::not_found("No chat with that id."))
@@ -204,6 +207,39 @@ pub async fn list_messages(
         return Err(ApiError::not_found("No chat with that id."));
     }
     Ok(Json(msgs))
+}
+
+/// `GET /api/chats/{id}/images/{image}`: a stored chat photo (JPEG).
+pub async fn chat_image(
+    State(state): S,
+    Path((chat_id, image_id)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    if crate::images::image_path(&state.data.dir, &chat_id, &image_id).is_none() {
+        return Err(ApiError::not_found("No photo with that id."));
+    }
+    let dir = state.data.dir.clone();
+    let db = Arc::clone(&state.db);
+    let bytes = tokio::task::spawn_blocking(move || {
+        db.with_key(|key| crate::images::load(&dir, &chat_id, &image_id, key))
+    })
+    .await
+    .map_err(ApiError::internal)??
+    .map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => ApiError::not_found("No photo with that id."),
+        _ => ApiError::internal(e),
+    })?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "image/jpeg"),
+            // A photo id never changes its file.
+            (
+                axum::http::header::CACHE_CONTROL,
+                "private, max-age=31536000, immutable",
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 // ---------- settings and models ----------
@@ -593,6 +629,14 @@ pub fn engine_ready(state: &AppState) -> Result<(String, String), ApiError> {
             "The model is not ready yet.",
         )),
     }
+}
+
+/// True when the running engine has a vision projector (photos can be sent).
+pub fn engine_vision(state: &AppState) -> bool {
+    matches!(
+        &*state.engine.borrow(),
+        EngineState::Ready { vision: true, .. }
+    )
 }
 
 fn no_model() -> ApiError {

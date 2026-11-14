@@ -41,6 +41,7 @@ pub(crate) mod tests {
             license: "Apache-2.0".into(),
             context_length: 8192,
             small_model_notice: false,
+            mmproj: None,
         }
     }
 

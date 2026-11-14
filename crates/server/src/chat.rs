@@ -15,12 +15,14 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::answer_filter::AnswerFilter;
-use crate::api::engine_ready;
+use crate::api::{engine_ready, engine_vision};
 use crate::db::{self, Message};
 use crate::engine::{Chunk, EngineStream, ToolCall, ToolCallAccumulator};
 use crate::error::{ApiError, ApiJson, ApiResult};
+use crate::images;
 use crate::judge;
 use crate::library_backend::{AnswerTools, LibraryBackend};
+use crate::photo_rules;
 use crate::state::AppState;
 
 /// Tool rounds before the model must answer without tools.
@@ -31,6 +33,15 @@ const DEFAULT_CONTEXT: u32 = 8192;
 
 /// Opening text of a tool-offering round held back before it counts as answer text.
 const PLAN_HOLD_CHARS: usize = 300;
+
+/// Added to an earlier user turn that had photos: only the newest question's photos are
+/// sent again (`docs/decisions/2026-11-14-chat-photos.md`).
+pub const EARLIER_PHOTO_NOTE: &str =
+    "(The user attached a photo to this message. It is not shown again.)";
+/// The question sent to the engine for a message that is only photos.
+pub const PHOTO_ONLY_QUESTION: &str = "What does this photo show?";
+/// Prompt tokens to allow per photo when trimming history (1024 px is about 550 to 800).
+const IMAGE_TOKENS: usize = 800;
 
 /// Appended to the newest question sent to the engine (see `run`).
 const SEARCH_REMINDER: &str = "(Search the library before you answer.)";
@@ -49,8 +60,15 @@ Safety rules:\n\
 
 #[derive(Deserialize)]
 pub struct SendBody {
+    #[serde(default)]
     pub content: String,
+    /// Photos (see `crate::images` and docs/api.md).
+    #[serde(default)]
+    pub images: Vec<images::ImageUpload>,
 }
+
+/// Chat title for a message that is only photos.
+const PHOTO_TITLE: &str = "Photo";
 
 pub async fn send(
     State(state): State<Arc<AppState>>,
@@ -58,10 +76,24 @@ pub async fn send(
     ApiJson(body): ApiJson<SendBody>,
 ) -> ApiResult<Response> {
     let content = body.content.trim().to_string();
-    if content.is_empty() {
+    if content.is_empty() && body.images.is_empty() {
         return Err(ApiError::bad_request("The message is empty."));
     }
+    if body.images.len() > images::MAX_IMAGES {
+        return Err(ApiError::bad_request(format!(
+            "Send up to {} photos at a time.",
+            images::MAX_IMAGES
+        )));
+    }
     let (model_id, base_url) = engine_ready(&state)?;
+    if !body.images.is_empty() && !engine_vision(&state) {
+        return Err(ApiError::new(
+            axum::http::StatusCode::CONFLICT,
+            "no_vision",
+            "The model on this stick cannot read photos right now. You can still ask in words.",
+        ));
+    }
+    let photos = save_photos(&state, &chat_id, body.images).await?;
     let cid = chat_id.clone();
     let prepared = state
         .db
@@ -70,8 +102,17 @@ pub async fn send(
                 return Ok(None);
             }
             let history = db::list_messages(c, &cid)?;
-            let user = db::insert_message(c, &cid, "user", &content, "complete")?;
-            db::title_from_first_message(c, &cid, &content)?;
+            let mut user = db::insert_message(c, &cid, "user", &content, "complete")?;
+            if !photos.is_empty() {
+                db::set_message_images(c, &user.id, &photos)?;
+                user.images = photos;
+            }
+            let title_text = if content.is_empty() {
+                PHOTO_TITLE
+            } else {
+                content.as_str()
+            };
+            db::title_from_first_message(c, &cid, title_text)?;
             // Saved as "stopped" until it finishes, so a crash leaves an honest status.
             let assistant = db::insert_message(c, &cid, "assistant", "", "stopped")?;
             Ok(Some((history, user, assistant)))
@@ -81,8 +122,47 @@ pub async fn send(
         return Err(ApiError::not_found("No chat with that id."));
     };
     Ok(start_stream(
-        state, model_id, base_url, history, user, assistant,
+        state, model_id, base_url, chat_id, history, user, assistant,
     ))
+}
+
+/// Check, shrink, and store a message's photos before the message is saved. A chat that
+/// does not exist is a 404 and nothing is written.
+async fn save_photos(
+    state: &Arc<AppState>,
+    chat_id: &str,
+    uploads: Vec<images::ImageUpload>,
+) -> ApiResult<Vec<images::ImageRef>> {
+    if uploads.is_empty() {
+        return Ok(Vec::new());
+    }
+    let cid = chat_id.to_string();
+    if state
+        .db
+        .call(move |c| db::get_chat(c, &cid))
+        .await?
+        .is_none()
+    {
+        return Err(ApiError::not_found("No chat with that id."));
+    }
+    let dir = state.data.dir.clone();
+    let cid = chat_id.to_string();
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for u in &uploads {
+            let bytes = images::decode_upload(&u.data)?;
+            let (jpeg, width, height) = images::prepare(&bytes)?;
+            let id = images::new_id();
+            // Sealed with the data key when the lock is set; 423 while locked.
+            db.with_key(|key| images::save(&dir, &cid, &id, &jpeg, key))?
+                .map_err(ApiError::internal)?;
+            out.push(images::ImageRef { id, width, height });
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(ApiError::internal)?
 }
 
 pub async fn regenerate(
@@ -112,7 +192,7 @@ pub async fn regenerate(
         .await??;
     let (history, user, assistant) = prepared;
     Ok(start_stream(
-        state, model_id, base_url, history, user, assistant,
+        state, model_id, base_url, chat_id, history, user, assistant,
     ))
 }
 
@@ -124,6 +204,7 @@ fn start_stream(
     state: Arc<AppState>,
     model_id: String,
     base_url: String,
+    chat_id: String,
     history: Vec<Message>,
     user: Message,
     assistant: Message,
@@ -141,10 +222,13 @@ fn start_stream(
         base_url,
         history,
         user_text: user.content,
+        chat_id,
+        user_images: user.images,
         assistant_id: assistant.id,
         tx,
         cancel,
         places: std::sync::Mutex::new(Vec::new()),
+        verdicts_removed: Default::default(),
     };
     state.tasks.spawn(job.run());
     let stream = async_stream::stream! {
@@ -165,11 +249,16 @@ struct Job {
     base_url: String,
     history: Vec<Message>,
     user_text: String,
+    chat_id: String,
+    /// Photos on the question being answered; sent to the engine with it.
+    user_images: Vec<images::ImageRef>,
     assistant_id: String,
     tx: mpsc::Sender<Event>,
     cancel: CancellationToken,
     /// Places `find_place` showed during this answer, saved with it.
     places: std::sync::Mutex<Vec<ShowPlace>>,
+    /// Safety verdicts the photo guard removed in the attempt just finished.
+    verdicts_removed: std::sync::atomic::AtomicU32,
 }
 
 enum Outcome {
@@ -198,12 +287,19 @@ pub fn trim_history(history: &[Message], fixed_tokens: usize, context_length: u3
         if m.content.trim().is_empty() || !(m.role == "user" || m.role == "assistant") {
             continue;
         }
-        let t = tokens(&m.content);
+        let content = if m.images.is_empty() {
+            m.content.clone()
+        } else {
+            format!("{}\n\n{EARLIER_PHOTO_NOTE}", m.content)
+                .trim_start()
+                .to_string()
+        };
+        let t = tokens(&content);
         if used + t > budget {
             break;
         }
         used += t;
-        kept.push(json!({ "role": m.role, "content": m.content }));
+        kept.push(json!({ "role": m.role, "content": content }));
     }
     kept.reverse();
     // The model expects the conversation to open with a user turn.
@@ -216,6 +312,64 @@ pub fn trim_history(history: &[Message], fixed_tokens: usize, context_length: u3
 impl Job {
     async fn send(&self, ev: Event) {
         let _ = self.tx.send(ev).await;
+    }
+
+    fn has_photos(&self) -> bool {
+        !self.user_images.is_empty()
+    }
+
+    /// The question for the self-check judge: with photos, a note that it cannot see
+    /// them and the photo safety rule (`photo_rules::JUDGE_NOTE`).
+    fn judge_question(&self) -> String {
+        if self.has_photos() {
+            format!("{}\n\n{}", self.question(), photo_rules::JUDGE_NOTE)
+        } else {
+            self.question()
+        }
+    }
+
+    /// The question as the model and the judge see it (a photo-only message gets
+    /// [`PHOTO_ONLY_QUESTION`]).
+    fn question(&self) -> String {
+        if self.user_text.trim().is_empty() && !self.user_images.is_empty() {
+            PHOTO_ONLY_QUESTION.to_string()
+        } else {
+            self.user_text.clone()
+        }
+    }
+
+    /// `image_url` content parts for this turn's photos, read from the stick. A photo
+    /// that cannot be read is left out (logged).
+    async fn photo_parts(&self) -> Vec<Value> {
+        if self.user_images.is_empty() {
+            return Vec::new();
+        }
+        let dir = self.state.data.dir.clone();
+        let chat = self.chat_id.clone();
+        let refs = self.user_images.clone();
+        let db = Arc::clone(&self.state.db);
+        tokio::task::spawn_blocking(move || {
+            refs.iter()
+                .filter_map(|r| {
+                    let loaded = db
+                        .with_key(|key| images::load(&dir, &chat, &r.id, key))
+                        .map_err(|e| std::io::Error::other(format!("{e:#}")))
+                        .and_then(|r| r);
+                    match loaded {
+                        Ok(bytes) => Some(json!({
+                            "type": "image_url",
+                            "image_url": { "url": images::data_url(&bytes) },
+                        })),
+                        Err(e) => {
+                            tracing::warn!("photo {} not sent: {e}", r.id);
+                            None
+                        }
+                    }
+                })
+                .collect()
+        })
+        .await
+        .unwrap_or_default()
     }
 
     fn places(&self) -> Vec<ShowPlace> {
@@ -234,6 +388,7 @@ impl Job {
         let id = self.assistant_id.clone();
         let places = self.places();
         let high_risk = check.is_some_and(|c| c.high_risk);
+        let photo_notice = check.is_some_and(|c| c.photo_notice);
         let verification = check.map(|c| db::Verification {
             status: c.status.to_string(),
             attempts: c.attempts,
@@ -247,6 +402,7 @@ impl Job {
                     places: places.as_slice(),
                     verification: verification.as_ref(),
                     high_risk,
+                    photo_notice,
                 });
                 db::update_message(c, &id, &content, status, done)
             })
@@ -275,11 +431,14 @@ impl Job {
 
         let (tool_defs, tools_prompt) =
             crate::maps_api::merge_tools(&self.state, tool_defs, tools_prompt);
-        let system = if tools_prompt.trim().is_empty() {
+        let mut system = if tools_prompt.trim().is_empty() {
             SYSTEM_PROMPT.to_string()
         } else {
             format!("{SYSTEM_PROMPT}\n\n{tools_prompt}")
         };
+        if self.has_photos() {
+            system = format!("{system}\n\n{}", photo_rules::PHOTO_PROMPT);
+        }
         let context_length = self
             .state
             .manifest
@@ -287,20 +446,31 @@ impl Job {
             .and_then(|m| m.get(&self.model_id))
             .map(|m| m.context_length)
             .unwrap_or(DEFAULT_CONTEXT);
+        let photos = self.photo_parts().await;
         let mut messages = vec![json!({ "role": "system", "content": system })];
         messages.extend(trim_history(
             &self.history,
-            tokens(&system) + tokens(&self.user_text),
+            tokens(&system) + tokens(&self.user_text) + photos.len() * IMAGE_TOKENS,
             context_length,
         ));
         // Past tool calls are not kept in the history, so later in a chat the model sees
         // answers with no searches and starts skipping them. A reminder on the newest
         // question (sent to the engine only, not stored) keeps it searching. It goes in
         // the user turn because Qwen templates reject system messages after the first.
-        let user_content = if tool_defs.is_some() {
-            format!("{}\n\n{SEARCH_REMINDER}", self.user_text)
+        let question = self.question();
+        let user_text = if tool_defs.is_some() {
+            format!("{question}\n\n{SEARCH_REMINDER}")
         } else {
-            self.user_text.clone()
+            question
+        };
+        let user_content = if photos.is_empty() {
+            Value::String(user_text)
+        } else {
+            // OpenAI content parts: the text, then each photo as a data: URL. They go
+            // only to the engine on loopback.
+            let mut parts = vec![json!({ "type": "text", "text": user_text })];
+            parts.extend(photos);
+            Value::Array(parts)
         };
         messages.push(json!({ "role": "user", "content": user_content }));
 
@@ -324,8 +494,13 @@ impl Job {
         let mut attempt: u32 = 1;
         let mut first_answer_at: Option<Instant> = None;
         let mut judge_time = Duration::ZERO;
+        let mut verdicts_removed = 0;
         loop {
-            let mut filter = AnswerFilter::new();
+            let mut filter = if self.has_photos() {
+                AnswerFilter::with_photo_guard()
+            } else {
+                AnswerFilter::new()
+            };
             let mut last_save = Instant::now();
             let outcome = self
                 .converse(
@@ -337,6 +512,9 @@ impl Job {
                 )
                 .await;
             let text = self.final_text(filter, &library, &outcome).await;
+            verdicts_removed += self
+                .verdicts_removed
+                .swap(0, std::sync::atomic::Ordering::Relaxed);
             if !matches!(outcome, Outcome::Complete) {
                 return self.finish(outcome, text, tools, None).await;
             }
@@ -349,6 +527,11 @@ impl Job {
                 topics: matched.iter().map(|h| h.id.clone()).collect(),
                 judge_ms: 0,
                 added_ms: 0,
+                photo_notice: photo_rules::needs_notice(
+                    self.has_photos(),
+                    &[&self.user_text, &text],
+                    verdicts_removed,
+                ),
             };
             if !self_check {
                 return self.finish(outcome, text, tools, Some(check)).await;
@@ -380,7 +563,7 @@ impl Job {
             tools = back;
             let body = judge::request_body(
                 &self.model_id,
-                &judge::judge_user_content(&self.user_text, &passages, &matched, &text),
+                &judge::judge_user_content(&self.judge_question(), &passages, &matched, &text),
             );
             let judged_at = Instant::now();
             let verdict = tokio::select! {
@@ -675,6 +858,10 @@ impl Job {
         outcome: &Outcome,
     ) -> String {
         filter.flush();
+        self.verdicts_removed.store(
+            filter.verdicts_removed(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let kept = filter.kept().to_string();
         let emitted = filter.emitted().to_string();
         let lib = library.clone();
@@ -770,6 +957,9 @@ struct Check {
     judge_ms: u64,
     /// Time from the first finished answer to the final one (judging and rewriting).
     added_ms: u64,
+    /// The question had photos and is about a living thing, water, or an injury: the UI
+    /// shows the fixed photo notice (`photo_rules::needs_notice`).
+    photo_notice: bool,
 }
 
 #[cfg(test)]
@@ -787,6 +977,8 @@ mod tests {
             status: "complete".into(),
             verification: None,
             high_risk: false,
+            images: vec![],
+            photo_notice: false,
         }
     }
 

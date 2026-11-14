@@ -46,6 +46,7 @@ impl EmbeddingEntry {
             license: self.license.clone(),
             context_length: self.context_length,
             small_model_notice: false,
+            mmproj: None,
         }
     }
 }
@@ -68,6 +69,41 @@ pub struct ModelEntry {
     /// Show the "small model, check the source" notice.
     #[serde(default)]
     pub small_model_notice: bool,
+    /// The vision projector for this model (`--mmproj`). `None`: no photo reading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mmproj: Option<ProjectorEntry>,
+}
+
+/// A multimodal projector GGUF that lets the chat model read photos. Checked like a
+/// model file; a missing or bad projector only turns photos off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectorEntry {
+    /// File name inside `models/`.
+    pub file: String,
+    /// Lowercase hex SHA-256 of the file.
+    pub sha256: String,
+    pub size_bytes: u64,
+    /// SPDX id, e.g. "Apache-2.0".
+    pub license: String,
+}
+
+impl ProjectorEntry {
+    /// As a `ModelEntry` for the launcher's file check. It keeps the chat model's id so
+    /// the progress shown while it is checked belongs to that model.
+    pub fn as_model_entry(&self, model_id: &str) -> ModelEntry {
+        ModelEntry {
+            id: model_id.to_string(),
+            display_name: format!("{model_id} vision projector"),
+            file: self.file.clone(),
+            tier: Tier::LibraryOnly,
+            sha256: self.sha256.clone(),
+            size_bytes: self.size_bytes,
+            license: self.license.clone(),
+            context_length: 0,
+            small_model_notice: false,
+            mmproj: None,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -140,6 +176,7 @@ mod tests {
             license: "Apache-2.0".into(),
             context_length: 8192,
             small_model_notice: false,
+            mmproj: None,
         }
     }
 
@@ -155,6 +192,27 @@ mod tests {
         assert_eq!(m.default_for(Tier::Large).unwrap().id, "big");
         assert!(m.default_for(Tier::LibraryOnly).is_none());
         assert_eq!(m.runnable(Tier::Standard).count(), 1);
+    }
+
+    #[test]
+    fn projector_is_optional_and_round_trips() {
+        let plain: ModelEntry = serde_json::from_str(
+            r#"{"id":"m","display_name":"M","file":"m.gguf","tier":"standard","sha256":"ab","size_bytes":1,"license":"Apache-2.0","context_length":8192}"#,
+        )
+        .unwrap();
+        assert!(plain.mmproj.is_none());
+        assert!(!serde_json::to_string(&plain).unwrap().contains("mmproj"));
+        let with: ModelEntry = serde_json::from_str(
+            r#"{"id":"m","display_name":"M","file":"m.gguf","tier":"standard","sha256":"ab","size_bytes":1,"license":"Apache-2.0","context_length":8192,"mmproj":{"file":"p.gguf","sha256":"cd","size_bytes":2,"license":"Apache-2.0"}}"#,
+        )
+        .unwrap();
+        let p = with.mmproj.clone().unwrap();
+        assert_eq!(p.file, "p.gguf");
+        let e = p.as_model_entry(&with.id);
+        assert_eq!(
+            (e.id.as_str(), e.size_bytes, e.sha256.as_str()),
+            ("m", 2, "cd")
+        );
     }
 
     #[test]

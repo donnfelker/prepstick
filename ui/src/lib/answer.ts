@@ -12,6 +12,23 @@ export const MAP_SOURCE_LABEL = 'From the offline map';
 export const HIGH_RISK_NOTICE =
   'This topic can cause harm if the answer is wrong. Check it against the library article before you act.';
 
+/** Fixed notice on every answer about a photo of a living thing, water, or an injury. */
+export const PHOTO_NOTICE = 'Photo identification is often wrong. Never eat, touch, or treat based on a photo.';
+
+/**
+ * True when an answer should show the fixed photo notice. The server decides for a
+ * finished answer (`photo_notice`); an answer to a photo that is still streaming, was
+ * stopped, or failed always shows it.
+ */
+export function showPhotoNotice(
+  m: Pick<UiMessage, 'role' | 'photo_notice' | 'streaming' | 'status'>,
+  afterPhoto = false,
+): boolean {
+  if (m.role !== 'assistant') return false;
+  if (m.photo_notice === true) return true;
+  return afterPhoto && (m.streaming === true || m.status !== 'complete');
+}
+
 /** Shown under an answer that no self-check attempt passed. */
 export const UNVERIFIED_WARNING =
   'Prep Stick could not verify this answer after 3 tries. Here is what it found. Use it with skepticism: there is no outside source to check it against on an offline device.';
@@ -95,6 +112,7 @@ export function applyCheckEvent(m: UiMessage, ev: CheckEvent): void {
       m.replacing = false;
       m.verification = { status: ev.data.status, attempts: ev.data.attempts };
       m.high_risk = ev.data.high_risk;
+      m.photo_notice = ev.data.photo_notice === true;
       break;
   }
 }

@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
 prepstick-library.workspace = true
 prepstick-server.workspace = true
 anyhow.workspace = true

@@ -62,26 +62,45 @@ pub fn acquire(data_dir: &Path) -> std::io::Result<Acquire> {
         .truncate(false)
         .write(true)
         .open(data_dir.join(LOCK_FILE))?;
-    match file.try_lock() {
-        Ok(()) => Ok(Acquire::Owner(InstanceLock {
-            _file: file,
-            url_path: data_dir.join(URL_FILE),
-        })),
-        Err(TryLockError::WouldBlock) => Ok(Acquire::Running {
-            url: wait_for_url(&data_dir.join(URL_FILE), URL_WAIT),
-        }),
-        Err(TryLockError::Error(e)) => Err(e),
+    let url_path = data_dir.join(URL_FILE);
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => {
+                return Ok(Acquire::Owner(InstanceLock {
+                    _file: file,
+                    url_path,
+                }));
+            }
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(e)) => return Err(e),
+        }
+        // Held: either a running copy, or a process that inherited the lock file
+        // for a moment while starting a child. Prefer the running copy's address;
+        // take the lock if it frees up first.
+        if let Some(url) = read_url(&url_path) {
+            return Ok(Acquire::Running { url: Some(url) });
+        }
+        if start.elapsed() >= URL_WAIT {
+            return Ok(Acquire::Running { url: None });
+        }
+        std::thread::sleep(Duration::from_millis(250));
     }
 }
 
+fn read_url(path: &Path) -> Option<String> {
+    let url = std::fs::read_to_string(path).ok()?;
+    let url = url.trim();
+    url.starts_with("http://127.0.0.1:")
+        .then(|| url.to_string())
+}
+
+#[cfg(test)]
 fn wait_for_url(path: &Path, wait: Duration) -> Option<String> {
     let start = Instant::now();
     loop {
-        if let Ok(url) = std::fs::read_to_string(path) {
-            let url = url.trim();
-            if url.starts_with("http://127.0.0.1:") {
-                return Some(url.to_string());
-            }
+        if let Some(url) = read_url(path) {
+            return Some(url);
         }
         if start.elapsed() >= wait {
             return None;

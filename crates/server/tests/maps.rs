@@ -153,6 +153,7 @@ impl H {
             model_id: "test-model".into(),
             backend: EngineBackend::CpuAvx2,
             base_url: mock_url,
+            vision: false,
         });
         let (ctx, crx) = mpsc::channel(8);
         let config = AppConfig {
@@ -175,6 +176,7 @@ impl H {
                     license: "Apache-2.0".into(),
                     context_length: 8192,
                     small_model_notice: true,
+                    mmproj: None,
                 }],
                 embedding: None,
             }),

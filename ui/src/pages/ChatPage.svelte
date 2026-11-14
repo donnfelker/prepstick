@@ -30,6 +30,12 @@
     pending.text = null;
     return t;
   });
+  const initialPhotos = $derived.by(() => {
+    void chatId;
+    const p = pending.photos;
+    pending.photos = [];
+    return p;
+  });
 
   // An article opened by one chat should not linger over another.
   let lastChatId: string | null | undefined;
@@ -38,13 +44,14 @@
     lastChatId = chatId;
   });
 
-  async function startChat(text: string) {
+  async function startChat(text: string, photos: string[] = []) {
     if (creating) return;
     creating = true;
     error = null;
     try {
       const chat = await api.createChat();
       pending.text = text;
+      pending.photos = photos;
       await app.refreshChats();
       navigate(`#/chat/${encodeURIComponent(chat.id)}`);
     } catch (e) {
@@ -75,7 +82,7 @@
       <div class="center"><EngineStatus {engine} modelName={loadingModelName} /></div>
     {:else if chatId}
       {#key chatId}
-        <ChatView {chatId} {initialText} />
+        <ChatView {chatId} {initialText} {initialPhotos} />
       {/key}
     {:else}
       <div class="home">
@@ -101,7 +108,7 @@
           {#if error}<p class="error-box" role="alert">{error}</p>{/if}
         </div>
         <div class="bottom">
-          <Composer streaming={false} disabled={creating} onsend={startChat} onstop={() => {}} />
+          <Composer streaming={false} disabled={creating} vision={app.vision} onsend={startChat} onstop={() => {}} />
         </div>
       </div>
     {/if}

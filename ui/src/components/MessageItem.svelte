@@ -8,20 +8,40 @@
     GENERAL_ANSWER_WARNING,
     HIGH_RISK_NOTICE,
     MAP_SOURCE_LABEL,
+    PHOTO_NOTICE,
     checkStageText,
     isGeneralAnswer,
     showHighRisk,
+    showPhotoNotice,
     verificationText,
   } from '../lib/answer';
   import { mapHref } from '../lib/links';
   import { mergePlaces, placeHref, placeLinkText } from '../lib/directions';
+  import { photoUrl } from '../lib/photos';
 
   let {
+    chatId = '',
+    afterPhoto = false,
     message,
     isLast,
     canRegenerate,
     onregenerate,
-  }: { message: UiMessage; isLast: boolean; canRegenerate: boolean; onregenerate: () => void } = $props();
+  }: {
+    chatId?: string;
+    /** The question this answers had photos. */
+    afterPhoto?: boolean;
+    message: UiMessage;
+    isLast: boolean;
+    canRegenerate: boolean;
+    onregenerate: () => void;
+  } = $props();
+
+  /** Stored photos once the chat has loaded them; the just-sent copies until then. */
+  const photos = $derived(
+    message.images?.length && chatId
+      ? message.images.map((im) => ({ src: photoUrl(chatId, im.id), width: im.width, height: im.height }))
+      : (message.localImages ?? []).map((src) => ({ src, width: undefined, height: undefined })),
+  );
 
   const checked = $derived(message.streaming ? null : verificationText(message.verification));
   let copied = $state(false);
@@ -33,7 +53,16 @@
 
 <article class="msg {message.role}" aria-label={message.role === 'user' ? 'You said' : 'Prep Stick answered'}>
   {#if message.role === 'user'}
-    <div class="bubble">{message.content}</div>
+    <div class="user-col">
+      {#if photos.length}
+        <div class="photos">
+          {#each photos as p, i (p.src)}
+            <img src={p.src} width={p.width} height={p.height} alt="Photo {i + 1} you sent" loading="lazy" />
+          {/each}
+        </div>
+      {/if}
+      {#if message.content}<div class="bubble">{message.content}</div>{/if}
+    </div>
   {:else}
     <div class="answer">
       {#if message.toolLabel}
@@ -78,6 +107,10 @@
         <p class="general unverified" role="note"><Icon name="alert" size={16} />{checked}</p>
       {/if}
 
+      {#if showPhotoNotice(message, afterPhoto)}
+        <p class="general photo" role="note"><Icon name="alert" size={16} />{PHOTO_NOTICE}</p>
+      {/if}
+
       {#if showHighRisk(message)}
         <p class="general" role="note"><Icon name="alert" size={16} />{HIGH_RISK_NOTICE}</p>
       {/if}
@@ -118,12 +151,34 @@
     display: flex;
     justify-content: flex-end;
   }
+  .user-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.4rem;
+    max-width: 85%;
+  }
+  .photos {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.4rem;
+  }
+  .photos img {
+    max-width: min(260px, 100%);
+    max-height: 260px;
+    width: auto;
+    height: auto;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
   .bubble {
     background: var(--accent-soft);
     border: 1px solid var(--border);
     border-radius: 14px 14px 4px 14px;
     padding: 0.6rem 0.9rem;
-    max-width: 85%;
+    max-width: 100%;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -223,6 +278,9 @@
     color: var(--warn-text);
     border-left: 3px solid var(--warn-border);
     border-radius: 6px;
+  }
+  .general.photo {
+    font-weight: 600;
   }
   .general :global(svg) {
     flex-shrink: 0;

@@ -30,6 +30,7 @@ mod db;
 mod engine;
 mod error;
 mod hybrid;
+mod images;
 pub mod judge;
 mod lan;
 mod lan_api;
@@ -38,6 +39,7 @@ mod lock_api;
 mod maps_api;
 mod notes;
 mod originals;
+mod photo_rules;
 mod state;
 mod vault;
 
@@ -368,8 +370,11 @@ fn router(state: Arc<AppState>) -> Router {
         )
         .route(
             "/api/chats/{id}/messages",
-            get(api::list_messages).post(chat::send),
+            get(api::list_messages)
+                .post(chat::send)
+                .layer(DefaultBodyLimit::max(images::SEND_BODY_LIMIT)),
         )
+        .route("/api/chats/{id}/images/{image}", get(api::chat_image))
         .route("/api/chats/{id}/regenerate", post(chat::regenerate))
         .route(
             "/api/settings",

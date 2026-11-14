@@ -38,6 +38,12 @@ class AppState {
     return this.status?.engine.state === 'ready';
   }
 
+  /** The running model can read photos. */
+  get vision(): boolean {
+    const e = this.status?.engine;
+    return e?.state === 'ready' && e.vision === true;
+  }
+
   get engineBusy(): boolean {
     const st = this.status?.engine.state;
     return st === 'loading' || st === 'not_started';

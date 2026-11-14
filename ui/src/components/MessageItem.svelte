@@ -14,13 +14,23 @@
     verificationText,
   } from '../lib/answer';
   import { mapHref } from '../lib/links';
+  import { photoUrl } from '../lib/photos';
 
   let {
+    chatId = '',
     message,
     isLast,
     canRegenerate,
     onregenerate,
-  }: { message: UiMessage; isLast: boolean; canRegenerate: boolean; onregenerate: () => void } = $props();
+  }: { chatId?: string; message: UiMessage; isLast: boolean; canRegenerate: boolean; onregenerate: () => void } =
+    $props();
+
+  /** Stored photos once the chat has loaded them; the just-sent copies until then. */
+  const photos = $derived(
+    message.images?.length && chatId
+      ? message.images.map((im) => ({ src: photoUrl(chatId, im.id), width: im.width, height: im.height }))
+      : (message.localImages ?? []).map((src) => ({ src, width: undefined, height: undefined })),
+  );
 
   const checked = $derived(message.streaming ? null : verificationText(message.verification));
   let copied = $state(false);
@@ -32,7 +42,16 @@
 
 <article class="msg {message.role}" aria-label={message.role === 'user' ? 'You said' : 'Prep Stick answered'}>
   {#if message.role === 'user'}
-    <div class="bubble">{message.content}</div>
+    <div class="user-col">
+      {#if photos.length}
+        <div class="photos">
+          {#each photos as p, i (p.src)}
+            <img src={p.src} width={p.width} height={p.height} alt="Photo {i + 1} you sent" loading="lazy" />
+          {/each}
+        </div>
+      {/if}
+      {#if message.content}<div class="bubble">{message.content}</div>{/if}
+    </div>
   {:else}
     <div class="answer">
       {#if message.toolLabel}
@@ -119,12 +138,34 @@
     display: flex;
     justify-content: flex-end;
   }
+  .user-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.4rem;
+    max-width: 85%;
+  }
+  .photos {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.4rem;
+  }
+  .photos img {
+    max-width: min(260px, 100%);
+    max-height: 260px;
+    width: auto;
+    height: auto;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
   .bubble {
     background: var(--accent-soft);
     border: 1px solid var(--border);
     border-radius: 14px 14px 4px 14px;
     padding: 0.6rem 0.9rem;
-    max-width: 85%;
+    max-width: 100%;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

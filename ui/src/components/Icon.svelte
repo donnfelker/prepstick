@@ -21,6 +21,8 @@
     chat: 'M4 5h16v11H9l-5 4V5z',
     alert: 'M12 3l10 18H2L12 3zM12 10v5M12 18h.01',
     map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',
+    image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9h.01',
+    camera: 'M4 8h4l2-3h4l2 3h4v11H4zM12 11a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
   };
   let { name, size = 20, label }: { name: string; size?: number; label?: string } = $props();
 </script>

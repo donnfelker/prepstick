@@ -14,6 +14,8 @@ export interface UiMessage extends Message {
   check?: CheckStage | null;
   /** A revision is coming: the shown text is the old attempt, faded. */
   replacing?: boolean;
+  /** Photos just sent, as data URLs, shown until the stored copies load. */
+  localImages?: string[];
 }
 
 let tempId = 0;
@@ -39,11 +41,19 @@ export class ChatSession {
     }
   }
 
-  async send(content: string) {
+  async send(content: string, photos: string[] = []) {
     if (this.streaming) return;
     const now = new Date().toISOString();
-    this.messages.push({ id: temp('u'), role: 'user', content, sources: [], created_at: now, status: 'complete' });
-    await this.run((signal) => api.send(this.id, content, signal));
+    this.messages.push({
+      id: temp('u'),
+      role: 'user',
+      content,
+      sources: [],
+      created_at: now,
+      status: 'complete',
+      localImages: photos.length ? photos : undefined,
+    });
+    await this.run((signal) => api.send(this.id, content, signal, photos));
   }
 
   async regenerate() {
@@ -141,6 +151,7 @@ export class ChatSession {
 function describeError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.code === 'engine_not_ready') return 'The model is still loading. Try again in a moment.';
+    if (e.code === 'no_vision') return 'The model cannot read photos right now. You can still ask in words.';
     if (e.code === 'no_model') {
       return app.status?.host_tier === 'library_only'
         ? 'This computer does not have enough memory for the chat model. You can still browse and search the library.'
@@ -169,5 +180,5 @@ export function dropSession(id: string) {
   sessions.delete(id);
 }
 
-/** Text waiting to be sent once a new chat exists (home screen → new chat). */
-export const pending = { text: null as string | null };
+/** Text and photos waiting to be sent once a new chat exists (home screen → new chat). */
+export const pending = { text: null as string | null, photos: [] as string[] };

@@ -8,7 +8,7 @@ export type EngineState =
   | { state: 'not_started' }
   | { state: 'no_model' }
   | { state: 'loading'; model_id: string; progress: number | null; message: string }
-  | { state: 'ready'; model_id: string; backend: EngineBackend; base_url?: string }
+  | { state: 'ready'; model_id: string; backend: EngineBackend; base_url?: string; vision?: boolean }
   | { state: 'failed'; message: string };
 
 export interface HostInfo {
@@ -117,6 +117,15 @@ export interface Message {
   verification?: Verification | null;
   /** The question or answer matched a danger-list topic. Older servers omit it. */
   high_risk?: boolean;
+  /** Photos on a user message. Older servers omit it. */
+  images?: ImageRef[];
+}
+
+/** A stored chat photo (`GET /api/chats/{id}/images/{image_id}`). */
+export interface ImageRef {
+  id: string;
+  width: number;
+  height: number;
 }
 
 export type VerificationStatus = 'verified' | 'unverified' | 'off';

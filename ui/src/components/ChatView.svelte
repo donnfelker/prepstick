@@ -5,7 +5,11 @@
   import Composer from './Composer.svelte';
   import { tick } from 'svelte';
 
-  let { chatId, initialText = null }: { chatId: string; initialText?: string | null } = $props();
+  let {
+    chatId,
+    initialText = null,
+    initialPhotos = [],
+  }: { chatId: string; initialText?: string | null; initialPhotos?: string[] } = $props();
 
   const s: ChatSession = $derived(session(chatId));
   let scroller: HTMLElement;
@@ -17,9 +21,9 @@
   // Send text typed on the home screen once the chat exists.
   let sentInitial = false;
   $effect(() => {
-    if (initialText && !sentInitial && s.loaded) {
+    if ((initialText || initialPhotos.length) && !sentInitial && s.loaded) {
       sentInitial = true;
-      void s.send(initialText);
+      void s.send(initialText ?? '', initialPhotos);
     }
   });
 
@@ -64,6 +68,7 @@
       {/if}
       {#each s.messages as m, i (m.id)}
         <MessageItem
+          {chatId}
           message={m}
           isLast={i === s.messages.length - 1}
           canRegenerate={ready && !s.streaming}
@@ -77,9 +82,10 @@
       streaming={s.streaming}
       disabled={!ready}
       disabledReason="The model is loading. You can type once it is ready."
-      onsend={(t) => {
+      vision={app.vision}
+      onsend={(t, photos) => {
         stick = true;
-        void s.send(t);
+        void s.send(t, photos);
       }}
       onstop={() => s.stop()}
     />

@@ -9,7 +9,7 @@ When the bundled index has at least 2,000,000 passages (`COMMON_PRUNE_MIN_PASSAG
 
 - An index below the threshold, such as Essentials with or without MedlinePlus (about 480,000 passages), is searched exactly as before.
 - Essentials with the Full Wikipedia pack has 11,643,405 passages, so the limit is about 116,000 passages per part. In "tap water is unsafe after the storm. how many drops of bleach per gallon", the parts for "use" (2.3 million passages), "make" (840,000), "water" (420,000), "drops" (164,000), and the prefix forms of common words are left out; "tap", "unsafe", "storm", "bleach", "gallon", and "drinkable" stay.
-- Part counts come from `SELECT COUNT(*) ... MATCH` and are cached for the life of the app (the bundled index never changes). `word_frequencies` (answer source checks) uses the same cache and the index's stored passage count.
+- Part counts come from `SELECT COUNT(*) ... MATCH` and are cached for the life of the app (the bundled index never changes). For the pruning decision counting stops at the limit (`LIMIT limit + 1`), and a prefix form (`"ones"*`) is not counted when its word is already over the limit: FTS5 merges the doclist of every word with that prefix just to count it (0.7 s for `"ones"*`, since "ones" stems to "on"). Exact counts are taken only when every part is over the limit, to keep the two rarest. `word_frequencies` (answer source checks) uses the same cache for exact counts and the index's stored passage count.
 - The builder now stores `meta.passage_count`, so `Library::open` does not count 11.6 million rows from the stick at start. Older indexes are counted as before.
 
 ## Why
@@ -30,4 +30,6 @@ Retrieval benchmark on the Essentials + MedlinePlus + Full index, BM25 only, by 
 
 Lowering the Full pack's weight to 0.8 (below WikiMed's 1.0) was tried on a copy of the index: tuning recall@5 0.324 and paraphrase hit@5 0.250 at 1%, no clear gain, so the weight stays 1.0.
 
-Alternatives that lost: rescoring a rare-word candidate set with the full expression through `rowid IN (...)` (FTS5 then recomputes each phrase's statistics per row; it did not finish in 10 minutes); a separate index per pack (the Full pack's own query would be just as slow); lowering the candidate count (FTS5 scores every match whatever the LIMIT).
+With the capped counts and the prefix shortcut, the same benchmark at a load near 100 gives keyword p50 141 ms and p90 256 ms, hybrid p50 163 ms and p90 269 ms (Essentials alone: 106 and 189, hybrid 119 and 205); quality is the same as the 1% row. Full numbers and the space table are in `docs/library-sources.md`.
+
+Alternatives that lost: matching the left-out words on titles only (`title : "battle"`, so "battle of gettysburg" ranks the article "Battle of Gettysburg" above 6th; a column filter reads the word's whole doclist, about 300 ms a word); rescoring a rare-word candidate set with the full expression through `rowid IN (...)` (FTS5 then recomputes each phrase's statistics per row; it did not finish in 10 minutes); a separate index per pack (the Full pack's own query would be just as slow); lowering the candidate count (FTS5 scores every match whatever the LIMIT).

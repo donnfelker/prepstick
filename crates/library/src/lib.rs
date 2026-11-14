@@ -217,7 +217,15 @@ pub struct Library {
     last_query: Mutex<Option<(String, Vec<f32>)>>,
     /// Passage counts of MATCH parts in the bundled index, which never changes while
     /// the app runs (see [`Library::bundled_part_count`]).
-    part_counts: Mutex<std::collections::HashMap<String, u64>>,
+    part_counts: Mutex<std::collections::HashMap<String, PartCount>>,
+}
+
+/// A cached passage count of one MATCH part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PartCount {
+    Exact(u64),
+    /// Counting stopped here: the part is in at least this many passages.
+    AtLeast(u64),
 }
 
 /// A bundled index with at least this many passages leaves very common words out of
@@ -339,20 +347,48 @@ impl Library {
 
     /// Passages of the bundled index matching one MATCH part, cached.
     fn bundled_part_count(&self, conn: &Connection, part: &str) -> u64 {
-        if let Some(n) = lock_any(&self.part_counts).get(part) {
-            return *n;
+        match self.bundled_part_count_upto(conn, part, None) {
+            PartCount::Exact(n) | PartCount::AtLeast(n) => n,
         }
-        let n = conn
-            .prepare_cached("SELECT COUNT(*) FROM passages_fts WHERE passages_fts MATCH ?1")
-            .and_then(|mut s| s.query_row([part], |r| r.get::<_, i64>(0)))
-            .unwrap_or(0)
-            .max(0) as u64;
+    }
+
+    /// [`Library::bundled_part_count`] that may stop counting after `cap` passages
+    /// (a part over the pruning limit needs no exact count).
+    fn bundled_part_count_upto(
+        &self,
+        conn: &Connection,
+        part: &str,
+        cap: Option<u64>,
+    ) -> PartCount {
+        match lock_any(&self.part_counts).get(part) {
+            Some(PartCount::Exact(n)) => return PartCount::Exact(*n),
+            Some(PartCount::AtLeast(n)) if cap.is_some_and(|c| *n >= c) => {
+                return PartCount::AtLeast(*n);
+            }
+            _ => {}
+        }
+        let n = match cap {
+            Some(c) => conn
+                .prepare_cached(
+                    "SELECT COUNT(*) FROM (SELECT 1 FROM passages_fts WHERE passages_fts MATCH ?1 LIMIT ?2)",
+                )
+                .and_then(|mut s| s.query_row(params![part, c as i64], |r| r.get::<_, i64>(0))),
+            None => conn
+                .prepare_cached("SELECT COUNT(*) FROM passages_fts WHERE passages_fts MATCH ?1")
+                .and_then(|mut s| s.query_row([part], |r| r.get::<_, i64>(0))),
+        }
+        .unwrap_or(0)
+        .max(0) as u64;
+        let found = match cap {
+            Some(c) if n >= c => PartCount::AtLeast(n),
+            _ => PartCount::Exact(n),
+        };
         let mut cache = lock_any(&self.part_counts);
         if cache.len() >= PART_COUNT_CACHE_MAX {
             cache.clear();
         }
-        cache.insert(part.to_string(), n);
-        n
+        cache.insert(part.to_string(), found);
+        found
     }
 
     /// The MATCH expression for the bundled index: every part, or in a large index
@@ -364,10 +400,38 @@ impl Library {
         if total < COMMON_PRUNE_MIN_PASSAGES || parts.len() <= MIN_KEPT_PARTS {
             return parts.join(" OR ");
         }
-        let counts: Vec<u64> = parts
-            .iter()
-            .map(|p| self.bundled_part_count(conn, p))
-            .collect();
+        let cap = (total as f64 * COMMON_PART_SHARE) as u64 + 1;
+        let mut counts: Vec<u64> = Vec::with_capacity(parts.len());
+        for (i, p) in parts.iter().enumerate() {
+            // A prefix form matches every passage its word does: when the word is
+            // already common, so is the prefix, and FTS5 would merge the doclists of
+            // every word with that prefix just to count them (0.7 s for "ones"*).
+            let base = p.strip_suffix('*');
+            let common_base = base.and_then(|b| {
+                parts[..i]
+                    .iter()
+                    .position(|q| q == b)
+                    .filter(|&j| counts[j] >= cap)
+            });
+            counts.push(match common_base {
+                Some(j) => counts[j],
+                None => match self.bundled_part_count_upto(conn, p, Some(cap)) {
+                    PartCount::Exact(n) | PartCount::AtLeast(n) => n,
+                },
+            });
+        }
+        if counts.iter().filter(|&&n| n < cap).count() < MIN_KEPT_PARTS {
+            // Every part is common: keep the truly rarest, which needs exact counts.
+            // A prefix form counts one more than its word, so the word wins a tie.
+            for i in 0..parts.len() {
+                if counts[i] >= cap {
+                    counts[i] = match parts[i].strip_suffix('*') {
+                        Some(b) => self.bundled_part_count(conn, b) + 1,
+                        None => self.bundled_part_count(conn, &parts[i]),
+                    };
+                }
+            }
+        }
         kept_parts(&counts, total)
             .into_iter()
             .map(|i| parts[i].as_str())

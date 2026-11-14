@@ -272,6 +272,43 @@ The Full pack adds about 22 GB of index to a stick (index text plus FTS5 data fo
 | Full leads, embedded (bge-small-en-v1.5 Q8_0, Metal) | 971,778 | | 5,464 s (178 a second, machine shared) |
 | `index/vectors.bin` | 1,451,129 | **568.8 MB** | |
 
+### Search speed with both packs (2026-11-14)
+
+Retrieval benchmark (`eval retrieval`, the 60 questions of `evals/retrieval/labels.json`, `search_hits` with 5 results, each run a fresh process so word counts are not cached), on the M3 Max with the index on its SSD, warm OS cache, while other agents kept the machine at a load average near 100. Not measured on the 8 GB baseline laptop or a real stick (`docs/needs-donn.md`).
+
+| Index | Search | p50 | p90 | Tuning hit@5 | Paraphrase hit@5 |
+|---|---|---:|---:|---:|---:|
+| Essentials + MedlinePlus (0.9 GB) | keyword | 106 ms | 189 ms | 0.743 | 0.375 |
+| Essentials + MedlinePlus (0.9 GB) | hybrid | 119 ms | 205 ms | 0.943 | 0.542 |
+| + Full Wikipedia (22.9 GB) | keyword, every word searched | 6,139 ms | 13,690 ms | 0.714 | 0.333 |
+| + Full Wikipedia | keyword, common words left out | 141 ms | 256 ms | 0.743 | 0.250 |
+| + Full Wikipedia | hybrid, lead vectors | 163 ms | 269 ms | 0.857 | 0.500 |
+
+The "every word searched" row was measured at a higher load (about 150), so its gap is overstated by perhaps 2 times; it was seconds either way. Common words are left out of the candidate search only on indexes over 2 million passages (`docs/decisions/2026-11-14-library-search-large-index.md`); Essentials alone is searched exactly as before (same results, checked on all 60 questions).
+
+Through the app (`prepstick` on a stick folder with the three packs, hybrid on, no chat model): `/api/library/search` 51 to 466 ms for eight first-time questions (the slowest counts its common words once, then they are cached), browse lists 2 to 17 ms (971,778 articles in one category, offset 50,000 in letter S: 5 ms, title prefix "Hypo": 2 ms), an article of 90 passages 2 ms, start to listening 0.3 s (vectors attach in 18 ms). The first answer source check of a session counts its words once: 48 words took 1.6 s, then 0 ms.
+
+Known effect: a common word that matters mostly in titles counts only through ranking. "battle of gettysburg" puts the article "Battle of Gettysburg" 6th (Gettysburg, Pennsylvania first), since "battle" is in 323,000 passages. Matching left-out words on titles only (`title : "battle"`) cost 300 ms per word and was not kept.
+
+### Space on a 64 GB stick
+
+A 64 GB stick holds about 64.0 billion bytes (59.6 GiB) on exFAT. Sizes in GB (10^9 bytes):
+
+| Part | Size |
+|---|---:|
+| Chat models: Qwen3.5 4B Q4_K_M 2.74, Qwen3.5 9B Q4_K_M 5.68 | 8.42 |
+| Vision projectors for 4B and 9B (Workstream A) | 1.59 |
+| Speech model `ggml-base.en` (Workstream B) | 0.15 |
+| Search model bge-small-en-v1.5 | 0.04 |
+| App, engines for Windows, macOS, Linux, licenses (estimate) | about 1.0 |
+| Maps (estimate for a region set) | about 5.0 |
+| Library, Essentials only: index 0.90, vectors 0.19, pack files 0.19, `LICENSES.md` 0.02 | 1.30 |
+| **Full Wikipedia added**: index +21.97, vectors +0.38, `LICENSES-wikipedia-full.md` 0.26 | **22.61** |
+| **Total with the Full pack** | **about 40.1** |
+| Left for chats, notes, user documents, and later packs | about 23.9 |
+
+Without the Full pack the stick uses about 17.5 GB. MedlinePlus (left off by default) would add 0.01 GB.
+
 ## Follow-up
 
 - Done 2026-11-14: `build_library` streams article bodies, and sticks no longer carry the `packs/` markdown copies (`docs/decisions/2026-11-14-library-large-pack-build.md`).

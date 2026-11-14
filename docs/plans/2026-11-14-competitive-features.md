@@ -147,9 +147,10 @@ Depends on: nothing. Branch: _(fill in)_
 
 ## Workstream H: Full Wikipedia pack
 
-Depends on: nothing (long-running build; run at low priority). Branch: _(fill in)_
+Depends on: nothing (long-running build; run at low priority). Branch: `worktree-agent-a6bfce52cd2b45751`
 
-- [ ] H1. Download the Kiwix English Wikipedia ZIM (top articles or nopic), record version, size, SHA-256, license (CC BY-SA 4.0).
+- [x] H1. Download the Kiwix English Wikipedia ZIM (top articles or nopic), record version, size, SHA-256, license (CC BY-SA 4.0).
+  _`wikipedia_en_top1m_nopic_2026-04.zim` (1 M most read articles, full text, 17,134,155,148 bytes, SHA-256 f0ad000b...082662 checked), pack `wikipedia-full`, WikiMed articles skipped; `docs/decisions/2026-11-14-wikipedia-full-zim-choice.md`, notice and license text in `packaging/licenses/Wikipedia-CC-BY-SA-4.0.txt`._
 - [ ] H2. Build the Full pack with `library-build` (command in `docs/library-sources.md`); record article count, text size, index size, build time.
 - [ ] H3. Vectors for the Full pack: measure time and size; if too large, decision record on keyword-only for the Full pack or a smaller vector set (for example lead sections only).
 - [ ] H4. Check search speed with both packs on the baseline; stick space budget with models, maps and Full pack on 64 GB.

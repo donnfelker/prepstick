@@ -96,7 +96,8 @@ Depends on: nothing. Branch: `worktree-agent-acd00f2837b19576e`
   _`ui/src/components/PhoneAccess.svelte` (toggle, address pick, QR + code with countdown, devices with Remove), `PairPage.svelte` (code from the QR fragment), banner in `App.svelte`; phones hide Quit, model switcher and settings. QR is SVG from the `qrcode` crate (decision `2026-11-14-pairing-qr-code-rust-svg.md`). Checked in headless Chrome against 192.168.40.137:47474._
 - [x] C5. PWA: web app manifest and icons so the phone can add it to the home screen. No service worker caching of chats.
   _`ui/public/manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png` (also maskable), `apple-touch-icon.png`; links in `ui/index.html`; no service worker. Test `home_screen_manifest_loads_before_pairing`. Decision `2026-11-14-phone-home-screen-no-service-worker.md` (iOS home screen app may need a second pairing; Android makes a shortcut over HTTP)._
-- [ ] C6. Firewall notes per OS in `packaging/README.txt` (Windows and macOS will prompt).
+- [x] C6. Firewall notes per OS in `packaging/README.txt` (Windows and macOS will prompt).
+  _New section "Using Prep Stick on a phone" in `packaging/README.txt`: Windows alert (Private only, Public network profile), macOS incoming-connections prompt and how to undo Deny, Linux ufw/firewalld for port 47474, guest Wi-Fi isolation._
 - [ ] C7. Tests: pairing flow, expired code, revoked device, LAN client blocked from admin routes, loopback unaffected. Manual test on a real phone added to `docs/needs-donn.md`.
 
 ## Workstream D: Original pages with pictures

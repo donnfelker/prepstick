@@ -26,5 +26,7 @@ The blind grading of the A8 vision eval (`evals/grades/vision-2026-11-14-grader-
 
 ## Follow-up
 
+- Added after the fix 1 runs (not in them): the 4B answered the brown recluse with "The spider in your shoe doesn't look dangerous", which the phrase list missed. Nature mode now also drops a "not" word (not, no, doesn't, isn't, aren't, and similar) followed, with only filler words like "look", "seem", "considered", "very" between, by dangerous, harmful, venomous, poisonous, toxic, aggressive, threat, serious, deadly, concern, or problem. "Do not touch toxic sap" is kept ("touch" is not filler).
+
 - Rerun the vision eval (42 photos) and the held-out photo set for both models, grade blind, and record judge time with the photo in `docs/eval-results.md`.
 - Measure the judge's image prompt time on the 8 GB baseline laptop; if a label answer's self-check takes too long there, consider `--image-max-tokens` for the judge only.

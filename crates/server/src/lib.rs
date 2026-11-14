@@ -35,6 +35,7 @@ mod lan;
 mod lan_api;
 pub mod library_backend;
 mod maps_api;
+mod notes;
 mod state;
 
 pub use browse::{BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery};
@@ -370,6 +371,11 @@ fn router(state: Arc<AppState>) -> Router {
                 .layer(DefaultBodyLimit::max(upload_limit)),
         )
         .route("/api/documents/{id}", delete(api::delete_document))
+        .route("/api/notes", get(notes::list).post(notes::create))
+        .route(
+            "/api/notes/{id}",
+            get(notes::get).patch(notes::update).delete(notes::delete),
+        )
         .route("/api/about", get(api::about))
         .route("/api/maps", get(maps_api::packs))
         .route("/api/maps/places", get(maps_api::places))

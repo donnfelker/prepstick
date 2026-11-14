@@ -726,6 +726,72 @@ async fn chat_crud() {
 }
 
 #[tokio::test]
+async fn notes_crud_search_and_limits() {
+    use reqwest::Method;
+    let h = H::new().await;
+    let (s, a) = h
+        .json(
+            Method::POST,
+            "/api/notes",
+            Some(json!({ "title": "  Water plan ", "body": "Two gallons a day" })),
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(a["title"], "Water plan");
+    let id = a["id"].as_str().unwrap().to_string();
+    // No body at all: an untitled, empty note.
+    let (s, b) = h.json(Method::POST, "/api/notes", None).await;
+    assert_eq!(s, 200);
+    assert_eq!(b["title"], "Untitled note");
+    assert_eq!(b["body"], "");
+
+    let (_, list) = h.json(Method::GET, "/api/notes", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert!(list[0].get("body").is_none(), "the list has no note text");
+    let (_, hits) = h.json(Method::GET, "/api/notes?q=water", None).await;
+    assert_eq!(hits.as_array().unwrap().len(), 1);
+    assert_eq!(hits[0]["id"], id.as_str());
+
+    let (s, n) = h
+        .json(
+            Method::PATCH,
+            &format!("/api/notes/{id}"),
+            Some(json!({ "body": "Three gallons a day" })),
+        )
+        .await;
+    assert_eq!(s, 200);
+    assert_eq!(n["title"], "Water plan");
+    assert_eq!(n["body"], "Three gallons a day");
+    let (_, got) = h.json(Method::GET, &format!("/api/notes/{id}"), None).await;
+    assert_eq!(got["body"], "Three gallons a day");
+
+    let (s, e) = h
+        .json(
+            Method::POST,
+            "/api/notes",
+            Some(json!({ "title": "x".repeat(201) })),
+        )
+        .await;
+    assert_eq!(s, 400);
+    assert_eq!(e["error"]["code"], "bad_request");
+    let (s, _) = h
+        .json(
+            Method::PATCH,
+            "/api/notes/nope",
+            Some(json!({ "title": "x" })),
+        )
+        .await;
+    assert_eq!(s, 404);
+
+    let (s, _) = h
+        .json(Method::DELETE, &format!("/api/notes/{id}"), None)
+        .await;
+    assert_eq!(s, 204);
+    let (s, _) = h.json(Method::GET, &format!("/api/notes/{id}"), None).await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
 async fn send_runs_tools_and_builds_sources() {
     let mut h = H::new().await;
     let id = h.new_chat().await;

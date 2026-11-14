@@ -49,6 +49,7 @@
       <a href="#/" aria-current={onChat ? 'page' : undefined}>Chat</a>
     {/if}
     <a href="#/library" aria-current={r === 'library' || r === 'article' || r === 'browse' ? 'page' : undefined}>Library</a>
+    <a href="#/notes" aria-current={r === 'notes' ? 'page' : undefined}>Notes</a>
     <a href="#/documents" aria-current={r === 'documents' ? 'page' : undefined}>Documents</a>
     <a href="#/map" aria-current={r === 'map' ? 'page' : undefined}>Map</a>
   </nav>

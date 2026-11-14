@@ -10,6 +10,7 @@
   import LibraryOnly from './pages/LibraryOnly.svelte';
   import BrowsePage from './pages/BrowsePage.svelte';
   import PairPage from './pages/PairPage.svelte';
+  import NotesPage from './pages/NotesPage.svelte';
   import { browseHref } from './lib/links';
 
   const route = $derived(app.route);
@@ -69,6 +70,10 @@
         {:else}
           <main class="scroll" id="main" tabindex="-1"><LibraryOnly /></main>
         {/if}
+      {:else if route.name === 'notes'}
+        <main id="main" tabindex="-1" class="notes-main">
+          <NotesPage id={route.id} />
+        </main>
       {:else if route.name === 'map'}
         <main id="main" tabindex="-1" class="map-main">
           <!-- MapLibre is large, so the map page loads only when opened. -->
@@ -176,6 +181,15 @@
     overflow: hidden;
   }
   .map-main > :global(*) {
+    flex: 1;
+    min-height: 0;
+  }
+  .notes-main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .notes-main > :global(*) {
     flex: 1;
     min-height: 0;
   }

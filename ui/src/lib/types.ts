@@ -92,6 +92,18 @@ export interface Chat {
   updated_at: string;
 }
 
+/** `GET /api/notes` (no text). */
+export interface NoteInfo {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Note extends NoteInfo {
+  body: string;
+}
+
 export interface Source {
   article_id: string;
   passage: number | null;

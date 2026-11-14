@@ -274,6 +274,7 @@ pub fn lan_allowed(method: &Method, path: &str) -> bool {
         "/api/status" | "/api/about" | "/api/settings" => read,
         "/api/heartbeat" => *method == Method::POST,
         _ if under("/api/chats") => true,
+        _ if under("/api/notes") => true,
         _ if under("/api/documents") => true,
         _ if under("/api/maps/pins") || path == "/api/maps/here" => true,
         _ if under("/api/library") || under("/api/maps") || under("/maps") => read,
@@ -436,6 +437,9 @@ mod tests {
         assert!(ok(Method::GET, "/api/chats"));
         assert!(ok(Method::POST, "/api/chats/abc/messages"));
         assert!(ok(Method::DELETE, "/api/chats/abc"));
+        assert!(ok(Method::GET, "/api/notes"));
+        assert!(ok(Method::PATCH, "/api/notes/note-1"));
+        assert!(ok(Method::DELETE, "/api/notes/note-1"));
         assert!(ok(Method::GET, "/api/settings"));
         assert!(ok(Method::GET, "/api/library/search"));
         assert!(ok(Method::POST, "/api/documents"));
@@ -452,6 +456,7 @@ mod tests {
         assert!(!ok(Method::DELETE, "/api/lan/devices/x"));
         assert!(!ok(Method::POST, "/api/library/search"));
         assert!(!ok(Method::GET, "/api/chatsx"));
+        assert!(!ok(Method::GET, "/api/notesx"));
         assert!(!ok(Method::GET, "/api/transcribe"));
         assert!(!ok(Method::GET, "/api/unknown"));
     }

@@ -11,6 +11,8 @@ import type {
   DocumentInfo,
   LanStatus,
   Message,
+  Note,
+  NoteInfo,
   PairedDevice,
   PackInfo,
   SearchHit,
@@ -102,6 +104,14 @@ export const api = {
   renameChat: (id: string, title: string) => request<Chat>('PATCH', `/api/chats/${enc(id)}`, { title }),
   deleteChat: (id: string) => request<void>('DELETE', `/api/chats/${enc(id)}`),
   messages: (id: string) => request<Message[]>('GET', `/api/chats/${enc(id)}/messages`),
+
+  notes: (q = '', signal?: AbortSignal) =>
+    request<NoteInfo[]>('GET', q.trim() ? `/api/notes?q=${enc(q.trim())}` : '/api/notes', undefined, signal),
+  note: (id: string) => request<Note>('GET', `/api/notes/${enc(id)}`),
+  createNote: (title?: string, body?: string) => request<Note>('POST', '/api/notes', { title, body }),
+  updateNote: (id: string, patch: { title?: string; body?: string }) =>
+    request<Note>('PATCH', `/api/notes/${enc(id)}`, patch),
+  deleteNote: (id: string) => request<void>('DELETE', `/api/notes/${enc(id)}`),
 
   getSettings: () => request<Settings>('GET', '/api/settings'),
   putSettings: (s: Settings) => request<Settings>('PUT', '/api/settings', s),

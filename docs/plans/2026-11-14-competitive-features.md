@@ -137,7 +137,8 @@ Depends on: nothing. Branch: `worktree-agent-af9a8b52acbff7577`
 
 - [x] G1. Decision record: encryption design. Default: optional passphrase lock; Argon2id key derivation; XChaCha20-Poly1305 or AES-256-GCM from RustCrypto (pure Rust, not a TLS crate; check `cargo deny`); encrypt message content, chat titles, notes and pins at the field level so SQLite WAL and small writes still work. No recovery: a lost passphrase loses the data, said plainly in the UI. Uploaded documents: decide whether they are covered (their search index holds plain text).
   _`docs/decisions/2026-11-14-encrypted-chats-and-notes.md`: Argon2id 128 MiB, 3 passes, 1 lane (140 ms on an M3 Max, about 0.5 to 1 s expected on the baseline); XChaCha20-Poly1305 per field with row-bound associated data; random data key wrapped by the passphrase key (the wrapped key is the check value); chat titles, message text, sources, places, notes and the whole pins file sealed; uploaded documents not covered, said in the UI._
-- [ ] G2. Notes: a simple notes page (create, edit, delete, search titles), stored on the stick.
+- [x] G2. Notes: a simple notes page (create, edit, delete, search titles), stored on the stick.
+  _`notes` table (migration 4) in `data/prepstick.sqlite`, `crates/server/src/notes.rs` (`/api/notes`, phones allowed), `ui/src/pages/NotesPage.svelte` (`#/notes/<id>`, list plus editor, saves 1.2 s after typing stops, one pane on phones); tests `notes_crud_search_and_limits`, `db::tests::notes_crud_and_title_search`; checked in Chrome on a temp stick._
 - [ ] G3. Lock flow: set, change, remove passphrase; unlock screen at start; auto-lock after idle; migrate existing plain data on first set.
 - [ ] G4. Tests: wrong passphrase, migration, change passphrase, data unreadable on disk without the key.
 

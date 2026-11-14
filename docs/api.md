@@ -113,6 +113,16 @@ In an emergency with no internet, people must be able to find stored material fa
 
 Library crate (owner: library agent): `articles.category` column filled from the `category:` front matter key (and the pack builder's own grouping, e.g. MedlinePlus health topic groups, FEMA manual title, "Medicines" for DailyMed); `Library::categories(pack: Option<&str>) -> Result<Vec<CategoryInfo { pack, name, article_count }>>`, `Library::list_articles(&ArticleQuery { pack, category, letter, title_prefix, offset, limit }) -> Result<ArticlePage { total, articles: Vec<ArticleInfo> }>`, `Library::letter_counts(pack, category) -> Result<BTreeMap<String, u64>>`. `ArticleInfo` gains `category: Option<String>`.
 
+### Notes
+Plain text notes the user writes, stored on the stick in `data/prepstick.sqlite` (table `notes`). Sealed with the chats when the passphrase lock is set (see "Passphrase lock").
+
+- `GET /api/notes?q=<words>` → `[{ "id", "title", "created_at", "updated_at" }]`, last changed first, without the text. With `q`, only notes whose title contains every word (case-insensitive). Search covers titles only.
+- `POST /api/notes` body `{ "title"?, "body"? }` (or no body) → `Note` = `{ "id", "title", "body", "created_at", "updated_at" }`. An empty title is saved as "Untitled note".
+- `GET /api/notes/{id}` → `Note`; `404` for an unknown id.
+- `PATCH /api/notes/{id}` body with `title`, `body`, or both → `Note`.
+- `DELETE /api/notes/{id}` → `204`.
+- Limits: title up to 200 characters (control characters become spaces), text up to 200,000 characters; over that is `400 bad_request`. The UI saves 1.2 s after the last key press and when a field loses focus, so typing does not write to the stick on every key.
+
 ### Documents (user files)
 - `GET /api/documents` → `[DocumentInfo]`.
 - `POST /api/documents` multipart, field `file` (PDF, .txt, .md; max 50 MB) → `DocumentInfo`. The server copies it into `data/documents/` and indexes it. Over 50 MB: `413 too_large`. Other file types: `415 unsupported_type`. A name already in use is saved as `name (2).ext`.
@@ -167,6 +177,7 @@ Permission split (`auth::lan_allowed`, decision `2026-11-14-lan-allow-list.md`).
 | `GET /api/status`, `GET /api/about`, `GET /api/settings` | yes | yes |
 | `POST /api/heartbeat` | yes | yes (own deadline) |
 | `/api/chats` and everything under it | yes | yes |
+| `/api/notes` and everything under it | yes | yes |
 | `GET` under `/api/library`, `/api/maps`, `/maps` | yes | yes |
 | `/api/documents` and `/api/documents/{id}` | yes | yes |
 | `/api/maps/pins`, `/api/maps/pins/{id}`, `/api/maps/here` | yes | yes |
@@ -184,4 +195,4 @@ Heartbeats from a phone set that phone's own deadline. Prep Stick quits when the
 Device tokens are 32 random bytes (hex). `data/devices.json` keeps only their SHA-256, with id, name, `created_at`, `last_seen` (written at most hourly).
 
 ### UI routes
-The SPA uses hash routes so the server only serves `/`: `#/chat/<id>`, `#/library` (and `#/library?q=<query>`), `#/library/browse?pack=<id>&category=<name>&letter=<A-Z or %23>&title=<prefix>&all=1` (browse; `pack=documents` for the user's files; `all=1` lists a whole pack A to Z instead of its categories; the id `browse` is reserved), `#/library/<id>?p=<passage>`, `#/documents`, `#/map` (and `#/map?lat=<lat>&lon=<lon>&z=<zoom>&name=<label>` to open the map at a place with a marker), `#/settings`, `#/about`. Rendered `prep://library/<id>#<passage>` links are rewritten to `#/library/<id>?p=<passage>`.
+The SPA uses hash routes so the server only serves `/`: `#/chat/<id>`, `#/library` (and `#/library?q=<query>`), `#/library/browse?pack=<id>&category=<name>&letter=<A-Z or %23>&title=<prefix>&all=1` (browse; `pack=documents` for the user's files; `all=1` lists a whole pack A to Z instead of its categories; the id `browse` is reserved), `#/library/<id>?p=<passage>`, `#/notes` (and `#/notes/<id>` for one note), `#/documents`, `#/map` (and `#/map?lat=<lat>&lon=<lon>&z=<zoom>&name=<label>` to open the map at a place with a marker), `#/settings`, `#/about`. Rendered `prep://library/<id>#<passage>` links are rewritten to `#/library/<id>?p=<passage>`.

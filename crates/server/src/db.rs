@@ -95,6 +95,15 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN verification TEXT;
      ALTER TABLE messages ADD COLUMN attempts INTEGER;
      ALTER TABLE messages ADD COLUMN high_risk INTEGER NOT NULL DEFAULT 0;",
+    // 4: notes.
+    "CREATE TABLE notes (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE INDEX notes_updated ON notes(updated_at);",
 ];
 
 impl Db {
@@ -362,6 +371,130 @@ pub fn make_title(text: &str) -> String {
     format!("{}...", cut.trim_end())
 }
 
+// ---------- notes ----------
+
+pub const DEFAULT_NOTE_TITLE: &str = "Untitled note";
+
+/// A note without its text (the list).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NoteInfo {
+    pub id: String,
+    pub title: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Note {
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Notes, newest change first. With `query`, only titles that contain every word of
+/// it (case-insensitive). Filtering happens here, not in SQL, so it works the same
+/// when titles are sealed.
+pub fn list_notes(c: &Connection, query: Option<&str>) -> rusqlite::Result<Vec<NoteInfo>> {
+    let mut st = c.prepare(
+        "SELECT id, title, created_at, updated_at FROM notes
+         ORDER BY updated_at DESC, rowid DESC",
+    )?;
+    let all = st
+        .query_map([], |r| {
+            Ok(NoteInfo {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                created_at: r.get(2)?,
+                updated_at: r.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let words: Vec<String> = query
+        .unwrap_or("")
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect();
+    if words.is_empty() {
+        return Ok(all);
+    }
+    Ok(all
+        .into_iter()
+        .filter(|n| {
+            let t = n.title.to_lowercase();
+            words.iter().all(|w| t.contains(w.as_str()))
+        })
+        .collect())
+}
+
+pub fn get_note(c: &Connection, id: &str) -> rusqlite::Result<Option<Note>> {
+    c.query_row(
+        "SELECT id, title, body, created_at, updated_at FROM notes WHERE id = ?1",
+        [id],
+        |r| {
+            Ok(Note {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                body: r.get(2)?,
+                created_at: r.get(3)?,
+                updated_at: r.get(4)?,
+            })
+        },
+    )
+    .optional()
+}
+
+pub fn create_note(c: &Connection, title: &str, body: &str) -> rusqlite::Result<Note> {
+    let t = now();
+    let note = Note {
+        id: format!("note-{}", new_id()),
+        title: title.to_string(),
+        body: body.to_string(),
+        created_at: t.clone(),
+        updated_at: t,
+    };
+    c.execute(
+        "INSERT INTO notes (id, title, body, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            note.id,
+            note.title,
+            note.body,
+            note.created_at,
+            note.updated_at
+        ],
+    )?;
+    Ok(note)
+}
+
+/// Change the title, the text, or both. `Ok(None)` for an unknown id.
+pub fn update_note(
+    c: &Connection,
+    id: &str,
+    title: Option<&str>,
+    body: Option<&str>,
+) -> rusqlite::Result<Option<Note>> {
+    let Some(mut note) = get_note(c, id)? else {
+        return Ok(None);
+    };
+    if let Some(t) = title {
+        note.title = t.to_string();
+    }
+    if let Some(b) = body {
+        note.body = b.to_string();
+    }
+    note.updated_at = now();
+    c.execute(
+        "UPDATE notes SET title = ?2, body = ?3, updated_at = ?4 WHERE id = ?1",
+        params![note.id, note.title, note.body, note.updated_at],
+    )?;
+    Ok(Some(note))
+}
+
+pub fn delete_note(c: &Connection, id: &str) -> rusqlite::Result<bool> {
+    Ok(c.execute("DELETE FROM notes WHERE id = ?1", [id])? > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,6 +590,40 @@ mod tests {
         assert_eq!(json["high_risk"], true);
         // A version 1 answer has no self-check result.
         assert!(old[0].verification.is_none() && !old[0].high_risk);
+    }
+
+    #[test]
+    fn notes_crud_and_title_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("app.sqlite")).unwrap();
+        let a = db
+            .with(|c| create_note(c, "Water plan", "Two gallons a day"))
+            .unwrap();
+        db.with(|c| create_note(c, "Radio frequencies", ""))
+            .unwrap();
+        let all = db.with(|c| list_notes(c, None)).unwrap();
+        assert_eq!(all.len(), 2);
+        let hits = db.with(|c| list_notes(c, Some("WATER"))).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, a.id);
+        assert!(
+            db.with(|c| list_notes(c, Some("plan radio")))
+                .unwrap()
+                .is_empty()
+        );
+        let got = db
+            .with(|c| update_note(c, &a.id, None, Some("Three gallons a day")))
+            .unwrap()
+            .unwrap();
+        assert_eq!(got.title, "Water plan");
+        assert_eq!(got.body, "Three gallons a day");
+        assert!(
+            db.with(|c| update_note(c, "nope", Some("x"), None))
+                .unwrap()
+                .is_none()
+        );
+        assert!(db.with(|c| delete_note(c, &a.id)).unwrap());
+        assert!(db.with(|c| get_note(c, &a.id)).unwrap().is_none());
     }
 
     #[test]

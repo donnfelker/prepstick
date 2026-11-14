@@ -98,7 +98,8 @@ Depends on: nothing. Branch: `worktree-agent-acd00f2837b19576e`
   _`ui/public/manifest.webmanifest`, `icon.svg`, `icon-192.png`, `icon-512.png` (also maskable), `apple-touch-icon.png`; links in `ui/index.html`; no service worker. Test `home_screen_manifest_loads_before_pairing`. Decision `2026-11-14-phone-home-screen-no-service-worker.md` (iOS home screen app may need a second pairing; Android makes a shortcut over HTTP)._
 - [x] C6. Firewall notes per OS in `packaging/README.txt` (Windows and macOS will prompt).
   _New section "Using Prep Stick on a phone" in `packaging/README.txt`: Windows alert (Private only, Public network profile), macOS incoming-connections prompt and how to undo Deny, Linux ufw/firewalld for port 47474, guest Wi-Fi isolation._
-- [ ] C7. Tests: pairing flow, expired code, revoked device, LAN client blocked from admin routes, loopback unaffected. Manual test on a real phone added to `docs/needs-donn.md`.
+- [x] C7. Tests: pairing flow, expired code, revoked device, LAN client blocked from admin routes, loopback unaffected. Manual test on a real phone added to `docs/needs-donn.md`.
+  _`crates/server/tests/lan.rs` (14 tests, one ignored manual hold on the real address): pairing, wrong and expired codes, rate limit, Host/Origin/CSRF, revoke incl. a live answer stream cut, admin routes blocked, loopback unaffected, phone heartbeats, manifest. Real LAN checked on this Mac (192.168.40.137:47474) with curl and headless Chrome. Real-phone steps in `docs/needs-donn.md`._
 
 ## Workstream D: Original pages with pictures
 

@@ -34,12 +34,20 @@ impl H {
     }
 
     async fn in_dir(dir: tempfile::TempDir, options: &mut ServerOptions) -> Self {
+        Self::with_engine(dir, options, "http://127.0.0.1:9".into()).await
+    }
+
+    async fn with_engine(
+        dir: tempfile::TempDir,
+        options: &mut ServerOptions,
+        engine_url: String,
+    ) -> Self {
         options.lan_port = 0;
         options.lan_addresses = Some(vec![Ipv4Addr::LOCALHOST]);
         let (etx, erx) = watch::channel(EngineState::Ready {
             model_id: "m".into(),
             backend: EngineBackend::CpuAvx2,
-            base_url: "http://127.0.0.1:9".into(),
+            base_url: engine_url,
         });
         let (ctx, crx) = mpsc::channel(8);
         let config = AppConfig {
@@ -617,6 +625,103 @@ async fn phones_cannot_reach_computer_only_routes() {
     let (s, _) = read(r.send().await.unwrap()).await;
     assert_eq!(s, 403);
     assert!(h.control.try_recv().is_err());
+}
+
+/// An engine that sends one word of an answer and then never finishes.
+async fn endless_engine() -> String {
+    async fn completions() -> axum::response::Response {
+        use axum::response::IntoResponse;
+        use axum::response::sse::{Event, Sse};
+        let first = json!({ "choices": [{ "index": 0, "delta": { "content": "Boil " }, "finish_reason": null }] });
+        let stream = futures::stream::iter([Ok::<_, std::convert::Infallible>(
+            Event::default().data(first.to_string()),
+        )])
+        .chain(futures::stream::pending());
+        Sse::new(stream).into_response()
+    }
+    use futures::StreamExt;
+    let app = axum::Router::new().route("/v1/chat/completions", axum::routing::post(completions));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    url
+}
+
+#[tokio::test]
+async fn revoking_a_phone_cuts_its_answer_stream() {
+    use futures::StreamExt;
+    let engine = endless_engine().await;
+    let dir = tempfile::tempdir().unwrap();
+    let h = H::with_engine(dir, &mut ServerOptions::default(), engine).await;
+    let lan = h.enable().await;
+    let token = h.paired(&lan).await;
+    let (_, st) = h.local(Method::GET, "/api/lan", None).await;
+    let id = st["devices"][0]["id"].as_str().unwrap().to_string();
+
+    let (s, chat) = read(
+        h.phone(&lan, Method::POST, "/api/chats", Some(&token))
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(s, 200);
+    let chat_id = chat["id"].as_str().unwrap();
+    let resp = h
+        .phone(
+            &lan,
+            Method::POST,
+            &format!("/api/chats/{chat_id}/messages"),
+            Some(&token),
+        )
+        .json(&json!({ "content": "How do I make water safe?" }))
+        .timeout(Duration::from_secs(30))
+        .send();
+    let resp = tokio::time::timeout(Duration::from_secs(5), resp)
+        .await
+        .expect("stream headers")
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+    let mut body = resp.bytes_stream();
+    // Read until the answer has started.
+    let mut seen = String::new();
+    let started = tokio::time::timeout(Duration::from_secs(5), async {
+        while !seen.contains("event: message") {
+            let Some(Ok(next)) = body.next().await else {
+                break;
+            };
+            seen.push_str(&String::from_utf8_lossy(&next));
+        }
+    })
+    .await;
+    assert!(started.is_ok(), "no answer stream: {seen:?}");
+    // The engine never finishes, so the stream stays open on its own.
+    let quiet = tokio::time::timeout(Duration::from_millis(500), async {
+        loop {
+            match body.next().await {
+                Some(Ok(_)) => continue,
+                other => return other.is_none(),
+            }
+        }
+    })
+    .await;
+    assert!(quiet.is_err(), "the stream ended before the revoke");
+
+    let (s, _) = h
+        .local(Method::DELETE, &format!("/api/lan/devices/{id}"), None)
+        .await;
+    assert_eq!(s, 204);
+    // The stream ends at once instead of waiting for the engine.
+    let ended = tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(chunk) = body.next().await {
+            if chunk.is_err() {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the answer stream kept going after revoke");
 }
 
 #[tokio::test]

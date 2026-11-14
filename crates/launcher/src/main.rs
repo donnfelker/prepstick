@@ -19,6 +19,7 @@ mod model_cache;
 mod procguard;
 mod profile;
 mod selection;
+mod speech;
 
 use std::process::ExitCode;
 

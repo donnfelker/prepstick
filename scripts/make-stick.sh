@@ -8,8 +8,11 @@
 #   start-linux.sh              Linux launcher (copies to ~/.cache/prepstick/, then runs)
 #   README.txt
 #   bin/windows-x64/engine-*/   llama-server.exe + DLLs + VC++ runtime DLLs (app-local)
+#                               engine-speech/: whisper-server.exe (voice input) + VCOMP140.DLL
 #   bin/linux-x64/              prepstick, VERSION, Prep_Stick.AppImage, engine-*/ (+ libgomp)
+#                               (engine-speech/ holds whisper-server)
 #   models/manifest.json + *.gguf (chat models, their vision projectors, the embedding model)
+#                               + ggml-base.en.bin (speech model for voice input)
 #   library/  maps/  licenses/  data/
 #   SHA256SUMS                  every file above except data/, for checking a flashed stick
 #
@@ -28,7 +31,10 @@
 #                            are all included (release builds)
 # Sources:
 #   --engines DIR            folder holding bin/<platform>/engine-*/   (default: dev-stick)
-#   --vcruntime DIR          MSVCP140.dll, VCRUNTIME140.dll, VCRUNTIME140_1.dll
+#                            engine-speech/ is the speech engine (scripts/fetch-speech.sh);
+#                            without it a platform has no voice input
+#   --vcruntime DIR          MSVCP140.dll, VCRUNTIME140.dll, VCRUNTIME140_1.dll, and
+#                            VCOMP140.DLL for engine-speech
 #                            (default: packaging/windows/vcruntime; scripts/fetch-vcruntime.sh)
 #   --models DIR             folder holding manifest.json and the GGUFs (default: dev-stick/models)
 #   --library DIR            default: dev-stick/library if it exists
@@ -200,6 +206,9 @@ for e in kept:
 if m.get("embedding"):
     # Not a chat model, so not gated: it only ranks library passages.
     print(f"   {m['embedding']['id']}: included (embedding model for hybrid search)")
+if m.get("speech"):
+    # Not a chat model, so not gated: it only turns speech into text the user checks.
+    print(f"   {m['speech']['id']}: included (speech model for voice input)")
 json.dump(m, open(out, "w"), indent=2)
 PY
 while IFS=$'\t' read -r file size sha; do
@@ -224,7 +233,7 @@ m=json.load(open(sys.argv[1]))
 assert m.get("version")==1, "manifest version must be 1"
 # Vision projectors ride with their chat model: a model left off takes its projector with it.
 files = m["models"] + [e["mmproj"] for e in m["models"] if e.get("mmproj")]
-files += [m["embedding"]] if m.get("embedding") else []
+files += [m[k] for k in ("embedding", "speech") if m.get(k)]
 for e in files:
     assert re.fullmatch(r"[0-9a-f]{64}", e["sha256"]), "bad sha256 for "+e["file"]
     assert "/" not in e["file"] and "\\" not in e["file"], "model file must be a plain name"
@@ -396,6 +405,12 @@ if [[ -n "$BIN_MAC_ARM$BIN_MAC_X64" ]]; then
     [[ -x "$ENG_X64/llama-server" ]] || die "no x86_64 engine at $ENG_X64 (scripts/fetch-engine.sh macos-x64)"
     args+=(--bin-x64 "$BIN_MAC_X64" --engine-x64 "$ENG_X64")
   fi
+  # Speech engine: one universal static binary (scripts/fetch-speech.sh macos).
+  if [[ -x "$ENGINES/bin/macos/engine-speech/whisper-server" ]]; then
+    args+=(--speech "$ENGINES/bin/macos/engine-speech")
+  else
+    log "   no speech engine at $ENGINES/bin/macos/engine-speech (scripts/fetch-speech.sh macos): no voice input on macOS"
+  fi
   "$PKG/macos/make-app.sh" "${args[@]}"
   if [[ -n "$BIN_MAC_ARM" && -n "$BIN_MAC_X64" ]]; then INCLUDED+=(macos-universal); else INCLUDED+=(macos-single-arch); fi
 else
@@ -418,7 +433,8 @@ if [[ -n "$BIN_LINUX" ]]; then
     copy_dir "$d" "$L/$(basename "$d")"; found=1
   done
   [[ "$found" == 1 ]] || die "no Linux engines under $ENGINES/bin/linux-x64 (scripts/fetch-engine.sh linux-cpu linux-vulkan)"
-  chmod 755 "$L"/engine-*/llama-server "$L"/engine-*/llama-bench 2>/dev/null || true
+  chmod 755 "$L"/engine-*/llama-server "$L"/engine-*/llama-bench "$L"/engine-*/whisper-server 2>/dev/null || true
+  [[ -d "$L/engine-speech" ]] || log "   no engine-speech (scripts/fetch-speech.sh linux-x64): no voice input on Linux"
   "${CP[@]}" "$PKG/linux/start-linux.sh" "$OUT/start-linux.sh"; chmod 755 "$OUT/start-linux.sh"
   if [[ -n "$APPIMAGE" ]]; then
     "${CP[@]}" "$APPIMAGE" "$L/Prep_Stick.AppImage"; chmod 755 "$L/Prep_Stick.AppImage"
@@ -451,6 +467,13 @@ if [[ -n "$BIN_WIN" ]]; then
       "${CP[@]}" "$VCRT/$n" "$W/$(basename "$d")/$n"
     done
   done
+  # whisper.cpp's ggml-cpu DLLs also import the MSVC OpenMP runtime.
+  if [[ -d "$W/engine-speech" ]]; then
+    [[ -f "$VCRT/VCOMP140.DLL" ]] || die "no VCOMP140.DLL in $VCRT (engine-speech needs it). Run scripts/fetch-vcruntime.sh"
+    "${CP[@]}" "$VCRT/VCOMP140.DLL" "$W/engine-speech/VCOMP140.DLL"
+  else
+    log "   no engine-speech (scripts/fetch-speech.sh windows-x64): no voice input on Windows"
+  fi
   [[ "$found" == 1 ]] || die "no Windows engines under $ENGINES/bin/windows-x64 (scripts/fetch-engine.sh windows-cpu windows-vulkan)"
   INCLUDED+=(windows)
 else
@@ -461,7 +484,8 @@ fi
 # Packed or self-extracting executables look like malware to antivirus scanners. Nothing
 # in the pipeline packs (no UPX); this check makes sure nothing slips in.
 UPX_FILES=(--include='*.exe' --include='*.dll' --include='*.so' --include='*.so.*' --include='*.dylib'
-  --include='*.AppImage' --include='prepstick' --include='llama-server' --include='llama-bench')
+  --include='*.AppImage' --include='prepstick' --include='llama-server' --include='llama-bench'
+  --include='whisper-server')
 packed="$(grep -rl "${UPX_FILES[@]}" -e 'UPX!' "$OUT" 2>/dev/null | head -3 || true)"
 [[ -z "$packed" ]] || die "a UPX-packed binary is in the image: $packed"
 

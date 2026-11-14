@@ -26,6 +26,7 @@ use crate::model_cache;
 use crate::procguard;
 use crate::profile;
 use crate::selection;
+use crate::speech;
 
 pub const MSG_CHECKING: &str = "Checking model files";
 pub const MSG_COPYING: &str = "Copying the model to this computer";
@@ -507,6 +508,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
     };
     procguard::kill_stale(&profile.data.dir.join("engine.pid"));
     procguard::kill_stale(&profile.data.dir.join(EMBED_PID_FILE));
+    procguard::kill_stale(&profile.data.dir.join(speech::PID_FILE));
 
     let (host, accel) = tokio::task::spawn_blocking(hardware::detect)
         .await
@@ -571,6 +573,44 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         .as_ref()
         .map(|_| watch::channel(EngineState::NotStarted));
 
+    // Voice input: offered when the stick has the speech model and an engine for this
+    // computer; the engine itself starts on first use (`speech.rs`).
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    let speech_manager = manifest
+        .as_ref()
+        .and_then(|m| {
+            speech::SpeechConfig::available(m.speech.as_ref(), &paths, exe_dir.as_deref())
+        })
+        .map(|(entry, model_path, candidates)| {
+            tracing::info!(model = entry.id, "voice input available");
+            let log = logging::open_shared(
+                &profile.data.logs().join("speech-engine.log"),
+                logging::ENGINE_LOG_CAP,
+            )
+            .map_err(|e| tracing::warn!("cannot open speech-engine.log: {e}"))
+            .ok();
+            speech::SpeechManager::new(speech::SpeechConfig {
+                entry,
+                model_path,
+                candidates,
+                hash_cache: profile.data.dir.join(integrity::CACHE_FILE),
+                pid_file: profile.data.dir.join(speech::PID_FILE),
+                log,
+                device: speech::device_for(&host.os, &host.arch),
+                threads: speech::threads_for(
+                    std::thread::available_parallelism().map_or(4, |n| n.get()),
+                ),
+                idle: speech::IDLE_STOP,
+                health_timeout: speech::HEALTH_TIMEOUT,
+                request_timeout: speech::REQUEST_TIMEOUT,
+            })
+        });
+    let speech_watch = speech_manager
+        .clone()
+        .map(|m| tokio::spawn(m.run_idle_watch()));
+
     let token = session_token();
     let token_for_embed = token.clone();
     let server = prepstick_server::start(AppConfig {
@@ -584,6 +624,9 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         engine: state_rx,
         embedding: embed_channel.as_ref().map(|(_, rx)| rx.clone()),
         control: control_tx,
+        speech: speech_manager
+            .clone()
+            .map(|m| m as Arc<dyn prepstick_common::speech::SpeechService>),
         port: cli.port,
     })
     .await
@@ -710,6 +753,12 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
     {
         tracing::warn!("search model task did not stop within 10 s");
     }
+    if let Some(m) = &speech_manager {
+        m.shutdown().await;
+    }
+    if let Some(task) = speech_watch {
+        let _ = task.await;
+    }
     state_tx.send_replace(EngineState::NotStarted);
     if let Err(e) = server.shutdown().await {
         tracing::warn!("app server shutdown: {e}");
@@ -751,6 +800,7 @@ mod tests {
                 repair_url: String::new(),
                 models: vec![],
                 embedding: None,
+                speech: None,
             },
             order: vec![],
             forced: None,

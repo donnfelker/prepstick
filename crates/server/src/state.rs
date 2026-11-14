@@ -26,6 +26,8 @@ pub struct AppState {
     pub manifest: Option<Manifest>,
     pub engine: watch::Receiver<EngineState>,
     pub control: mpsc::Sender<ControlEvent>,
+    /// Voice input (`transcribe`); `None` when there is no speech engine.
+    pub speech: Option<Arc<dyn prepstick_common::speech::SpeechService>>,
     pub db: Arc<Db>,
     pub settings: Mutex<Settings>,
     pub library: Option<Arc<dyn LibraryBackend>>,

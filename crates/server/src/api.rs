@@ -88,6 +88,10 @@ pub async fn status(State(state): S, Extension(client): Extension<Client>) -> Js
         "maps": crate::maps_api::status(&state),
         "lan": crate::lan_api::status_brief(&state, &client),
         "lock": crate::lock_api::status_brief(&state),
+        "speech": match &state.speech {
+            Some(s) => json!({ "available": true, "engine": s.state() }),
+            None => json!({ "available": false }),
+        },
     }))
 }
 

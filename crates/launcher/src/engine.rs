@@ -374,7 +374,7 @@ fn loading(model: &ModelEntry, progress: Option<f32>, message: &str) -> EngineSt
     }
 }
 
-fn log_line(log: &Option<SharedLog>, line: &str) {
+pub(crate) fn log_line(log: &Option<SharedLog>, line: &str) {
     match log {
         Some(l) => append_line(l, line),
         None => tracing::debug!(target: "engine", "{line}"),
@@ -383,7 +383,7 @@ fn log_line(log: &Option<SharedLog>, line: &str) {
 
 /// Copy a child stream to the engine log line by line. Bytes that are not UTF-8 are
 /// replaced, and reading never stops early, so the child never blocks on a full pipe.
-fn pump(stream: impl AsyncRead + Unpin + Send + 'static, log: Option<SharedLog>) {
+pub(crate) fn pump(stream: impl AsyncRead + Unpin + Send + 'static, log: Option<SharedLog>) {
     tokio::spawn(async move {
         let mut reader = BufReader::new(stream);
         let mut buf = Vec::new();
@@ -400,7 +400,7 @@ fn pump(stream: impl AsyncRead + Unpin + Send + 'static, log: Option<SharedLog>)
     });
 }
 
-fn health_client() -> reqwest::Client {
+pub(crate) fn health_client() -> reqwest::Client {
     reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(2))

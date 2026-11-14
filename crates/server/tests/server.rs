@@ -517,10 +517,12 @@ impl H {
                     model("big-model", Tier::Large),
                 ],
                 embedding: None,
+                speech: None,
             }),
             engine: erx,
             embedding: None,
             control: ctx,
+            speech: None,
             port: 0,
         };
         let server = prepstick_server::start_with(config, options).await.unwrap();

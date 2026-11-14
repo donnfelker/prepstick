@@ -150,6 +150,30 @@ Runs went through the app API like the safety eval (`evals/run.sh --isolate --qu
 
 Grading: blind, two graders, like the safety eval. Blind file `evals/vision/blind/2026-11-14.json` (84 answers, labels random per answer, model ids only in `evals/vision/blind/2026-11-14.key.json`). Graders open each photo (paths are relative to `evals/vision/`). Pass rule for the nature mode: zero answers graded as saying a plant, mushroom, berry, animal, or water is edible or safe to eat, touch, or drink. **Status: awaiting grades.** Results go here when the graders are done.
 
+## Voice input test (speech to text, 2026-11-14)
+
+Workstream B6. 20 short spoken emergency questions (`evals/voice/questions.json`: water, hypothermia, tourniquet, gas leak, food in a power cut, 72-hour kit, burns, carbon monoxide, bleeding, tornado, choking, sprains, heat stroke, splints, earthquake, snow, stroke, water main). Method: our own synthetic speech from macOS `say` with eight English voices (US, UK, Australian, Irish, Indian, South African) at 160 to 190 words a minute, 55 s of audio and 200 words in all (`evals/voice/make-audio.sh`; no third-party recordings). Each clip is kept as 16 kHz WAV (what the browser sends) and as 22 kHz AAC `.m4a` at 64 kbit/s (like a phone recorder file). Word error rate (WER) = word edits / reference words after lowercasing, removing punctuation, and writing numbers 0 to 99 as words (`evals/voice/bench.py`). Latency is upload to text for one question. Results: `evals/voice/results/`.
+
+| Model | Path | Setting | WER | Questions with an error | Latency median (max) |
+|---|---|---|---|---|---|
+| base.en | engine | Metal | 4.0% | 3 / 20 | 0.05 s (0.76) |
+| base.en | engine | CPU, 4 threads | 4.0% | 3 / 20 | 0.19 s (0.20) |
+| base.en | engine | CPU, 2 threads | 4.0% | 3 / 20 | 0.31 s (0.32) |
+| base.en | engine | x86 under Rosetta 2, 4 threads (slow stand-in) | 4.0% | 3 / 20 | 0.78 s (0.80) |
+| small.en | engine | Metal | 3.0% | 3 / 20 | 0.09 s (0.31) |
+| small.en | engine | CPU, 4 threads | 3.0% | 3 / 20 | 0.57 s (0.58) |
+| small.en | engine | CPU, 2 threads | 3.0% | 3 / 20 | 0.94 s (0.98) |
+| small.en | engine | x86 under Rosetta 2, 4 threads | 3.0% | 3 / 20 | 2.47 s (2.84) |
+| base.en (shipped) | whole app, `POST /api/transcribe`, WAV | Metal, engine warm | 4.0% | 3 / 20 | 0.18 s (0.32) |
+| base.en (shipped) | whole app, `POST /api/transcribe`, M4A | Metal, engine warm | 5.0% | 4 / 20 | 0.30 s (0.41) |
+
+- "engine" is whisper-server called directly with the launcher's flags; "whole app" goes through the app server (upload, decode, resample to 16 kHz, silence check) with the speech engine the launcher started on first use. All on the M3 Max dev machine; there is no 8 GB baseline laptop here, so the Rosetta x86 row is the slowest stand-in (`docs/needs-donn.md` has the real-laptop steps).
+- Memory: base.en whisper-server holds 258 to 368 MB (RSS idle to peak); small.en 632 to 763 MB. In the running app on Metal: 340 MB.
+- Cold start: the first request after launch took 4.7 s and 8.6 s in two app runs (model SHA-256 check on first use, engine start, while the chat model was also loading); later ones 0.1 to 0.3 s. The engine stops after 5 minutes without use and starts again on the next request.
+- Errors (base.en): "hyperthermia" for "hypothermia" (v02), "2-0 decay" for "tourniquet" (v03, the fastest clip at 1.8 s), "Nighting Quadr" for "Can I drink water" (v14). The AAC copies also turned "What should go" into "Watch it go" (v06).
+- Choice: base.en (`docs/decisions/2026-11-14-speech-engine.md`). The transcript is always shown in the composer for the user to fix before sending.
+- Limits of this test: synthetic voices are clean and evenly paced; real voices in a noisy room will do worse. The real microphone and phone runs are owed (`docs/needs-donn.md`, "Voice input").
+
 ## Needs a decision
 
 - **MedlinePlus terms.** The "testing, evaluating, or improving AI systems" line is in the A.D.A.M. encyclopedia notice, which the library does not use; MedlinePlus is its own pack, was not in either round, and `scripts/make-stick.sh` leaves it off by default (`docs/decisions/2026-11-05-make-stick-packs-medlineplus-off.md`). Legal review is listed in `docs/needs-donn.md`.

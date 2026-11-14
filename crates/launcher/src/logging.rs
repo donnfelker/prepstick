@@ -105,6 +105,11 @@ pub fn append_line(log: &SharedLog, line: &str) {
 /// Linux (where a terminal user can see it); release Windows builds have no console.
 pub fn init(log_dir: &Path, level: &str) -> Option<PathBuf> {
     let filter = EnvFilter::try_new(level).unwrap_or_else(|_| EnvFilter::new("info"));
+    // The audio decoders (voice input) note every odd chunk of every recording.
+    let filter = match "symphonia=error".parse() {
+        Ok(d) => filter.add_directive(d),
+        Err(_) => filter,
+    };
     let path = log_dir.join("prepstick.log");
     let file = CappedFile::open(&path, APP_LOG_CAP).ok();
     let opened = file.is_some().then(|| path.clone());

@@ -179,10 +179,12 @@ impl H {
                     mmproj: None,
                 }],
                 embedding: None,
+                speech: None,
             }),
             engine: erx,
             embedding: None,
             control: ctx,
+            speech: None,
             port: 0,
         };
         // The real library with no bundled index: chat still offers library tools.

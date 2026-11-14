@@ -47,7 +47,8 @@ done < <(python3 -c '
 import json,sys
 m = json.load(open(sys.argv[1]))
 files = m["models"] + [e["mmproj"] for e in m["models"] if e.get("mmproj")]
-for e in files + ([m["embedding"]] if m.get("embedding") else []):
+files += [m[k] for k in ("embedding", "speech") if m.get(k)]
+for e in files:
     print(e["file"], e["size_bytes"], e["sha256"], sep="\t")
 ' "$MANIFEST")
 echo "   -> $OUT" >&2

@@ -61,6 +61,8 @@ fn needs_unlock(path: &str) -> bool {
                 .is_some_and(|rest| rest.starts_with('/'))
     };
     under("/api/chats")
+        // Dictation goes into a chat, so it waits for the unlock too.
+        || path == "/api/transcribe"
         || under("/api/notes")
         || under("/api/maps/pins")
         || path == "/api/maps/here"

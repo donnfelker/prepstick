@@ -4,6 +4,8 @@
 #   Prep Stick.app/Contents/Info.plist
 #   Prep Stick.app/Contents/MacOS/prepstick              launcher (CFBundleExecutable)
 #   Prep Stick.app/Contents/MacOS/engine-metal/          llama-server, llama-bench, dylibs
+#   Prep Stick.app/Contents/MacOS/engine-speech/         whisper-server (voice input; one
+#                                                        static universal binary, optional)
 #   Prep Stick.app/Contents/Resources/engine/            engine LICENSE (non-code files)
 #   Prep Stick.app/Contents/Resources/AppIcon.icns       icon
 #
@@ -15,6 +17,7 @@
 #   packaging/macos/make-app.sh --out DIR --version X.Y.Z
 #       [--bin-arm64 PATH] [--bin-x64 PATH]
 #       [--engine-arm64 DIR] [--engine-x64 DIR]
+#       [--speech DIR]             folder with whisper-server (scripts/fetch-speech.sh macos)
 #       [--sign IDENTITY]          default "-" (ad hoc). Pass a "Developer ID Application: ..."
 #                                  identity for release builds; adds hardened runtime + timestamp.
 #
@@ -27,7 +30,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OUT=""; VERSION=""; BIN_ARM=""; BIN_X64=""; ENG_ARM=""; ENG_X64=""; SIGN="-"
+OUT=""; VERSION=""; BIN_ARM=""; BIN_X64=""; ENG_ARM=""; ENG_X64=""; SPEECH=""; SIGN="-"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -37,8 +40,9 @@ while [[ $# -gt 0 ]]; do
     --bin-x64) BIN_X64="$2"; shift 2 ;;
     --engine-arm64) ENG_ARM="$2"; shift 2 ;;
     --engine-x64) ENG_X64="$2"; shift 2 ;;
+    --speech) SPEECH="$2"; shift 2 ;;
     --sign) SIGN="$2"; shift 2 ;;
-    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -91,6 +95,17 @@ while IFS= read -r n; do
   fi
 done <<<"$names"
 
+# Speech engine (voice input): code in Contents/MacOS/engine-speech/, its LICENSE beside
+# the engine's in Resources.
+SPEECH_DIR="$MACOS/engine-speech"
+if [[ -n "$SPEECH" ]]; then
+  [[ -x "$SPEECH/whisper-server" ]] || { echo "no whisper-server in $SPEECH" >&2; exit 1; }
+  mkdir -p "$SPEECH_DIR"
+  cp -X "$SPEECH/whisper-server" "$SPEECH_DIR/whisper-server"
+  chmod 755 "$SPEECH_DIR/whisper-server"
+  if [[ -f "$SPEECH/LICENSE" ]]; then cp -X "$SPEECH/LICENSE" "$RES/LICENSE-whisper.cpp"; fi
+fi
+
 # Icon (packaging/icons/make-icons.sh makes it from the SVG)
 if [[ -f "$HERE/AppIcon.icns" ]]; then cp -X "$HERE/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"; fi
 
@@ -104,7 +119,8 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 # (see .github/workflows/release.yml).
 SIGN_ARGS=(--force --sign "$SIGN")
 if [[ "$SIGN" != "-" ]]; then SIGN_ARGS+=(--options runtime --timestamp); fi
-for f in "$ENGINE"/*; do
+for f in "$ENGINE"/* "$SPEECH_DIR"/*; do
+  [[ -f "$f" ]] || continue
   codesign "${SIGN_ARGS[@]}" "$f" 2>/dev/null
 done
 codesign "${SIGN_ARGS[@]}" "$APP" 2>/dev/null
@@ -114,6 +130,7 @@ codesign --verify --strict "$APP"
 find "$APP" \( -name '._*' -o -name '.DS_Store' \) -delete
 
 echo "built $APP" >&2
-for f in "$MACOS/prepstick" "$ENGINE/llama-server"; do
+for f in "$MACOS/prepstick" "$ENGINE/llama-server" "$SPEECH_DIR/whisper-server"; do
+  [[ -f "$f" ]] || continue
   echo "  $(basename "$f"): $(lipo -archs "$f")" >&2
 done

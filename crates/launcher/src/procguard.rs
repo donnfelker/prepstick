@@ -94,7 +94,9 @@ pub fn kill_stale(pid_file: &Path) {
         ProcessRefreshKind::nothing(),
     );
     if let Some(p) = sys.process(pid)
-        && p.name().to_string_lossy().starts_with("llama-server")
+        && ["llama-server", "whisper-server"]
+            .iter()
+            .any(|n| p.name().to_string_lossy().starts_with(n))
     {
         tracing::warn!("stopping a leftover engine from an earlier run (pid {pid})");
         p.kill();

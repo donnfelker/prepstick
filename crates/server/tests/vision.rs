@@ -128,10 +128,12 @@ impl H {
                     mmproj: None,
                 }],
                 embedding: None,
+                speech: None,
             }),
             engine: erx,
             embedding: None,
             control: ctx,
+            speech: None,
             port: 0,
         };
         let options = ServerOptions {

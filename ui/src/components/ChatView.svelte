@@ -84,6 +84,7 @@
       disabled={!ready}
       disabledReason="The model is loading. You can type once it is ready."
       vision={app.vision}
+      voice={app.voice}
       onsend={(t, photos) => {
         stick = true;
         void s.send(t, photos);

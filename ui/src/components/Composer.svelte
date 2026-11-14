@@ -1,12 +1,16 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import Icon from './Icon.svelte';
+  import { api } from '../lib/api';
   import { addPhotos, MAX_PHOTOS, PHOTO_COUNT_ERROR, toJpegDataUrl } from '../lib/photos';
+  import { canRecordLive, clock, fileNameFor, insertTranscript, LiveRecorder, MAX_RECORD_SECONDS, toWav16k } from '../lib/voice';
 
   let {
     streaming,
     disabled = false,
     disabledReason = '',
     vision = false,
+    voice = false,
     onsend,
     onstop,
   }: {
@@ -15,6 +19,8 @@
     disabledReason?: string;
     /** The model can read photos: show the photo buttons. */
     vision?: boolean;
+    /** The speech engine is on this stick: show the microphone. */
+    voice?: boolean;
     onsend: (text: string, photos: string[]) => void;
     onstop: () => void;
   } = $props();
@@ -28,7 +34,104 @@
   let pickInput = $state<HTMLInputElement>();
   let cameraInput = $state<HTMLInputElement>();
 
-  const canSend = $derived(!streaming && !disabled && !preparing && (text.trim().length > 0 || photos.length > 0));
+  // Voice input. On 127.0.0.1 the browser records live; on a phone over Wi-Fi (no secure
+  // context) the phone's own recorder is opened through a file input.
+  const live = canRecordLive();
+  let voiceState = $state<'idle' | 'recording' | 'transcribing'>('idle');
+  let voiceError = $state<string | null>(null);
+  let elapsed = $state(0);
+  let voiceInput = $state<HTMLInputElement>();
+  let recorder: LiveRecorder | null = null;
+  let tick: ReturnType<typeof setInterval> | null = null;
+
+  const canSend = $derived(
+    !streaming && !disabled && !preparing && voiceState === 'idle' && (text.trim().length > 0 || photos.length > 0),
+  );
+
+  function stopTick() {
+    if (tick) clearInterval(tick);
+    tick = null;
+  }
+
+  async function onmic() {
+    voiceError = null;
+    if (voiceState === 'recording') return finishRecording();
+    if (voiceState !== 'idle') return;
+    if (!live) {
+      voiceInput?.click();
+      return;
+    }
+    const r = new LiveRecorder();
+    try {
+      await r.start(() => void finishRecording());
+    } catch (e) {
+      voiceError = e instanceof Error ? e.message : String(e);
+      return;
+    }
+    recorder = r;
+    elapsed = 0;
+    voiceState = 'recording';
+    tick = setInterval(() => {
+      elapsed = (performance.now() - r.startedAt) / 1000;
+    }, 250);
+  }
+
+  async function finishRecording() {
+    const r = recorder;
+    if (!r || voiceState !== 'recording') return;
+    recorder = null;
+    stopTick();
+    voiceState = 'transcribing';
+    const blob = await r.stop();
+    if (!blob) {
+      voiceState = 'idle';
+      voiceError = 'Nothing was recorded. Try again.';
+      return;
+    }
+    await transcribe(blob);
+  }
+
+  function cancelRecording() {
+    recorder?.cancel();
+    recorder = null;
+    stopTick();
+    if (voiceState === 'recording') voiceState = 'idle';
+    ta?.focus();
+  }
+
+  async function onvoicefile(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    voiceError = null;
+    voiceState = 'transcribing';
+    await transcribe(file);
+  }
+
+  /** Recording to text, into the composer. The user reads it and sends it themselves. */
+  async function transcribe(blob: Blob) {
+    try {
+      const wav = await toWav16k(blob);
+      const upload = wav ?? blob;
+      const r = await api.transcribe(upload, fileNameFor(upload));
+      text = insertTranscript(text, r.text);
+      queueMicrotask(() => {
+        resize();
+        ta?.focus();
+        ta?.setSelectionRange(text.length, text.length);
+      });
+    } catch (e) {
+      voiceError = e instanceof Error ? e.message : String(e);
+    } finally {
+      voiceState = 'idle';
+    }
+  }
+
+  onDestroy(() => {
+    recorder?.cancel();
+    stopTick();
+  });
 
   function submit() {
     if (!canSend) return;
@@ -43,6 +146,9 @@
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       submit();
+    } else if (e.key === 'Escape' && voiceState === 'recording') {
+      e.preventDefault();
+      cancelRecording();
     } else if (e.key === 'Escape' && streaming) {
       e.preventDefault();
       onstop();
@@ -99,6 +205,20 @@
     {#if photoError}<p class="small error-text" role="alert">{photoError}</p>{/if}
   </div>
 {/if}
+{#if voice && (voiceState !== 'idle' || voiceError)}
+  <div class="voice-status">
+    {#if voiceState === 'recording'}
+      <p class="small" role="status">
+        <span class="rec-dot" aria-hidden="true"></span>
+        Listening {clock(elapsed)} of {clock(MAX_RECORD_SECONDS)}. Press the microphone again when you are done.
+      </p>
+      <button type="button" class="btn small-btn" onclick={cancelRecording}>Cancel</button>
+    {:else if voiceState === 'transcribing'}
+      <p class="small muted" role="status">Turning speech into text...</p>
+    {/if}
+    {#if voiceError}<p class="small error-text" role="alert">{voiceError}</p>{/if}
+  </div>
+{/if}
 <form
   class="composer"
   onsubmit={(e) => {
@@ -147,6 +267,34 @@
       onclick={() => cameraInput?.click()}
     >
       <Icon name="camera" size={18} />
+    </button>
+  {/if}
+  {#if voice}
+    {#if !live}
+      <!-- No microphone API without a secure context (a phone over Wi-Fi): the phone's own
+           recorder, through a file input, which works on plain http. -->
+      <input
+        bind:this={voiceInput}
+        class="visually-hidden"
+        type="file"
+        accept="audio/*"
+        capture
+        tabindex="-1"
+        aria-hidden="true"
+        onchange={onvoicefile}
+      />
+    {/if}
+    <button
+      type="button"
+      class="btn icon-only mic"
+      class:recording={voiceState === 'recording'}
+      aria-label={voiceState === 'recording' ? 'Stop recording and turn it into text' : 'Speak your question'}
+      aria-pressed={voiceState === 'recording'}
+      title={voiceState === 'recording' ? 'Stop recording' : 'Speak your question'}
+      disabled={(disabled && !streaming) || voiceState === 'transcribing'}
+      onclick={onmic}
+    >
+      <Icon name={voiceState === 'recording' ? 'stop' : 'mic'} size={18} />
     </button>
   {/if}
   <label for="composer-input" class="visually-hidden">Message</label>
@@ -210,6 +358,31 @@
   .stop {
     border-color: var(--text);
   }
+  .mic.recording {
+    border-color: var(--danger, var(--text));
+    color: var(--danger, var(--text));
+  }
+  .voice-status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    margin: 0 0 0.5rem;
+  }
+  .rec-dot {
+    display: inline-block;
+    width: 0.6em;
+    height: 0.6em;
+    margin-right: 0.3em;
+    border-radius: 50%;
+    background: var(--danger, currentColor);
+    vertical-align: 0.05em;
+  }
+  .small-btn {
+    min-height: 32px;
+    padding: 0.2rem 0.7rem;
+    font-size: 0.85rem;
+  }
   .photos {
     display: flex;
     flex-wrap: wrap;
@@ -260,6 +433,21 @@
   @media (max-width: 760px) {
     .keys {
       display: none;
+    }
+  }
+  /* A phone with photo, camera and microphone buttons: the text box gets its own row,
+     the buttons sit under it with Send on the right. */
+  @media (max-width: 520px) {
+    .composer:has(.mic) {
+      flex-wrap: wrap;
+    }
+    .composer:has(.mic) textarea {
+      order: -1;
+      flex-basis: 100%;
+    }
+    .composer:has(.mic) .primary,
+    .composer:has(.mic) .stop {
+      margin-left: auto;
     }
   }
 </style>

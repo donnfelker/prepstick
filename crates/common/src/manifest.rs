@@ -14,6 +14,45 @@ pub struct Manifest {
     /// The embedding model for hybrid search. `None`: keyword search only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embedding: Option<EmbeddingEntry>,
+    /// The speech model for voice input (whisper.cpp `whisper-server`). `None`: no
+    /// voice input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speech: Option<SpeechEntry>,
+}
+
+/// The speech-to-text model the launcher runs on first use of voice input
+/// (`docs/decisions/2026-11-14-speech-engine.md`). Checked like a model file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpeechEntry {
+    /// Stable id, e.g. "whisper-base.en".
+    pub id: String,
+    /// File name inside `models/` (a whisper.cpp ggml `.bin`).
+    pub file: String,
+    /// Lowercase hex SHA-256 of the file.
+    pub sha256: String,
+    pub size_bytes: u64,
+    /// SPDX id, e.g. "MIT".
+    pub license: String,
+    /// Spoken language passed to the engine, e.g. "en".
+    pub language: String,
+}
+
+impl SpeechEntry {
+    /// As a `ModelEntry`, for the launcher's file check.
+    pub fn as_model_entry(&self) -> ModelEntry {
+        ModelEntry {
+            id: self.id.clone(),
+            display_name: self.id.clone(),
+            file: self.file.clone(),
+            tier: Tier::LibraryOnly,
+            sha256: self.sha256.clone(),
+            size_bytes: self.size_bytes,
+            license: self.license.clone(),
+            context_length: 0,
+            small_model_notice: false,
+            mmproj: None,
+        }
+    }
 }
 
 /// The small embedding model the launcher runs beside the chat model for hybrid
@@ -187,6 +226,7 @@ mod tests {
             repair_url: String::new(),
             models: vec![entry("small", Tier::Standard), entry("big", Tier::Large)],
             embedding: None,
+            speech: None,
         };
         assert_eq!(m.default_for(Tier::Standard).unwrap().id, "small");
         assert_eq!(m.default_for(Tier::Large).unwrap().id, "big");
@@ -227,5 +267,21 @@ mod tests {
         let e = with.embedding.unwrap();
         assert_eq!(e.as_model_entry().file, "e.gguf");
         assert_eq!(e.as_model_entry().context_length, 512);
+    }
+
+    #[test]
+    fn speech_entry_is_optional() {
+        let without: Manifest =
+            serde_json::from_str(r#"{"version":1,"repair_url":"","models":[]}"#).unwrap();
+        assert!(without.speech.is_none());
+        assert!(!serde_json::to_string(&without).unwrap().contains("speech"));
+        let with: Manifest = serde_json::from_str(
+            r#"{"version":1,"repair_url":"","models":[],"speech":{"id":"whisper-base.en","file":"ggml-base.en.bin","sha256":"ab","size_bytes":7,"license":"MIT","language":"en"}}"#,
+        )
+        .unwrap();
+        let s = with.speech.unwrap();
+        assert_eq!(s.language, "en");
+        let e = s.as_model_entry();
+        assert_eq!((e.file.as_str(), e.size_bytes), ("ggml-base.en.bin", 7));
     }
 }

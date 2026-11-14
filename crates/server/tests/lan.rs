@@ -63,10 +63,12 @@ impl H {
                 repair_url: String::new(),
                 models: vec![],
                 embedding: None,
+                speech: None,
             }),
             engine: erx,
             embedding: None,
             control: ctx,
+            speech: None,
             port: 0,
         };
         let opts = std::mem::take(options);
@@ -811,6 +813,7 @@ async fn real_lan_address() {
         engine: erx,
         embedding: None,
         control: ctx,
+        speech: None,
         port: 0,
     };
     let options = ServerOptions {

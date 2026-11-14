@@ -41,6 +41,7 @@ mod notes;
 mod originals;
 mod photo_rules;
 mod state;
+mod transcribe;
 mod vault;
 
 pub use browse::{BrowseArticle, BrowseCategory, BrowsePage, BrowseQuery};
@@ -67,6 +68,9 @@ pub struct AppConfig {
     pub embedding: Option<watch::Receiver<EngineState>>,
     /// Model switches and Quit go back to the launcher.
     pub control: mpsc::Sender<ControlEvent>,
+    /// Speech to text for voice input (`POST /api/transcribe`). `None`: this stick or
+    /// computer has no speech engine, and the UI shows no microphone.
+    pub speech: Option<Arc<dyn prepstick_common::speech::SpeechService>>,
     /// 0 picks a random free port. Always binds 127.0.0.1.
     pub port: u16,
 }
@@ -281,6 +285,7 @@ pub async fn start_with(
         manifest: config.manifest,
         engine: config.engine,
         control: config.control,
+        speech: config.speech,
         db: Arc::new(db),
         settings: Mutex::new(settings),
         library,
@@ -381,6 +386,10 @@ fn router(state: Arc<AppState>) -> Router {
             get(api::get_settings).put(api::put_settings),
         )
         .route("/api/models/switch", post(api::switch_model))
+        .route(
+            "/api/transcribe",
+            post(transcribe::transcribe).layer(DefaultBodyLimit::max(transcribe::BODY_LIMIT)),
+        )
         .route("/api/library/search", get(api::search))
         .route("/api/library/articles/{id}", get(api::article))
         .route("/api/library/packs", get(api::packs))

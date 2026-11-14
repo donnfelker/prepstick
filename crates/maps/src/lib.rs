@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 pub mod gazetteer;
 pub mod pins;
 pub mod pmtiles;
+pub mod roads;
 pub mod tools;
 
 pub use gazetteer::{Gazetteer, GazetteerWriter, Place};

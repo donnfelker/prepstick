@@ -45,7 +45,10 @@ impl FakeLib {
             passages: vec![Passage {
                 index: 0,
                 text: format!("{title} passage text."),
+                page: None,
+                images: Vec::new(),
             }],
+            original: None,
         };
         Self {
             articles: vec![art("a1", "Water purification"), art("a2", "Water storage")],
@@ -100,6 +103,7 @@ impl AnswerTools for FakeAnswer {
                 source_url: a.source_url.clone(),
                 license: a.license.clone(),
                 credit: None,
+                original_url: None,
             })
             .collect())
     }

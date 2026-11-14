@@ -24,6 +24,8 @@ pub struct NewArticle {
     /// Search weight. `None` uses the builder default (1.5 for .gov/.mil URLs).
     /// Set it for US government works hosted elsewhere (archive.org, uga.edu).
     pub weight: Option<f64>,
+    /// Source file saved with [`PackWriter::save_original`] (`originals/<file>.pdf`).
+    pub original: Option<String>,
     pub body: String,
 }
 
@@ -35,6 +37,13 @@ pub struct PackWriter {
     pub written: usize,
     pub skipped: Vec<(String, String)>,
     pub bytes: u64,
+    /// Bytes of originals and pictures written.
+    pub file_bytes: u64,
+    pub images: usize,
+    /// Keep pictures from HTML pages (`fetch --no-images` turns this off).
+    pub keep_images: bool,
+    /// Pictures not kept: (URL, why).
+    pub pictures_refused: Vec<(String, String)>,
 }
 
 impl PackWriter {
@@ -76,6 +85,23 @@ impl PackWriter {
                 std::fs::remove_file(&p)?;
             }
         }
+        // This fetcher's originals and pictures go too.
+        for sub in [build::ORIGINALS_DIR, build::IMAGES_DIR] {
+            let d = dir.join(sub);
+            if !d.is_dir() {
+                continue;
+            }
+            for e in std::fs::read_dir(&d)? {
+                let p = e?.path();
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                if name.starts_with(&mine) {
+                    std::fs::remove_file(&p)?;
+                }
+            }
+        }
         Ok(Self {
             dir: dir.to_path_buf(),
             pack_id: pack_id.to_string(),
@@ -84,7 +110,55 @@ impl PackWriter {
             written: 0,
             skipped: Vec::new(),
             bytes: 0,
+            file_bytes: 0,
+            images: 0,
+            keep_images: true,
+            pictures_refused: Vec::new(),
         })
+    }
+
+    /// Save a source PDF as `originals/<prefix>-<slug>.pdf`. Returns that relative path
+    /// for the article's `original` front matter.
+    pub fn save_original(&mut self, slug: &str, bytes: &[u8]) -> Result<String> {
+        if !bytes.starts_with(b"%PDF-") {
+            bail!("{slug}: the original is not a PDF");
+        }
+        let rel = format!(
+            "{}/{}-{}.pdf",
+            build::ORIGINALS_DIR,
+            self.prefix,
+            slugify(slug, 80)
+        );
+        self.save_file(&rel, bytes)?;
+        Ok(rel)
+    }
+
+    /// Save a picture as `images/<prefix>-<sha256 prefix>.<ext>` (the same picture is
+    /// stored once). Returns that relative path.
+    pub fn save_image(&mut self, bytes: &[u8], ext: &str) -> Result<String> {
+        use sha2::Digest;
+        let h = hex::encode(sha2::Sha256::digest(bytes));
+        let rel = format!("{}/{}-{}.{ext}", build::IMAGES_DIR, self.prefix, &h[..16]);
+        if !self.dir.join(&rel).is_file() {
+            self.save_file(&rel, bytes)?;
+            self.images += 1;
+        }
+        Ok(rel)
+    }
+
+    fn save_file(&mut self, rel: &str, bytes: &[u8]) -> Result<()> {
+        if !build::pack_file_ok(rel) {
+            bail!("{rel} is not an allowed pack file");
+        }
+        let path = self.dir.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let tmp = path.with_extension("part");
+        std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
+        std::fs::rename(&tmp, &path)?;
+        self.file_bytes += bytes.len() as u64;
+        Ok(())
     }
 
     /// Validate and write one article. Articles that fail validation (exclusion rules,
@@ -111,6 +185,7 @@ impl PackWriter {
                 .as_deref()
                 .map(one_line)
                 .filter(|c| !c.is_empty()),
+            original: a.original.clone(),
             body: a.body.trim().to_string(),
         };
         if let Err(e) = build::validate_article(&src) {
@@ -130,6 +205,9 @@ impl PackWriter {
         }
         if let Some(w) = src.weight {
             text.push_str(&format!("weight: {w}\n"));
+        }
+        if let Some(o) = &src.original {
+            text.push_str(&format!("original: {o}\n"));
         }
         text.push_str(&format!("pack: {}\n---\n\n", self.pack_id));
         text.push_str(&src.body);
@@ -153,6 +231,21 @@ impl PackWriter {
             self.bytes as f64 / 1e6,
             self.dir.display()
         );
+        if self.file_bytes > 0 || !self.pictures_refused.is_empty() {
+            println!(
+                "{what}: {} pictures kept, {} not kept; originals and pictures {:.1} MB",
+                self.images,
+                self.pictures_refused.len(),
+                self.file_bytes as f64 / 1e6
+            );
+            let mut why: std::collections::BTreeMap<&str, usize> = Default::default();
+            for (_, w) in &self.pictures_refused {
+                *why.entry(w.as_str()).or_default() += 1;
+            }
+            for (w, n) in why.iter().filter(|(_, n)| **n > 1) {
+                println!("  pictures not kept, {w}: {n}");
+            }
+        }
         for (url, why) in self.skipped.iter().take(20) {
             println!("  skipped {url}: {why}");
         }
@@ -236,6 +329,7 @@ mod tests {
             credit: None,
             category: Some("Water".into()),
             weight: Some(1.5),
+            original: None,
             body: "# Water\n\nStore water.".into(),
         };
         assert_eq!(w.write(a.clone()).unwrap().as_deref(), Some("t-water"));

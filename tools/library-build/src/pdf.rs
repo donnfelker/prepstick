@@ -219,31 +219,59 @@ fn heading_level(l: &str) -> Option<usize> {
 /// Cleaned pages to markdown paragraphs with headings. A chapter heading that
 /// repeats the current chapter (a running header) is dropped. The first short line
 /// after a new chapter heading becomes a `###` heading: the chapter's name.
+///
+/// A `<!-- page N -->` block marks where each PDF page (1-based) starts. A paragraph
+/// that runs across a page break stays whole and the marker follows it, so text is
+/// always attributed to the page it starts on.
 pub fn pages_to_markdown(pages: &[Vec<String>]) -> String {
     let mut out = String::new();
     let mut para = String::new();
-    let flush = |para: &mut String, out: &mut String| {
+    // A page marker waiting for the paragraph in progress to end.
+    let mut pending: Option<usize> = None;
+    // Byte range of the last marker written, to replace it when nothing followed it.
+    let mut last_marker: Option<(usize, usize)> = None;
+    let mut push_marker = |out: &mut String, n: usize| {
+        if let Some((start, end)) = last_marker
+            && end == out.len()
+        {
+            out.truncate(start);
+        }
+        let start = out.len();
+        out.push_str(&format!("{}\n\n", page_marker(n)));
+        last_marker = Some((start, out.len()));
+    };
+    let mut flush = |para: &mut String, out: &mut String, pending: &mut Option<usize>| {
         let p = para.split_whitespace().collect::<Vec<_>>().join(" ");
         if !p.is_empty() {
             out.push_str(&p);
             out.push_str("\n\n");
         }
         para.clear();
+        if let Some(n) = pending.take() {
+            push_marker(out, n);
+        }
     };
     let mut current_chapter: Option<String> = None;
     let mut want_name = false;
-    for page in pages {
+    for (pi, page) in pages.iter().enumerate() {
+        if para.trim().is_empty() {
+            para.clear();
+            pending = None;
+            flush(&mut para, &mut out, &mut Some(pi + 1));
+        } else {
+            pending = Some(pi + 1);
+        }
         for line in page {
             let t = line.trim();
             if t.is_empty() {
-                flush(&mut para, &mut out);
+                flush(&mut para, &mut out, &mut pending);
                 continue;
             }
             if let Some((key, heading, name)) = chapter_parts(t) {
                 if current_chapter.as_deref() == Some(key.as_str()) {
                     continue;
                 }
-                flush(&mut para, &mut out);
+                flush(&mut para, &mut out, &mut pending);
                 out.push_str(&format!("## {heading}\n\n"));
                 match name {
                     Some(n) => {
@@ -260,12 +288,12 @@ pub fn pages_to_markdown(pages: &[Vec<String>]) -> String {
                 && !t.ends_with(['.', ',', ';'])
                 && t.split_whitespace().count() <= 12
             {
-                flush(&mut para, &mut out);
+                flush(&mut para, &mut out, &mut pending);
                 out.push_str(&format!("### {}\n\n", title_case_if_caps(t)));
                 continue;
             }
             if let Some(level) = heading_level(t) {
-                flush(&mut para, &mut out);
+                flush(&mut para, &mut out, &mut pending);
                 out.push_str(&"#".repeat(level));
                 out.push(' ');
                 out.push_str(&title_case_if_caps(t));
@@ -273,7 +301,7 @@ pub fn pages_to_markdown(pages: &[Vec<String>]) -> String {
                 continue;
             }
             if let Some(rest) = bullet_text(t) {
-                flush(&mut para, &mut out);
+                flush(&mut para, &mut out, &mut pending);
                 if !rest.is_empty() {
                     para.push_str("- ");
                     para.push_str(rest);
@@ -295,10 +323,10 @@ pub fn pages_to_markdown(pages: &[Vec<String>]) -> String {
         }
         // A page break ends a paragraph only if the text ended a sentence.
         if para.ends_with(['.', ':', '?', '!']) {
-            flush(&mut para, &mut out);
+            flush(&mut para, &mut out, &mut pending);
         }
     }
-    flush(&mut para, &mut out);
+    flush(&mut para, &mut out, &mut pending);
     out
 }
 
@@ -372,7 +400,12 @@ pub fn split_chapters(md: &str) -> Vec<Section> {
         body: String::new(),
     };
     let mut lines = md.lines().peekable();
+    // The page marker in effect, so every section starts with the page it is on.
+    let mut page: Option<&str> = None;
     while let Some(line) = lines.next() {
+        if prepstick_library::chunk::page_marker(line).is_some() {
+            page = Some(line.trim());
+        }
         let key = line.strip_prefix("## ").and_then(chapter_key);
         let Some(key) = key else {
             cur.body.push_str(line);
@@ -397,7 +430,11 @@ pub fn split_chapters(md: &str) -> Vec<Section> {
             first = format!("# {name}\n\n");
             lines.next();
         }
-        if cur.body.trim().len() > MIN_BODY {
+        if let Some(m) = page {
+            first.push_str(m);
+            first.push_str("\n\n");
+        }
+        if text_len(&cur.body) > MIN_BODY {
             kept.insert(cur_key.clone());
             sections.push(cur);
         }
@@ -407,10 +444,112 @@ pub fn split_chapters(md: &str) -> Vec<Section> {
             body: first,
         };
     }
-    if cur.body.trim().len() > MIN_BODY {
+    if text_len(&cur.body) > MIN_BODY {
         sections.push(cur);
     }
     sections
+}
+
+/// Length of a body without its page marker lines.
+fn text_len(body: &str) -> usize {
+    body.lines()
+        .filter(|l| prepstick_library::chunk::page_marker(l).is_none())
+        .map(|l| l.trim().len() + 1)
+        .sum::<usize>()
+        .saturating_sub(1)
+}
+
+/// The marker block for PDF page `n` (1-based).
+pub fn page_marker(n: usize) -> String {
+    format!("<!-- page {n} -->")
+}
+
+/// The first page marker in a body.
+pub fn first_page(body: &str) -> Option<u32> {
+    body.split("\n\n")
+        .find_map(prepstick_library::chunk::page_marker)
+}
+
+/// Rewrite every page marker in `body` with `map` (for a PDF with pages cut out).
+pub fn renumber_pages(body: &str, map: impl Fn(u32) -> u32) -> String {
+    body.split("\n\n")
+        .map(|b| match prepstick_library::chunk::page_marker(b) {
+            Some(n) => page_marker(map(n) as usize),
+            None => b.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+/// Page count of a PDF (`pdfinfo`, poppler).
+pub fn page_count(path: &Path) -> Result<u32> {
+    let out = Command::new("pdfinfo")
+        .arg(path)
+        .output()
+        .context("running pdfinfo (install poppler: brew install poppler)")?;
+    if !out.status.success() {
+        bail!("pdfinfo failed on {}", path.display());
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .find_map(|l| l.strip_prefix("Pages:").map(|v| v.trim().parse::<u32>()))
+        .context("pdfinfo printed no page count")?
+        .context("pdfinfo page count is not a number")
+}
+
+/// Pages removed before page `n` by the (sorted, inclusive) ranges in `cut`.
+pub fn pages_cut_before(cut: &[(u32, u32)], n: u32) -> u32 {
+    cut.iter()
+        .filter(|(a, _)| *a < n)
+        .map(|(a, b)| (*b).min(n - 1) - a + 1)
+        .sum()
+}
+
+/// The PDF without the pages in `cut` (inclusive ranges), with `qpdf`. Build time
+/// only; needed only for manuals with chapters left out.
+pub fn cut_pages(path: &Path, total: u32, cut: &[(u32, u32)]) -> Result<Vec<u8>> {
+    let mut keep: Vec<String> = Vec::new();
+    let mut next = 1;
+    for (a, b) in cut {
+        if *a > next {
+            keep.push(format!("{next}-{}", a - 1));
+        }
+        next = b + 1;
+    }
+    if next <= total {
+        keep.push(format!("{next}-{total}"));
+    }
+    // Next to the cached download (build-time work folder), removed below.
+    let out_path = path.with_extension("cut.pdf");
+    let _ = std::fs::remove_file(&out_path);
+    let out = Command::new("qpdf")
+        .arg(path)
+        .arg("--pages")
+        .arg(path)
+        .arg(keep.join(","))
+        .arg("--")
+        .arg(&out_path)
+        .output()
+        .context("running qpdf (install it: brew install qpdf)")?;
+    // qpdf exits 3 for warnings with a good output file.
+    if !(out.status.success() || out.status.code() == Some(3)) || !out_path.is_file() {
+        bail!(
+            "qpdf failed on {}: {}",
+            path.display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let cut_total = page_count(&out_path)?;
+    let removed: u32 = cut.iter().map(|(a, b)| b - a + 1).sum();
+    let bytes = std::fs::read(&out_path)?;
+    std::fs::remove_file(&out_path)?;
+    if cut_total != total - removed {
+        bail!(
+            "qpdf kept {cut_total} pages of {total}, expected {}",
+            total - removed
+        );
+    }
+    Ok(bytes)
 }
 
 /// Full pipeline for one PDF file.
@@ -488,6 +627,50 @@ mod tests {
             titles.iter().filter(|t| t.starts_with("Chapter 2")).count(),
             1
         );
+    }
+
+    #[test]
+    fn marks_pages_and_keeps_paragraphs_whole_across_breaks() {
+        let pages = vec![
+            vec!["First page text ends a sentence.".to_string()],
+            vec!["This paragraph runs onto".to_string()],
+            vec![
+                "the next page and ends here.".to_string(),
+                String::new(),
+                "New one.".to_string(),
+            ],
+            vec![String::new()],
+            vec!["Last page.".to_string()],
+        ];
+        let md = pages_to_markdown(&pages);
+        assert_eq!(
+            md,
+            "<!-- page 1 -->\n\nFirst page text ends a sentence.\n\n<!-- page 2 -->\n\nThis paragraph runs onto the next page and ends here.\n\n<!-- page 3 -->\n\nNew one.\n\n<!-- page 5 -->\n\nLast page.\n\n"
+        );
+        assert_eq!(first_page(&md), Some(1));
+        let r = renumber_pages(&md, |n| if n > 2 { n - 1 } else { n });
+        assert!(r.contains("<!-- page 4 -->\n\nLast page."), "{r}");
+    }
+
+    #[test]
+    fn every_chapter_starts_with_its_page() {
+        let md = pages_to_markdown(&clean_pages(&sample()));
+        for s in split_chapters(&md) {
+            let second = s.body.split("\n\n").nth(1).unwrap_or("");
+            assert!(
+                prepstick_library::chunk::page_marker(second).is_some(),
+                "{}: {second:?}",
+                s.title
+            );
+        }
+    }
+
+    #[test]
+    fn counts_cut_pages() {
+        let cut = [(5, 9), (20, 20)];
+        assert_eq!(pages_cut_before(&cut, 4), 0);
+        assert_eq!(pages_cut_before(&cut, 10), 5);
+        assert_eq!(pages_cut_before(&cut, 21), 6);
     }
 
     #[test]

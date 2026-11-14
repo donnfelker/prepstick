@@ -1,5 +1,8 @@
 //! HTML to plain markdown: headings, paragraphs, lists, and simple tables. Links keep
-//! their text, images and page chrome (scripts, navigation, forms, figures) are dropped.
+//! their text; page chrome (scripts, navigation, forms) is dropped. Images and figures
+//! are dropped too, unless [`Options::images`] is set: then each picture outside lists
+//! and tables becomes a placeholder block (see [`to_markdown_with_images`]) that the
+//! fetcher replaces with a local file or removes.
 
 use scraper::{ElementRef, Html, Node, Selector};
 
@@ -13,6 +16,47 @@ pub struct Options<'a> {
     pub drop: &'a [&'a str],
     /// Stop at the first h2 whose text is one of these (for example "References").
     pub stop_headings: &'a [&'a str],
+    /// Keep pictures as placeholders, and keep figures (with their captions).
+    pub images: bool,
+}
+
+/// A picture found in the page, in document order. Its placeholder block in the
+/// markdown is [`ImageRef::placeholder`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageRef {
+    /// `src` as written in the page (may be relative).
+    pub src: String,
+    /// Alt text, one line, with square brackets replaced; empty for placeholder alt
+    /// text such as "feature img".
+    pub alt: String,
+}
+
+impl ImageRef {
+    /// The block standing for picture number `n` until the fetcher replaces it.
+    pub fn placeholder(n: usize) -> String {
+        format!("![](@@image-{n}@@)")
+    }
+}
+
+/// Alt text pages use for "no description".
+const PLACEHOLDER_ALT: &[&str] = &[
+    "feature img",
+    "feature_mini img",
+    "feature mini img",
+    "image",
+    "img",
+    "photo",
+    "picture",
+    "graphic",
+];
+
+fn clean_alt(alt: &str) -> String {
+    let a = collapse(alt).replace('[', "(").replace(']', ")");
+    if PLACEHOLDER_ALT.iter().any(|p| a.eq_ignore_ascii_case(p)) {
+        String::new()
+    } else {
+        a
+    }
 }
 
 /// Tags whose whole subtree is skipped.
@@ -44,6 +88,12 @@ const BLOCK_TAGS: &[&str] = &[
 ];
 
 pub fn to_markdown(html: &str, opts: &Options<'_>) -> String {
+    to_markdown_with_images(html, opts).0
+}
+
+/// [`to_markdown`], plus the pictures found when `opts.images` is set. Picture `n`
+/// stands in the markdown as its own block, [`ImageRef::placeholder`]`(n)`.
+pub fn to_markdown_with_images(html: &str, opts: &Options<'_>) -> (String, Vec<ImageRef>) {
     let doc = Html::parse_document(html);
     let drop: Vec<Selector> = opts
         .drop
@@ -74,10 +124,12 @@ pub fn to_markdown(html: &str, opts: &Options<'_>) -> String {
         stop: opts.stop_headings,
         stopped: false,
         list_depth: 0,
+        images: opts.images.then(Vec::new),
     };
     w.block(root);
     w.flush_line();
-    tidy(&w.out)
+    let images = w.images.take().unwrap_or_default();
+    (tidy(&w.out), images)
 }
 
 struct Writer<'a> {
@@ -87,6 +139,8 @@ struct Writer<'a> {
     stop: &'a [&'a str],
     stopped: bool,
     list_depth: usize,
+    /// Pictures found so far, when keeping them.
+    images: Option<Vec<ImageRef>>,
 }
 
 impl Writer<'_> {
@@ -128,6 +182,21 @@ impl Writer<'_> {
             return;
         }
         let name = el.value().name();
+        if self.images.is_some() && matches!(name, "img" | "figure" | "picture") {
+            if el.value().attr("hidden").is_some()
+                || el.value().attr("aria-hidden").is_some_and(|v| v == "true")
+            {
+                return;
+            }
+            if name == "img" {
+                self.image(el);
+            } else {
+                self.para_break();
+                self.block(el);
+                self.para_break();
+            }
+            return;
+        }
         if SKIP_TAGS.contains(&name) || el.value().attr("hidden").is_some() {
             return;
         }
@@ -222,6 +291,34 @@ impl Writer<'_> {
                 self.block(el);
             }
         }
+    }
+
+    /// A picture outside lists becomes a placeholder block. Tables never reach here
+    /// (their cells are read as text only).
+    fn image(&mut self, el: ElementRef<'_>) {
+        if self.list_depth > 0 {
+            return;
+        }
+        let v = el.value();
+        let Some(src) = v
+            .attr("src")
+            .or_else(|| v.attr("data-src"))
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.starts_with("data:"))
+        else {
+            return;
+        };
+        let Some(images) = self.images.as_mut() else {
+            return;
+        };
+        let n = images.len();
+        images.push(ImageRef {
+            src: src.to_string(),
+            alt: clean_alt(v.attr("alt").unwrap_or("")),
+        });
+        self.para_break();
+        self.out.push_str(&ImageRef::placeholder(n));
+        self.out.push_str("\n\n");
     }
 
     /// Text of an element without dropped or skipped descendants.
@@ -329,6 +426,7 @@ mod tests {
                 roots: &["main"],
                 drop: &[],
                 stop_headings: &["References"],
+                images: false,
             },
         );
         assert!(
@@ -345,6 +443,55 @@ mod tests {
     }
 
     #[test]
+    fn keeps_pictures_as_placeholders_when_asked() {
+        let html = r#"<main><h1>Water</h1><p>Boil it.</p>
+            <figure><img src="/boil.png" alt="A pot of
+              boiling [water]"><figcaption>Boiling</figcaption></figure>
+            <p>Then <img src="inline.jpg" alt="feature img"> cool it.</p>
+            <ul><li><img src="/icon.png" alt="x"> item</li></ul>
+            <table><tr><td><img src="/t.png">cell</td></tr></table>
+            <img src="data:image/png;base64,xx"></main>"#;
+        let opts = Options {
+            roots: &["main"],
+            images: true,
+            ..Default::default()
+        };
+        let (md, imgs) = to_markdown_with_images(html, &opts);
+        assert_eq!(
+            imgs,
+            vec![
+                ImageRef {
+                    src: "/boil.png".into(),
+                    alt: "A pot of boiling (water)".into()
+                },
+                ImageRef {
+                    src: "inline.jpg".into(),
+                    alt: String::new()
+                },
+            ]
+        );
+        assert!(
+            md.contains("Boil it.\n\n![](@@image-0@@)\n\nBoiling\n"),
+            "{md}"
+        );
+        assert!(md.contains("![](@@image-1@@)"), "{md}");
+        assert!(md.contains("- item"), "{md}");
+        assert!(md.contains("cell"), "{md}");
+        // Without the option the text is what it always was.
+        let plain = to_markdown(
+            html,
+            &Options {
+                images: false,
+                ..opts
+            },
+        );
+        assert!(
+            !plain.contains("@@image") && !plain.contains("Boiling"),
+            "{plain}"
+        );
+    }
+
+    #[test]
     fn drops_selected_elements() {
         let md = to_markdown(
             "<div id=c><p>Keep</p><div class=ad>Ad</div></div>",
@@ -352,6 +499,7 @@ mod tests {
                 roots: &["#c"],
                 drop: &[".ad"],
                 stop_headings: &[],
+                images: false,
             },
         );
         assert_eq!(md, "Keep\n");

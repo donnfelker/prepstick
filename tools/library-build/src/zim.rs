@@ -339,6 +339,7 @@ pub fn convert(a: &ZimArticle, flavor: Flavor, source_note: &str) -> Option<NewA
             roots: &[".mw-parser-output", "#mw-content-text"],
             drop: DROP,
             stop_headings: STOP,
+            images: false,
         },
     );
     if body.chars().filter(|c| c.is_alphabetic()).count() < MIN_CHARS {
@@ -356,6 +357,7 @@ pub fn convert(a: &ZimArticle, flavor: Flavor, source_note: &str) -> Option<NewA
         )),
         category: Some(category),
         weight: None,
+        original: None,
         body,
     })
 }

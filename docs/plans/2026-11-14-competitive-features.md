@@ -100,7 +100,8 @@ Depends on: nothing. Branch: `worktree-agent-ad5c2ff04a86e6029`
 
 - [x] D1. Decision record: how to keep originals. Default: ship source PDFs as files in each pack (`library/packs/<pack>/originals/`), record the page number for each passage at build time, and open them in the browser's built-in PDF viewer at `#page=N` (served by our server, no network). For HTML sources (CDC, Ready.gov), keep the images referenced by the page and show them inline in the reader.
   _`docs/decisions/2026-11-14-library-originals-and-images.md`: PDFs in `originals/` with a page per passage, opened at `#page=N` through a redirect route; filtered same-host images for HTML pages in `images/`; schema v3; vectors reused by exact text match._
-- [ ] D2. `library-build`: carry page numbers per passage for PDF sources (schema change: bump schema version with a migration path); copy originals; keep HTML images, rewrite their URLs to local paths. Record the added pack size.
+- [x] D2. `library-build`: carry page numbers per passage for PDF sources (schema change: bump schema version with a migration path); copy originals; keep HTML images, rewrite their URLs to local paths. Record the added pack size.
+  _Schema v3 (`articles.original`, `passages.page`, `passage_images`; v1 and v2 still read, documents index migrated, newer refused). `library-build` writes page markers, cuts ATP 3-50.21 Chapter 2 from its PDF with qpdf, keeps filtered same-host pictures (`--no-images` to skip), and `embed --reuse` copies unchanged vectors. Added pack size 200.6 MB (PDFs 53.3 MB, 626 pictures 147.1 MB); see `docs/library-sources.md`._
 - [ ] D3. Server: serve originals and images with range requests, path checks, correct content types.
 - [ ] D4. UI: "View original page" in the reader and in source citations; images inline for HTML sources with alt text.
 - [ ] D5. Rebuild the Essentials pack and vectors; check licenses for every shipped original (public domain or CC; note any exception).

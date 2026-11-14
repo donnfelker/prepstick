@@ -4,7 +4,7 @@ What the bundled library holds, where each part came from, its license and credi
 
 ## Build it
 
-All downloads and intermediates go under `tools/library-build/out/` (gitignored). Build-time tools: `curl`, `pdftotext` (`brew install poppler`), and Python 3 for the ZIM reader venv, which `fetch wikimed` creates on first use.
+All downloads and intermediates go under `tools/library-build/out/` (gitignored). Build-time tools: `curl`, `pdftotext` and `pdfinfo` (`brew install poppler`), `qpdf` (`brew install qpdf`, only for a manual with chapters left out), and Python 3 for the ZIM reader venv, which `fetch wikimed` creates on first use.
 
 ```sh
 cargo build --release -p library-build
@@ -26,6 +26,8 @@ $B build --out <eval stick>/library $E
 $B search --index dev-stick/library/index/library.sqlite "water purification" "hypothermia"
 ```
 
+After a rebuild, `library-build embed ... --reuse <old index/vectors.bin> --reuse-index <old index/library.sqlite>` keeps the vector of every passage whose text did not change and embeds only the rest (2026-11-14 rebuild: 478,776 reused, 575 embedded in 9 s on the CPU, instead of about 40 minutes). `make-stick.sh` does this on its own when it rebuilds the index.
+
 Fetching is polite: one request at a time with a 0.6 second pause, a User-Agent naming the project, curl retries with a 5 second delay on transient errors, and every response cached under `tools/library-build/out/cache/`, so a re-run does not hit the servers again. Each source writes only its own `<source>-*.md` files, so one source can be re-fetched alone.
 
 ## Packs and sizes (2026-11-05)
@@ -36,6 +38,20 @@ Fetching is polite: one request at a time with a 0.6 second pause, a User-Agent 
 | MedlinePlus (`medlineplus-2026-11-05`) | 1,320 | 4,740 | 4.3 MB | 7.9 MB |
 
 Built index `library/index/library.sqlite`: **902 MB** (passages table 549 MB, FTS5 data 253 MB, articles and browse indexes 35 MB). `library/LICENSES.md`: 17.9 MB (one row per article). Whole `library/` folder: **1.56 GB**, well under the plan's 3 to 4 GB estimate for Essentials. The build took 30 seconds and 670 MB of RAM on an M-series Mac.
+
+### Originals and pictures (2026-11-14)
+
+The PDF sources and the pictures of the HTML pages are kept in the pack (`docs/decisions/2026-11-14-library-originals-and-images.md`), rebuilt on 2026-11-14 as `essentials-2026-11-14`:
+
+| Part | Files | Size |
+|---|---:|---:|
+| `originals/`: ATP 3-50.21 (Chapter 2 cut out, 192 of 228 pages), ATP 4-02.11, FEMA Are You Ready?, USDA canning guide (8 PDFs) | 11 | 53.3 MB |
+| `images/`: Ready.gov 125, CDC 469, EPA 19, first aid pages 13 | 626 | 147.1 MB |
+| Added to the Essentials pack folder | | **200.6 MB** (634 MB before, 835 MB after) |
+
+1,235 passages carry a PDF page and 652 passage pictures point at the 626 files (a few pictures appear on more than one page). The index grew by 0.9 MB (901.6 MB): passage text is unchanged except where a page's figures now add their captions and tables (Ready.gov's water treatment table, for example), 113 more passages in all. `LICENSES.md` lists every original file and every picture with its source URL.
+
+Pictures not kept (from the fetch log): 19 CDC pictures with a stock agency name in the file name, every CDC page header photo (`#page-summary-image`), 41 theme, icon, and logo files, 26 SVG or other non-raster files, pictures on another host (archived pages and www2a.cdc.gov), and pictures under 2 KB or over 3 MB. `library-build fetch <source> --no-images` builds a pack with none.
 
 Article text is stored twice on the stick: once as markdown in `packs/` and once as passages in the index. Dropping the markdown copies would save about 640 MB (see Follow-up).
 
@@ -151,6 +167,10 @@ That notice was not on the health topic page (https://medlineplus.gov/carbonmono
 > Other content on MedlinePlus is copyrighted, and NLM licenses this material specifically for use on MedlinePlus. [...] The following materials on MedlinePlus, in both English and Spanish, are protected by U.S. copyright laws: Any content from the A.D.A.M. Medical Encyclopedia, including but not limited to articles and videos Drug monographs from the American Society of H[ealth-System Pharmacists] [...]
 
 The XML holds only health topic summaries, which the usage page lists as public domain. The library build refuses `medlineplus.gov/ency/` (A.D.A.M.) and `/druginfo/meds/` (ASHP) URLs. Even so, MedlinePlus is its own pack so Donn can keep or drop it after legal review, and MedlinePlus text must not be used in evals. (`docs/decisions/2026-11-05-library-medlineplus-separate-pack.md`)
+
+### License exception for pictures (review)
+
+The originals and pictures come from US federal agencies and are public domain in the US like the text. One exception needs Donn's legal review: federal pages sometimes show licensed stock photos with no credit next to them, and CDC says some of its images are licensed for CDC use only. The fetcher drops CDC header photos and stock-named files, but a stock photo with a plain file name inside a CDC or Ready.gov article could remain. Every kept picture is listed with its source URL in `LICENSES.md` for that review.
 
 ## Excluded and skipped
 

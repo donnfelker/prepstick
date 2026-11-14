@@ -5,6 +5,11 @@
 //! from a few threads, and writes `index/vectors.bin` (see
 //! `prepstick_library::vectors`). Progress goes to `vectors.bin.partial` as it runs,
 //! so an interrupted run resumes where it stopped.
+//!
+//! `--reuse <old vectors.bin> --reuse-index <old library.sqlite>` copies the stored
+//! vector of every passage whose embedded text (title and passage) is the same in the
+//! old index, and embeds only the rest. The old file must use the same model,
+//! prefixes, and quantization, and must belong to that old index.
 
 use std::collections::HashSet;
 use std::io::Read;
@@ -71,6 +76,95 @@ pub struct EmbedArgs {
     /// Run the engine on the CPU only.
     #[arg(long)]
     pub cpu: bool,
+    /// Vector file of an earlier index: passages with the same text keep their vector.
+    #[arg(long, requires = "reuse_index")]
+    pub reuse: Option<PathBuf>,
+    /// The index that `--reuse` was built for.
+    #[arg(long, requires = "reuse")]
+    pub reuse_index: Option<PathBuf>,
+}
+
+/// Key of the text a passage is embedded as.
+fn text_key(spec: &EmbedSpec, title: &str, text: &str) -> [u8; 32] {
+    Sha256::digest(spec.document_text(title, text).as_bytes()).into()
+}
+
+/// Copy vectors from `--reuse` for passages whose text did not change. Returns the
+/// pids copied.
+fn reuse_vectors(
+    args: &EmbedArgs,
+    spec: &EmbedSpec,
+    quant: Quant,
+    conn: &Connection,
+    done: &HashSet<u32>,
+    writer: &mut vectors::PartialWriter,
+) -> Result<HashSet<u32>> {
+    let (Some(old_vec), Some(old_index)) = (&args.reuse, &args.reuse_index) else {
+        return Ok(HashSet::new());
+    };
+    let old = vectors::VectorIndex::open(old_vec)?;
+    let m = old.meta();
+    if m.model != *spec || m.quant != quant {
+        eprintln!(
+            "{} was made with {} ({:?}), not {} ({:?}); embedding every passage instead",
+            old_vec.display(),
+            m.model.model_id,
+            m.quant,
+            spec.model_id,
+            quant
+        );
+        return Ok(HashSet::new());
+    }
+    let oc = Connection::open_with_flags(old_index, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .with_context(|| format!("opening {}", old_index.display()))?;
+    let built: Option<String> = oc
+        .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
+            r.get(0)
+        })
+        .ok();
+    let n: i64 = oc.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?;
+    if m.index_built_at != built || m.index_passages != Some(n.max(0) as u64) {
+        eprintln!(
+            "{} was not built for {}; embedding every passage instead",
+            old_vec.display(),
+            old_index.display()
+        );
+        return Ok(HashSet::new());
+    }
+    let mut by_text: std::collections::HashMap<[u8; 32], u32> =
+        std::collections::HashMap::with_capacity(n.max(0) as usize);
+    let mut stmt = oc.prepare(
+        "SELECT p.pid, a.title, p.text FROM passages p JOIN articles a ON a.id = p.article_id",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        let pid: i64 = r.get(0)?;
+        let title: String = r.get(1)?;
+        let text: String = r.get(2)?;
+        by_text.insert(text_key(spec, &title, &text), u32::try_from(pid)?);
+    }
+    let mut copied = HashSet::new();
+    let mut stmt = conn.prepare(
+        "SELECT p.pid, a.title, p.text FROM passages p JOIN articles a ON a.id = p.article_id",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        let pid = u32::try_from(r.get::<_, i64>(0)?)?;
+        if done.contains(&pid) {
+            continue;
+        }
+        let title: String = r.get(1)?;
+        let text: String = r.get(2)?;
+        if let Some(raw) = by_text
+            .get(&text_key(spec, &title, &text))
+            .and_then(|old_pid| old.raw_record(*old_pid))
+        {
+            writer.push_raw(pid, raw)?;
+            copied.insert(pid);
+        }
+    }
+    writer.flush()?;
+    Ok(copied)
 }
 
 /// SHA-256 of a file, lowercase hex.
@@ -223,7 +317,16 @@ pub fn embed(args: EmbedArgs) -> Result<()> {
         created_at: chrono::Utc::now().to_rfc3339(),
         build_seconds: None,
     };
-    let (writer, done) = vectors::open_partial(&partial, &meta)?;
+    let (mut writer, mut done) = vectors::open_partial(&partial, &meta)?;
+    let copied = reuse_vectors(&args, &spec, quant, &conn, &done, &mut writer)?;
+    if args.reuse.is_some() {
+        eprintln!(
+            "reused {} vectors from {}",
+            copied.len(),
+            args.reuse.as_deref().unwrap_or(Path::new("")).display()
+        );
+    }
+    done.extend(copied);
     let only: Option<HashSet<u32>> = match &args.pids_file {
         Some(p) => Some(
             std::fs::read_to_string(p)?

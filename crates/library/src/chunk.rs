@@ -28,8 +28,14 @@ pub fn chunk_with(text: &str, target: usize, min: usize) -> Vec<String> {
     let mut pending_headings: Vec<String> = Vec::new();
 
     for para in paragraphs(&normalized) {
+        // Page and picture markers travel with the text that follows them, like
+        // headings, but never start a new passage on their own.
+        if is_marker(&para) {
+            pending_headings.push(para);
+            continue;
+        }
         if is_heading(&para) {
-            if pending_headings.is_empty() && clen(&cur) >= min {
+            if pending_headings.iter().all(|p| is_marker(p)) && clen(&cur) >= min {
                 flush(&mut chunks, &mut cur);
             }
             pending_headings.push(para);
@@ -69,6 +75,126 @@ pub fn chunk_with(text: &str, target: usize, min: usize) -> Vec<String> {
     }
     flush(&mut chunks, &mut cur);
     chunks
+}
+
+/// A picture that goes with a passage: `path` is relative to the pack folder
+/// (`images/<file>`), and it is shown before paragraph `at` of the passage text
+/// (paragraphs are separated by blank lines; `at` equal to the paragraph count means
+/// after the last one).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChunkImage {
+    pub path: String,
+    pub alt: String,
+    pub at: u32,
+}
+
+/// One passage with what the markers around it said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chunk {
+    pub text: String,
+    /// PDF page (1-based) the passage starts on, from `<!-- page N -->` lines.
+    pub page: Option<u32>,
+    pub images: Vec<ChunkImage>,
+}
+
+/// `<!-- page N -->` on a line of its own: the PDF page that starts here.
+pub fn page_marker(block: &str) -> Option<u32> {
+    let inner = block
+        .trim()
+        .strip_prefix("<!-- page ")?
+        .strip_suffix("-->")?
+        .trim();
+    inner.parse().ok().filter(|n| *n > 0)
+}
+
+/// `![alt](images/<file> "<source url>")` on a line of its own: a picture kept from
+/// the original page. Returns (path, alt). Only `images/` paths count, so markdown
+/// image syntax inside other text is left alone.
+pub fn image_marker(block: &str) -> Option<(String, String)> {
+    let t = block.trim();
+    if t.contains('\n') {
+        return None;
+    }
+    let rest = t.strip_prefix("![")?;
+    let close = rest.find("](")?;
+    let alt = &rest[..close];
+    let inner = rest[close + 2..].strip_suffix(')')?;
+    let path = inner.split_whitespace().next()?;
+    let name = path.strip_prefix("images/")?;
+    if !is_plain_file_name(name) || alt.contains(['[', ']']) {
+        return None;
+    }
+    Some((path.to_string(), alt.trim().to_string()))
+}
+
+fn is_marker(para: &str) -> bool {
+    page_marker(para).is_some() || image_marker(para).is_some()
+}
+
+/// A file name with no folders: letters, digits, `.`, `_`, `-`, not starting with `.`.
+pub fn is_plain_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 120
+        && !name.starts_with('.')
+        && !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// [`chunk_text`], then take page and picture markers out of each passage. Text with
+/// no markers gives exactly the passages [`chunk_text`] gives. A passage's page is the
+/// page in effect at its first paragraph. A passage left with no text (only markers)
+/// hands its pictures to the passage before it.
+pub fn chunk_annotated(text: &str) -> Vec<Chunk> {
+    let mut out: Vec<Chunk> = Vec::new();
+    let mut page: Option<u32> = None;
+    let mut orphans: Vec<ChunkImage> = Vec::new();
+    for raw in chunk_text(text) {
+        let mut blocks: Vec<&str> = Vec::new();
+        let mut images = std::mem::take(&mut orphans);
+        let mut first_page = None;
+        for b in raw.split("\n\n") {
+            if let Some(n) = page_marker(b) {
+                page = Some(n);
+                continue;
+            }
+            if let Some((path, alt)) = image_marker(b) {
+                images.push(ChunkImage {
+                    path,
+                    alt,
+                    at: blocks.len() as u32,
+                });
+                continue;
+            }
+            if blocks.is_empty() {
+                first_page = page;
+            }
+            blocks.push(b);
+        }
+        if blocks.is_empty() {
+            match out.last_mut() {
+                Some(prev) => {
+                    let n = prev.text.split("\n\n").count() as u32;
+                    prev.images
+                        .extend(images.into_iter().map(|i| ChunkImage { at: n, ..i }));
+                }
+                None => {
+                    orphans = images
+                        .into_iter()
+                        .map(|i| ChunkImage { at: 0, ..i })
+                        .collect()
+                }
+            }
+            continue;
+        }
+        out.push(Chunk {
+            text: blocks.join("\n\n"),
+            page: first_page,
+            images,
+        });
+    }
+    out
 }
 
 fn clen(s: &str) -> usize {
@@ -329,6 +455,69 @@ mod tests {
         assert!(!is_heading("#SummerReady"));
         assert!(is_heading("### Boiling"));
         assert!(!is_heading("####### too deep"));
+    }
+
+    #[test]
+    fn markers_leave_the_text_and_set_page_and_pictures() {
+        let body = format!("{}.", words(100, "bleach"));
+        let text = format!(
+            "<!-- page 3 -->\n\n# Water\n\n{body}\n\n<!-- page 4 -->\n\n![A pot of boiling water](images/ab12.png \"https://www.epa.gov/x.png\")\n\n{body}\n\n<!-- page 5 -->\n\n## Storage\n\n{body}"
+        );
+        let chunks = chunk_annotated(&text);
+        assert!(!chunks.is_empty());
+        for c in &chunks {
+            assert!(!c.text.contains("<!--"), "{}", c.text);
+            assert!(!c.text.contains("!["), "{}", c.text);
+        }
+        assert_eq!(chunks[0].page, Some(3));
+        assert!(chunks[0].text.starts_with("# Water"));
+        let with_img: Vec<_> = chunks.iter().filter(|c| !c.images.is_empty()).collect();
+        assert_eq!(with_img.len(), 1);
+        let img = &with_img[0].images[0];
+        assert_eq!(img.path, "images/ab12.png");
+        assert_eq!(img.alt, "A pot of boiling water");
+        let paras: Vec<&str> = with_img[0].text.split("\n\n").collect();
+        assert!(paras[img.at as usize].starts_with("bleach"), "{paras:?}");
+        let storage = chunks
+            .iter()
+            .find(|c| c.text.contains("## Storage"))
+            .unwrap();
+        assert_eq!(storage.page, Some(5));
+    }
+
+    #[test]
+    fn no_markers_means_the_same_passages() {
+        let body = format!("{}.", words(100, "water"));
+        let text = format!("# T\n\n{body}\n\n{body}\n\n## S\n\n{body}\n\n{body}");
+        let a: Vec<String> = chunk_annotated(&text).into_iter().map(|c| c.text).collect();
+        assert_eq!(a, chunk_text(&text));
+        assert!(
+            chunk_annotated(&text)
+                .iter()
+                .all(|c| c.page.is_none() && c.images.is_empty())
+        );
+    }
+
+    #[test]
+    fn trailing_picture_goes_to_the_last_passage() {
+        let c = chunk_annotated("Para one.\n\n![](images/x.jpg)");
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].text, "Para one.");
+        assert_eq!(c[0].images[0].at, 1);
+    }
+
+    #[test]
+    fn marker_parsing() {
+        assert_eq!(page_marker("<!-- page 12 -->"), Some(12));
+        assert_eq!(page_marker("<!-- page 0 -->"), None);
+        assert_eq!(page_marker("<!-- pages 1 -->"), None);
+        assert_eq!(
+            image_marker("![Alt](images/a-1.png \"https://x\")"),
+            Some(("images/a-1.png".into(), "Alt".into()))
+        );
+        assert_eq!(image_marker("![Alt](https://x/a.png)"), None);
+        assert_eq!(image_marker("![Alt](images/../a.png)"), None);
+        assert_eq!(image_marker("See ![Alt](images/a.png)"), None);
     }
 
     #[test]

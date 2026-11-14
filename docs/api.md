@@ -150,7 +150,7 @@ The server then runs a second listener on one private IPv4 address of the comput
 
 Computer only (loopback; a phone gets `403 computer_only`):
 
-- `GET /api/lan` → `LanStatus` = `{ "enabled", "url": "http://<ip>:<port>/" | null, "address" | null, "port" | null, "addresses": [ { "address", "interface" } ], "pairing": { "code", "url", "expires_at", "tries_left" } | null, "pairing_ended": "paired" | "too_many_tries" | "expired" | "cancelled" | null, "devices": [Device] }`. `addresses` are this computer's private IPv4 addresses, best first (`192.168`, then `10`, then `172.16-31`). `pairing.url` is `http://<ip>:<port>/#/pair?code=<code>` (the QR code). `pairing_ended` says why the last code stopped. `Device` = `{ "id", "name", "created_at", "last_seen" }`.
+- `GET /api/lan` → `LanStatus` = `{ "enabled", "url": "http://<ip>:<port>/" | null, "address" | null, "port" | null, "addresses": [ { "address", "interface" } ], "pairing": { "code", "url", "expires_at", "tries_left", "qr_svg" } | null, "pairing_ended": "paired" | "too_many_tries" | "expired" | "cancelled" | null, "devices": [Device] }`. `addresses` are this computer's private IPv4 addresses, best first (`192.168`, then `10`, then `172.16-31`). `pairing.url` is `http://<ip>:<port>/#/pair?code=<code>`; `pairing.qr_svg` is that URL as an SVG QR code made on the server (the UI shows it as a `data:` image). `pairing_ended` says why the last code stopped. `Device` = `{ "id", "name", "created_at", "last_seen" }`.
 - `PUT /api/lan` body `{ "enabled": bool, "address"?: "<ipv4>" }` → `LanStatus`. With no `address`, the first of `addresses`. An address not in `addresses`: `400`. No private address: `409 no_network`. The port cannot be bound: `409 lan_bind_failed`. Off also ends the pairing code.
 - `POST /api/lan/pairing` → `LanStatus` with a new code (replaces the old one). Phone access off: `409 lan_off`.
 - `DELETE /api/lan/pairing` → `LanStatus` (code ended, `pairing_ended: "cancelled"`).
@@ -177,7 +177,7 @@ Permission split (`auth::lan_allowed`, decision `2026-11-14-lan-allow-list.md`).
 | `POST /api/pair` | no (`404`) | yes, before pairing |
 | anything else | yes | no |
 
-`GET /api/status` gains `"lan": { "enabled", "client": "computer" | "phone", "device": Device | null }`. The computer shows a banner while `enabled`; a phone hides computer-only controls.
+`GET /api/status` gains `"lan": { "enabled", "url"?, "client": "computer" | "phone", "device": Device | null }` (`url` only for the computer). An unpaired phone gets `401 pair_required` from `/api/status`; the UI then shows its pairing screen (route `#/pair?code=<code>` fills the code in). The computer shows a banner while `enabled`; a phone hides computer-only controls.
 
 Heartbeats from a phone set that phone's own deadline. Prep Stick quits when the computer's deadline has passed and no phone's deadline is ahead, so a phone in use keeps it running and a phone closing its tab never shortens the computer's deadline.
 

@@ -176,7 +176,7 @@ async fn off_by_default_and_status_says_who_is_asking() {
     let (_, st) = h.local(Method::GET, "/api/status", None).await;
     assert_eq!(
         st["lan"],
-        json!({ "enabled": false, "client": "computer", "device": null })
+        json!({ "enabled": false, "url": null, "client": "computer", "device": null })
     );
     // A pairing code needs phone access on.
     let (s, v) = h.local(Method::POST, "/api/lan/pairing", None).await;
@@ -217,6 +217,9 @@ async fn pairing_flow_sets_a_device_cookie() {
     assert!(code.chars().all(|c| c.is_ascii_digit()));
     let (_, st) = h.local(Method::GET, "/api/lan", None).await;
     assert_eq!(st["pairing"]["tries_left"], 5);
+    assert!(st["pairing"]["qr_svg"].as_str().unwrap().contains("<svg"));
+    let (_, brief) = h.local(Method::GET, "/api/status", None).await;
+    assert_eq!(brief["lan"]["url"].as_str().unwrap(), format!("{lan}/"));
     assert_eq!(
         st["pairing"]["url"].as_str().unwrap(),
         format!("{lan}/#/pair?code={code}")
@@ -614,4 +617,56 @@ async fn phones_cannot_reach_computer_only_routes() {
     let (s, _) = read(r.send().await.unwrap()).await;
     assert_eq!(s, 403);
     assert!(h.control.try_recv().is_err());
+}
+
+/// Manual check on a real network: binds this computer's real private address and holds
+/// the server open so a browser or phone can pair. Run with
+/// `PREPSTICK_LAN_STICK=<stick root> PREPSTICK_LAN_HOLD_SECS=600 cargo test -p
+/// prepstick-server --test lan real_lan_address -- --ignored --nocapture`.
+/// It prints the computer's loopback link and the LAN address.
+#[tokio::test]
+#[ignore]
+async fn real_lan_address() {
+    let stick = std::env::var("PREPSTICK_LAN_STICK").unwrap_or_else(|_| ".".into());
+    let hold: u64 = std::env::var("PREPSTICK_LAN_HOLD_SECS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(60);
+    let dir = tempfile::tempdir().unwrap();
+    let (_etx, erx) = watch::channel(EngineState::NoModel);
+    let (ctx, _crx) = mpsc::channel(8);
+    let config = AppConfig {
+        paths: StickPaths::new(stick),
+        data_dir: dir.path().join("data"),
+        profile_warning: None,
+        session_token: TOKEN.into(),
+        host: HostInfo::default(),
+        host_tier: Tier::Standard,
+        manifest: None,
+        engine: erx,
+        embedding: None,
+        control: ctx,
+        port: 0,
+    };
+    let options = ServerOptions {
+        heartbeat_timeout: Duration::from_secs(hold),
+        hidden_heartbeat_timeout: Duration::from_secs(hold),
+        ..Default::default()
+    };
+    let server = prepstick_server::start_with(config, options).await.unwrap();
+    let base = format!("http://{}", server.addr);
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let resp = client
+        .put(format!("{base}/api/lan"))
+        .header("X-Prepstick-Token", TOKEN)
+        .json(&json!({ "enabled": true }))
+        .send()
+        .await
+        .unwrap();
+    let lan: Value = resp.json().await.unwrap();
+    println!("COMPUTER {base}/?token={TOKEN}");
+    println!("LAN {}", lan["url"].as_str().unwrap_or("(none)"));
+    println!("ADDRESSES {}", lan["addresses"]);
+    tokio::time::sleep(Duration::from_secs(hold)).await;
+    server.shutdown().await.unwrap();
 }

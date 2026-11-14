@@ -1,6 +1,6 @@
 // App-wide state: server status, settings, chats, route, lifecycle.
 
-import { api } from './api';
+import { ApiError, api } from './api';
 import { parseHash, type Route } from './links';
 import type { Chat, Settings, Status, Theme } from './types';
 
@@ -19,6 +19,8 @@ class AppState {
   stopped = $state(false);
   sidebarOpen = $state(false);
   profileWarningDismissed = $state(false);
+  /** A phone on the Wi-Fi that is not paired (or was removed): show the pairing screen. */
+  pairRequired = $state(false);
   /** Article shown beside the chat (from `show_article` events). */
   panel = $state<{ articleId: string; passage: number | null } | null>(null);
 
@@ -39,6 +41,11 @@ class AppState {
   get engineBusy(): boolean {
     const st = this.status?.engine.state;
     return st === 'loading' || st === 'not_started';
+  }
+
+  /** This page is a paired phone on the Wi-Fi, not the computer running Prep Stick. */
+  get isPhone(): boolean {
+    return this.status?.lan?.client === 'phone';
   }
 
   /** The server is not answering after it did before. */
@@ -70,7 +77,7 @@ class AppState {
   }
 
   private beat() {
-    if (this.stopped) return;
+    if (this.stopped || this.pairRequired) return;
     const visibility = document.visibilityState === 'hidden' ? 'hidden' : 'visible';
     api.heartbeat(visibility).catch(() => {});
   }
@@ -80,7 +87,13 @@ class AppState {
     try {
       this.status = await api.status();
       this.statusFailures = 0;
-    } catch {
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'pair_required') {
+        // Not paired, or removed on the computer. The pairing screen reloads the page.
+        this.pairRequired = true;
+        this.status = null;
+        return;
+      }
       this.statusFailures += 1;
     }
     const st = this.status?.engine.state;

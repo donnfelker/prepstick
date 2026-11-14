@@ -527,6 +527,7 @@ impl Lan {
                 let pair_url = format!("http://{a}/#/pair?code={code}");
                 serde_json::json!({
                     "code": code,
+                    "qr_svg": qr_svg(&pair_url),
                     "url": pair_url,
                     "expires_at": expires_at,
                     "tries_left": tries_left,
@@ -556,6 +557,20 @@ impl Lan {
             tracing::warn!("cannot save paired phones: {e}");
         }
     }
+}
+
+/// The pairing URL as an SVG QR code, drawn here (no network, no image files).
+pub fn qr_svg(url: &str) -> Option<String> {
+    use qrcode::render::svg;
+    let code = qrcode::QrCode::with_error_correction_level(url, qrcode::EcLevel::M).ok()?;
+    Some(
+        code.render::<svg::Color<'_>>()
+            .min_dimensions(240, 240)
+            .dark_color(svg::Color("#000000"))
+            .light_color(svg::Color("#ffffff"))
+            .quiet_zone(true)
+            .build(),
+    )
 }
 
 fn lan_off() -> ApiError {
@@ -675,6 +690,13 @@ mod tests {
         assert!(!is_lan_address(Ipv4Addr::new(100, 101, 69, 92)));
         assert!(!is_lan_address(Ipv4Addr::new(169, 254, 1, 1)));
         assert!(!is_lan_address(Ipv4Addr::new(8, 8, 8, 8)));
+    }
+
+    #[test]
+    fn qr_code_is_svg() {
+        let svg = qr_svg("http://192.168.1.20:47474/#/pair?code=123456").unwrap();
+        assert!(svg.contains("<svg") && svg.contains("</svg>"));
+        assert!(!svg.contains("href"), "no links or remote references");
     }
 
     #[test]

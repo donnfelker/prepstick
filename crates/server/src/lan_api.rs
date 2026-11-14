@@ -126,6 +126,7 @@ pub fn status_brief(state: &AppState, client: &Client) -> Value {
     match client {
         Client::Local => json!({
             "enabled": enabled,
+            "url": state.lan.active_addr().map(|a| format!("http://{a}/")),
             "client": "computer",
             "device": null,
         }),

@@ -92,7 +92,8 @@ Depends on: nothing. Branch: `worktree-agent-acd00f2837b19576e`
   _`crates/server/src/lan.rs`, `lan_api.rs`, LAN guard in `auth.rs`; 6-digit code in the QR fragment, 5 min, single use, dies after 5 wrong tries, 10 tries a minute overall; SHA-256-hashed device tokens in `data/devices.json`; revoke cuts open responses; tests in `crates/server/tests/lan.rs`. Decision `2026-11-14-phone-pairing-and-device-tokens.md`._
 - [x] C3. Limits on LAN clients: no `/api/quit`, no settings that change the engine or LAN mode, no model switching. Document the permission split in `docs/api.md`.
   _Default-deny allow list `auth::lan_allowed` (`403 computer_only`); phones get chats, library, maps, documents, pins, read-only settings; per-phone heartbeat deadlines. Table in `docs/api.md` "Phone access"; decision `2026-11-14-lan-allow-list.md`._
-- [ ] C4. UI: settings panel to turn on LAN mode, QR code (generated locally, no network), paired devices list, a banner on the laptop while LAN mode is on.
+- [x] C4. UI: settings panel to turn on LAN mode, QR code (generated locally, no network), paired devices list, a banner on the laptop while LAN mode is on.
+  _`ui/src/components/PhoneAccess.svelte` (toggle, address pick, QR + code with countdown, devices with Remove), `PairPage.svelte` (code from the QR fragment), banner in `App.svelte`; phones hide Quit, model switcher and settings. QR is SVG from the `qrcode` crate (decision `2026-11-14-pairing-qr-code-rust-svg.md`). Checked in headless Chrome against 192.168.40.137:47474._
 - [ ] C5. PWA: web app manifest and icons so the phone can add it to the home screen. No service worker caching of chats.
 - [ ] C6. Firewall notes per OS in `packaging/README.txt` (Windows and macOS will prompt).
 - [ ] C7. Tests: pairing flow, expired code, revoked device, LAN client blocked from admin routes, loopback unaffected. Manual test on a real phone added to `docs/needs-donn.md`.

@@ -9,10 +9,12 @@
   import AboutPage from './pages/AboutPage.svelte';
   import LibraryOnly from './pages/LibraryOnly.svelte';
   import BrowsePage from './pages/BrowsePage.svelte';
+  import PairPage from './pages/PairPage.svelte';
   import { browseHref } from './lib/links';
 
   const route = $derived(app.route);
   const warning = $derived(app.status?.profile_warning ?? null);
+  const lan = $derived(app.status?.lan);
 </script>
 
 {#if app.stopped}
@@ -22,6 +24,8 @@
       <p>Prep Stick has stopped. You can close this tab and remove the stick.</p>
     </div>
   </div>
+{:else if app.pairRequired}
+  <PairPage />
 {:else if !app.status}
   <div class="full">
     <div class="box" role="status" aria-live="polite">
@@ -42,6 +46,15 @@
       <div class="banner notice" role="alert">
         <span>{warning}</span>
         <button type="button" class="btn small" onclick={() => (app.profileWarningDismissed = true)}>Dismiss</button>
+      </div>
+    {/if}
+    {#if lan?.enabled && lan.client === 'computer'}
+      <div class="banner notice lan" role="status">
+        <span>
+          Phone access is on{#if lan.url}&nbsp;at <strong>{lan.url}</strong>{/if}. Paired phones on this Wi-Fi can use
+          Prep Stick.
+        </span>
+        <a class="btn small" href="#/settings">Phone access settings</a>
       </div>
     {/if}
     {#if app.connectionLost}

@@ -51,6 +51,9 @@ pub struct RetrievalArgs {
     /// Vector candidates per database.
     #[arg(long)]
     pub vector_candidates: Option<usize>,
+    /// Score factor for reference packs (the Full Wikipedia pack).
+    #[arg(long)]
+    pub reference_weight: Option<f64>,
     /// A label for this run, stored in the output.
     #[arg(long, default_value = "bm25")]
     pub name: String,

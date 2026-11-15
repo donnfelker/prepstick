@@ -1,7 +1,7 @@
 # Full Wikipedia pack: vectors for each article's lead passage only
 
 - Date: 2026-11-14
-- Status: accepted
+- Status: accepted; the Essentials + MedlinePlus benchmark row is corrected by `2026-11-14-retrieval-baseline-correction.md`
 
 ## Decision
 

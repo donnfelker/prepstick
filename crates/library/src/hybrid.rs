@@ -38,7 +38,15 @@ pub struct HybridConfig {
     pub vector_weight: f64,
     /// Vector candidates taken from each database.
     pub vector_candidates: usize,
+    /// Score factor for passages of a general reference pack ([`REFERENCE_PACKS`]),
+    /// so emergency packs and user documents rank above them on the same question
+    /// (`docs/decisions/2026-11-14-reference-pack-weight.md`). Applies to keyword-only
+    /// search too.
+    pub reference_pack_weight: f64,
 }
+
+/// Packs that are general reference, not emergency material.
+pub const REFERENCE_PACKS: &[&str] = &["wikipedia-full"];
 
 impl Default for HybridConfig {
     fn default() -> Self {
@@ -47,8 +55,28 @@ impl Default for HybridConfig {
             rrf_k: 20.0,
             vector_weight: 1.5,
             vector_candidates: 100,
+            reference_pack_weight: REFERENCE_PACK_WEIGHT,
         }
     }
+}
+
+/// Default [`HybridConfig::reference_pack_weight`].
+pub const REFERENCE_PACK_WEIGHT: f64 = 0.5;
+
+/// The score factor for a hit from `pack`.
+pub(crate) fn pack_factor(pack: Option<&str>, cfg: &HybridConfig) -> f64 {
+    match pack {
+        Some(p) if REFERENCE_PACKS.contains(&p) => cfg.reference_pack_weight,
+        _ => 1.0,
+    }
+}
+
+/// Scale each hit's score by its pack ([`pack_factor`]) and sort best first again.
+pub(crate) fn weigh_packs(hits: &mut [Ranked], cfg: &HybridConfig) {
+    for r in hits.iter_mut() {
+        r.hit.score *= pack_factor(r.hit.pack.as_deref(), cfg);
+    }
+    hits.sort_by(|a, b| b.hit.score.total_cmp(&a.hit.score));
 }
 
 /// A ranked hit with its passage rowid.
@@ -61,23 +89,43 @@ pub(crate) struct Ranked {
 /// Fuse a BM25 list (best first) with vector candidates (best first, `(pid, cosine)`)
 /// by reciprocal rank. `lookup` gives hits for vector candidates not in the BM25 list
 /// (passages BM25 did not match). Returns best first; `score` is the fused score.
+///
+/// Reference packs ([`REFERENCE_PACKS`]) are ranked on their own: a passage's rank in
+/// each list counts only passages of its own group (reference or not), and each group
+/// takes at most `vector_cap` vector candidates. So Wikipedia passages do not push
+/// emergency passages down the lists; the reference group's scores are then scaled
+/// by [`HybridConfig::reference_pack_weight`] ([`weigh_packs`]).
 pub(crate) fn fuse(
     bm25: Vec<Ranked>,
     vectors: &[(i64, f32)],
     mut lookup: HashMap<i64, SearchHit>,
     cfg: &HybridConfig,
+    vector_cap: usize,
 ) -> Vec<Ranked> {
+    let is_ref = |h: Option<&SearchHit>| {
+        h.and_then(|h| h.pack.as_deref())
+            .is_some_and(|p| REFERENCE_PACKS.contains(&p))
+    };
     let mut scores: HashMap<i64, f64> = HashMap::new();
     let mut hits: HashMap<i64, SearchHit> = HashMap::new();
     let mut order: Vec<i64> = Vec::new();
-    for (i, r) in bm25.into_iter().enumerate() {
-        *scores.entry(r.pid).or_default() += 1.0 / (cfg.rrf_k + (i + 1) as f64);
+    let mut rank = [0usize; 2];
+    for r in bm25 {
+        let g = is_ref(Some(&r.hit)) as usize;
+        rank[g] += 1;
+        *scores.entry(r.pid).or_default() += 1.0 / (cfg.rrf_k + rank[g] as f64);
         if hits.insert(r.pid, r.hit).is_none() {
             order.push(r.pid);
         }
     }
-    for (i, (pid, _)) in vectors.iter().enumerate() {
-        *scores.entry(*pid).or_default() += cfg.vector_weight / (cfg.rrf_k + (i + 1) as f64);
+    let mut rank = [0usize; 2];
+    for (pid, _) in vectors {
+        let g = is_ref(hits.get(pid).or_else(|| lookup.get(pid))) as usize;
+        if rank[g] >= vector_cap {
+            continue;
+        }
+        rank[g] += 1;
+        *scores.entry(*pid).or_default() += cfg.vector_weight / (cfg.rrf_k + rank[g] as f64);
         if !hits.contains_key(pid)
             && let Some(h) = lookup.remove(pid)
         {
@@ -94,7 +142,7 @@ pub(crate) fn fuse(
         })
         .collect();
     // Stable sort: ties keep BM25 order, then vector order.
-    out.sort_by(|a, b| b.hit.score.total_cmp(&a.hit.score));
+    weigh_packs(&mut out, cfg);
     out
 }
 
@@ -312,7 +360,7 @@ mod tests {
         // Vectors: 3 first, then 9 (BM25 never matched it), then 1.
         let vectors = [(3, 0.9), (9, 0.8), (1, 0.7)];
         let lookup: HashMap<i64, SearchHit> = [(9, hit("z", 0))].into_iter().collect();
-        let out = fuse(bm25, &vectors, lookup, &cfg);
+        let out = fuse(bm25, &vectors, lookup, &cfg, usize::MAX);
         let order: Vec<i64> = out.iter().map(|r| r.pid).collect();
         // 1: 1/61 + 1/63; 3: 1/63 + 1/61; 2: 1/62; 9: 1/62. Ties keep BM25 order first.
         assert_eq!(order, vec![1, 3, 2, 9]);
@@ -332,6 +380,7 @@ mod tests {
             &[(5, 0.9), (6, 0.8)],
             [(5, hit("v", 0))].into_iter().collect(),
             &cfg,
+            usize::MAX,
         );
         // 5 (3/61) beats 1 (1/61); 6 has no row (deleted) and is dropped.
         assert_eq!(out.iter().map(|r| r.pid).collect::<Vec<_>>(), vec![5, 1]);
@@ -342,9 +391,41 @@ mod tests {
             &[],
             HashMap::new(),
             &cfg,
+            usize::MAX,
         );
         assert_eq!(only.iter().map(|r| r.pid).collect::<Vec<_>>(), vec![4, 2]);
         assert!((only[1].hit.score - 1.0 / 62.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn reference_packs_rank_on_their_own_and_below() {
+        let cfg = HybridConfig::default();
+        let wiki = |pid: i64, id: &str| {
+            let mut r = ranked(pid, id);
+            r.hit.pack = Some("wikipedia-full".into());
+            r
+        };
+        // BM25: two Wikipedia passages first, then an emergency passage.
+        let bm25 = vec![wiki(1, "w1"), wiki(2, "w2"), ranked(3, "e")];
+        // Vectors: three Wikipedia passages ahead of the emergency one; cap 2 a group.
+        let mut lookup: HashMap<i64, SearchHit> = HashMap::new();
+        for (pid, id) in [(7, "w7"), (8, "w8"), (9, "w9")] {
+            let mut h = hit(id, 0);
+            h.pack = Some("wikipedia-full".into());
+            lookup.insert(pid, h);
+        }
+        let vectors = [(7, 0.9), (8, 0.8), (9, 0.7), (3, 0.6)];
+        let out = fuse(bm25, &vectors, lookup, &cfg, 2);
+        // The emergency passage is first in both of its lists, so it leads.
+        assert_eq!(out[0].pid, 3);
+        let k = cfg.rrf_k;
+        let e = 1.0 / (k + 1.0) + cfg.vector_weight / (k + 1.0);
+        assert!((out[0].hit.score - e).abs() < 1e-12);
+        // Wikipedia scores are scaled down; the third Wikipedia vector is over the cap.
+        let w7 = out.iter().find(|r| r.pid == 7).unwrap();
+        let w7_score = cfg.vector_weight / (k + 1.0) * cfg.reference_pack_weight;
+        assert!((w7.hit.score - w7_score).abs() < 1e-12);
+        assert!(out.iter().all(|r| r.pid != 9));
     }
 
     #[test]

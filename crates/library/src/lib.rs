@@ -208,6 +208,10 @@ pub struct Library {
     bundled_originals: bool,
     /// `meta.built_at` and passage count of the bundled index (vector files must match).
     bundled_identity: Option<(Option<String>, u64)>,
+    /// In a bundled index with a reference pack ([`hybrid::REFERENCE_PACKS`]) whose
+    /// passages all come after the other packs': the last passage id of the other
+    /// packs. Keyword search then ranks the two groups apart ([`Library::bundled_bm25`]).
+    reference_from: Option<i64>,
     documents: Mutex<Connection>,
     /// Hybrid search state (see [`hybrid`]).
     hybrid: RwLock<HybridState>,
@@ -279,7 +283,7 @@ pub fn document_id(file_name: &str) -> String {
 
 impl Library {
     pub fn open(library_index: &Path, documents_index: &Path) -> anyhow::Result<Self> {
-        let (bundled, bundled_browse, bundled_originals, bundled_identity) =
+        let (bundled, bundled_browse, bundled_originals, bundled_identity, reference_from) =
             if library_index.is_file() {
                 let conn = open_read_only(library_index)?;
                 schema::check_version(&conn, "the library index")?;
@@ -302,14 +306,19 @@ impl Library {
                     Some(n) => n,
                     None => conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?,
                 };
+                let reference = reference_boundary(&conn).unwrap_or_else(|e| {
+                    tracing::warn!("reading the library's pack ranges failed: {e:#}");
+                    None
+                });
                 (
                     Some(Mutex::new(conn)),
                     browse,
                     originals,
                     Some((built_at, passages.max(0) as u64)),
+                    reference,
                 )
             } else {
-                (None, false, false, None)
+                (None, false, false, None, None)
             };
 
         if let Some(parent) = documents_index.parent()
@@ -336,6 +345,7 @@ impl Library {
             bundled_browse,
             bundled_originals,
             bundled_identity,
+            reference_from,
             documents: Mutex::new(conn),
             hybrid: RwLock::new(HybridState::default()),
             doc_vectors: Mutex::new(None),
@@ -442,6 +452,40 @@ impl Library {
                 Candidates::First,
             ),
         }
+    }
+
+    /// BM25 hits from the bundled index. With a reference pack after the other packs
+    /// ([`Library::reference_from`]), each group of rows gets its own candidate search
+    /// (same expression, [`Library::bundled_expression`]), so Wikipedia passages never
+    /// fill the emergency packs' candidate places. Both lists come back together;
+    /// `hybrid::fuse` and the pack weight rank them apart. Every part in the emergency
+    /// rows was tried too: FTS5 still reads a common word's whole doclist for its
+    /// BM25 statistics, so it was no faster than the large index (p50 358 ms).
+    fn bundled_bm25(
+        &self,
+        conn: &Connection,
+        parts: &[String],
+        terms: &query::Query,
+        limit: usize,
+        text: HitText,
+    ) -> Result<Vec<RawHit>> {
+        let (expr, pick) = self.bundled_expression(conn, parts);
+        // The first matches are the emergency packs' anyway (index order), and each
+        // search reads a common word's whole doclist for BM25 (0.16 s for "the").
+        let (Some(b), Candidates::Best) = (self.reference_from, pick) else {
+            return search_db(conn, &expr, terms, limit, text, pick, Rows::All);
+        };
+        let mut hits = search_db(conn, &expr, terms, limit, text, pick, Rows::UpTo(b))?;
+        hits.extend(search_db(
+            conn,
+            &expr,
+            terms,
+            limit,
+            text,
+            pick,
+            Rows::After(b),
+        )?);
+        Ok(hits)
     }
 
     /// Load the bundled library's vector file. It must have been built from this
@@ -699,8 +743,7 @@ impl Library {
             let library = match &self.bundled {
                 Some(b) => {
                     let conn = lock(b);
-                    let (lib_expr, pick) = self.bundled_expression(&conn, &parts);
-                    search_db(&conn, &lib_expr, &terms, limit, text, pick)?
+                    self.bundled_bm25(&conn, &parts, &terms, limit, text)?
                 }
                 None => Vec::new(),
             };
@@ -711,19 +754,22 @@ impl Library {
                 limit,
                 text,
                 Candidates::Best,
+                Rows::All,
             )?;
-            return Ok(merge_hits(library, documents, limit));
+            return Ok(merge_hits(library, documents, limit, &cfg));
         };
 
         // Hybrid: fuse each database's BM25 list with its vector candidates.
         let k = cfg.vector_candidates.max(limit);
         let library = match &self.bundled {
             Some(b) => {
-                let vec_hits = lib_vectors.map(|v| v.search(&qv, k)).unwrap_or_default();
+                // Three times the candidates, so each pack group keeps up to k (`hybrid::fuse`).
+                let vec_hits = lib_vectors
+                    .map(|v| v.search(&qv, k * 3))
+                    .unwrap_or_default();
                 let conn = lock(b);
-                let (lib_expr, pick) = self.bundled_expression(&conn, &parts);
-                let bm25 = bm25_ranked(search_db(&conn, &lib_expr, &terms, limit, text, pick)?);
-                fuse_db(&conn, bm25, &vec_hits, text, &cfg)?
+                let bm25 = bm25_ranked(self.bundled_bm25(&conn, &parts, &terms, limit, text)?);
+                fuse_db(&conn, bm25, &vec_hits, text, &cfg, k)?
             }
             None => Vec::new(),
         };
@@ -737,8 +783,9 @@ impl Library {
                 limit,
                 text,
                 Candidates::Best,
+                Rows::All,
             )?);
-            fuse_db(&conn, bm25, &doc_hits, text, &cfg)?
+            fuse_db(&conn, bm25, &doc_hits, text, &cfg, k)?
         };
         Ok(merge_ranked(library, documents, limit))
     }
@@ -1447,6 +1494,42 @@ struct RawHit {
     coverage: f64,
 }
 
+/// Which passages of a database a search reads, by passage id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rows {
+    All,
+    UpTo(i64),
+    After(i64),
+}
+
+/// The last passage id of the non-reference packs, when the index has a reference
+/// pack ([`hybrid::REFERENCE_PACKS`]) and every other pack's passages come first
+/// (ids 1 to n, as `library-build` writes packs in order). `None` otherwise, and the
+/// index is searched as one.
+fn reference_boundary(conn: &Connection) -> Result<Option<i64>> {
+    let packs: Vec<String> = conn
+        .prepare("SELECT id FROM packs")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let (refs, others): (Vec<&String>, Vec<&String>) = packs
+        .iter()
+        .partition(|p| hybrid::REFERENCE_PACKS.contains(&p.as_str()));
+    if refs.is_empty() || others.is_empty() {
+        return Ok(None);
+    }
+    let marks = vec!["?"; others.len()].join(",");
+    let (max, count): (Option<i64>, i64) = conn.query_row(
+        &format!(
+            "SELECT max(p.pid), count(*) FROM articles a JOIN passages p ON p.article_id = a.id
+             WHERE a.pack IN ({marks})"
+        ),
+        rusqlite::params_from_iter(others.iter()),
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    // Ids are unique, so `count == max` means ids 1..=max are all these packs.
+    Ok(max.filter(|&m| m == count))
+}
+
 /// Top passages from one database. BM25 picks a candidate set (10x oversampled,
 /// at least 100, so the source weight can reorder it), then passages are ordered by `-bm25 * weight`.
 fn search_db(
@@ -1456,6 +1539,7 @@ fn search_db(
     limit: usize,
     text: HitText,
     pick: Candidates,
+    rows: Rows,
 ) -> Result<Vec<RawHit>> {
     let text_col = match text {
         HitText::Snippet => "m.snip",
@@ -1465,12 +1549,18 @@ fn search_db(
         Candidates::Best => "ORDER BY r ",
         Candidates::First => "",
     };
+    // FTS5 uses a rowid range with MATCH, so only that range is scored.
+    let range = match rows {
+        Rows::All => String::new(),
+        Rows::UpTo(n) => format!("AND rowid <= {n} "),
+        Rows::After(n) => format!("AND rowid > {n} "),
+    };
     let sql = format!(
         "SELECT p.article_id, p.idx, a.title, {text_col}, -m.r AS rel, a.weight, a.origin, a.pack,
                 p.text, p.pid
          FROM (SELECT rowid AS pid, bm25(passages_fts, 2.0, 1.0) AS r,
                       snippet(passages_fts, 1, '', '', '…', 40) AS snip
-               FROM passages_fts WHERE passages_fts MATCH ?1 {order}LIMIT ?2) m
+               FROM passages_fts WHERE passages_fts MATCH ?1 {range}{order}LIMIT ?2) m
          JOIN passages p ON p.pid = m.pid
          JOIN articles a ON a.id = p.article_id
          ORDER BY rel * a.weight DESC LIMIT ?3"
@@ -1522,13 +1612,17 @@ pub const DOCUMENT_SHARE_DIVISOR: usize = 3;
 /// databases) and `relevance / best` is BM25 scaled so each database's best hit is
 /// 1.0. Matching user documents also keep at least `limit / 3` places (rounded up)
 /// when they have that many hits, so they never drop out behind a large library.
-fn merge_hits(library: Vec<RawHit>, documents: Vec<RawHit>, limit: usize) -> Vec<SearchHit> {
+/// Library hits from a reference pack are scaled by `cfg.reference_pack_weight`.
+fn merge_hits(
+    library: Vec<RawHit>,
+    documents: Vec<RawHit>,
+    limit: usize,
+    cfg: &HybridConfig,
+) -> Vec<SearchHit> {
     let strip = |v: Vec<hybrid::Ranked>| v.into_iter().map(|r| r.hit).collect();
-    merge_ranked(
-        strip(bm25_ranked(library)),
-        strip(bm25_ranked(documents)),
-        limit,
-    )
+    let mut library = bm25_ranked(library);
+    hybrid::weigh_packs(&mut library, cfg);
+    merge_ranked(strip(library), strip(bm25_ranked(documents)), limit)
 }
 
 /// One database's BM25 hits with comparable scores (see [`merge_hits`]), best first.
@@ -1556,6 +1650,7 @@ fn fuse_db(
     vectors: &[(i64, f32)],
     text: HitText,
     cfg: &HybridConfig,
+    vector_cap: usize,
 ) -> Result<Vec<SearchHit>> {
     let known: HashSet<i64> = bm25.iter().map(|r| r.pid).collect();
     let missing: Vec<i64> = vectors
@@ -1564,7 +1659,7 @@ fn fuse_db(
         .filter(|p| !known.contains(p))
         .collect();
     let lookup = hybrid::load_hits(conn, &missing, text)?;
-    Ok(hybrid::fuse(bm25, vectors, lookup, cfg)
+    Ok(hybrid::fuse(bm25, vectors, lookup, cfg, vector_cap)
         .into_iter()
         .map(|r| r.hit)
         .collect())

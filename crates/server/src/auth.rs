@@ -298,6 +298,19 @@ fn lan_error(status: StatusCode, code: &'static str, message: &str) -> Response 
     ApiError::new(status, code, message.to_string()).into_response()
 }
 
+/// Every `/api/*` response is `Cache-Control: no-store`: chats, notes, documents,
+/// pins, transcripts and photos must not land in the host browser's disk cache.
+/// Library pack files, map tiles and UI assets set their own caching.
+pub async fn no_store_api(req: Request, next: Next) -> Response {
+    let api = req.uri().path().starts_with("/api/");
+    let mut resp = next.run(req).await;
+    if api {
+        resp.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    resp
+}
+
 fn finish(mut resp: Response) -> Response {
     add_security_headers(&mut resp);
     resp

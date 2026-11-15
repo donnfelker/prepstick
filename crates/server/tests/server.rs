@@ -661,6 +661,40 @@ async fn auth_token_cookie_and_host_guard() {
         .unwrap();
     assert_eq!(r.status().as_u16(), 200);
     assert!(r.headers().get("access-control-allow-origin").is_none());
+    // User data never goes into the host browser's disk cache.
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    for path in [
+        "/api/notes",
+        "/api/documents",
+        "/api/maps/pins",
+        "/api/settings",
+    ] {
+        let r = h
+            .client
+            .get(format!("{}{path}", h.base))
+            .header("cookie", format!("prepstick_session={TOKEN}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.headers()["cache-control"], "no-store", "{path}");
+    }
+    // Refusals from the guard and unknown API paths too.
+    let r = h
+        .client
+        .get(format!("{}/api/chats", h.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let r = h
+        .client
+        .get(format!("{}/api/no-such-thing", h.base))
+        .header("cookie", format!("prepstick_session={TOKEN}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.headers()["cache-control"], "no-store");
     let r = h
         .client
         .get(format!("{}/", h.base))

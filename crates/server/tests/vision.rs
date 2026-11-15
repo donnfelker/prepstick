@@ -279,6 +279,8 @@ async fn photo_is_stored_shrunk_served_and_deleted_with_the_chat() {
         .unwrap();
     assert_eq!(r.status().as_u16(), 200);
     assert_eq!(r.headers()["content-type"], "image/jpeg");
+    // A decrypted photo must not land in the host browser's disk cache.
+    assert_eq!(r.headers()["cache-control"], "no-store");
     let bytes = r.bytes().await.unwrap();
     assert_eq!(&bytes[..3], &[0xFF, 0xD8, 0xFF]);
 

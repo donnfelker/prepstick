@@ -235,11 +235,9 @@ pub async fn chat_image(
     Ok((
         [
             (axum::http::header::CONTENT_TYPE, "image/jpeg"),
-            // A photo id never changes its file.
-            (
-                axum::http::header::CACHE_CONTROL,
-                "private, max-age=31536000, immutable",
-            ),
+            // Never kept in the host browser's cache: the cache is on the host's disk
+            // and the photo may be sealed on the stick.
+            (axum::http::header::CACHE_CONTROL, "no-store"),
         ],
         bytes,
     )

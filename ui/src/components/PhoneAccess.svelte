@@ -231,7 +231,7 @@
     color: var(--text);
     font-weight: 400;
     max-width: 22rem;
-    padding: 0.35rem;
+    padding: 0.35rem 2.4em 0.35rem 0.6rem;
   }
   .url {
     font-family: var(--mono);

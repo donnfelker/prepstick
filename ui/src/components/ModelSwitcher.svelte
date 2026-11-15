@@ -44,8 +44,8 @@
   .compact select {
     max-width: 200px;
     min-height: 36px;
-    padding: 0.2em 0.6em;
-    background: transparent;
+    padding: 0.2em 2.4em 0.2em 0.85em;
+    background-color: transparent;
     border-color: var(--line);
     font-family: var(--mono);
     font-size: 12px;

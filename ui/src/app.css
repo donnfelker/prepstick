@@ -11,6 +11,7 @@
   --text: #ecebe2;
   --muted: #a3a396;
   --dim: #8a8a7c;
+  --select-arrow: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a3a396' stroke-width='2.6' stroke-linecap='square'><path d='M5 9l7 7 7-7'/></svg>");
   --accent: #f26a1b;
   --accent-text: #141512;
   --ok: #9cc26a;
@@ -51,6 +52,7 @@
     --text: #1b1c18;
     --muted: #4d4e44;
     --dim: #5c5d52;
+    --select-arrow: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234d4e44' stroke-width='2.6' stroke-linecap='square'><path d='M5 9l7 7 7-7'/></svg>");
     --accent: #b4470c;
     --accent-text: #f4f3e8;
     --ok: #3d5a1e;
@@ -74,6 +76,7 @@
   --text: #1b1c18;
   --muted: #4d4e44;
   --dim: #5c5d52;
+  --select-arrow: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234d4e44' stroke-width='2.6' stroke-linecap='square'><path d='M5 9l7 7 7-7'/></svg>");
   --accent: #b4470c;
   --accent-text: #f4f3e8;
   --ok: #3d5a1e;
@@ -254,6 +257,16 @@ textarea {
   background: var(--panel);
   padding: 0.5em 0.85em;
   min-height: 44px;
+}
+
+/* Our own line chevron (--select-arrow), so the arrow sits inside the padding (the native one hugs the edge). */
+select {
+  appearance: none;
+  padding-right: 2.4em;
+  background-image: var(--select-arrow);
+  background-position: right 0.85em center;
+  background-size: 12px 12px;
+  background-repeat: no-repeat;
 }
 
 input:focus-visible,

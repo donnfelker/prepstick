@@ -99,7 +99,18 @@ pub fn sniff(b: &[u8]) -> Result<Container, ApiError> {
     Err(unsupported(MSG_UNREADABLE))
 }
 
-/// Decode to mono f32 at the file's own rate. Stops (and refuses) past [`MAX_SECONDS`].
+/// Highest sample rate read (studio recorders go to 192 kHz).
+pub const MAX_SAMPLE_RATE: u32 = 192_000;
+/// Mono samples decoded at most: [`MAX_SECONDS`] at [`MAX_SAMPLE_RATE`], about 92 MB
+/// of f32, whatever the file claims.
+pub const MAX_DECODED_SAMPLES: usize = ((MAX_SECONDS + 0.5) * MAX_SAMPLE_RATE as f64) as usize;
+
+/// Recordings are decoded one at a time across all requests, so several uploads at
+/// once cannot add up their decode memory. Taken around [`prepare`].
+pub static DECODE_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+
+/// Decode to mono f32 at the file's own rate. Stops (and refuses) past [`MAX_SECONDS`]
+/// or [`MAX_DECODED_SAMPLES`]; a rate over [`MAX_SAMPLE_RATE`] is refused.
 pub fn decode_mono(bytes: Vec<u8>) -> Result<(Vec<f32>, u32), ApiError> {
     let container = sniff(&bytes)?;
     let unreadable = |e: SymError| {
@@ -164,7 +175,13 @@ pub fn decode_mono(bytes: Vec<u8>) -> Result<(Vec<f32>, u32), ApiError> {
         for frame in interleaved.chunks_exact(channels) {
             mono.push(frame.iter().sum::<f32>() / channels as f32);
         }
-        if rate > 0 && mono.len() as f64 / rate as f64 > MAX_SECONDS + 0.5 {
+        if rate > MAX_SAMPLE_RATE {
+            return Err(unsupported(MSG_UNREADABLE));
+        }
+        // Also by count: a file can change its rate mid-stream.
+        if mono.len() > MAX_DECODED_SAMPLES
+            || (rate > 0 && mono.len() as f64 / rate as f64 > MAX_SECONDS + 0.5)
+        {
             return Err(ApiError::new(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "too_long",
@@ -368,9 +385,12 @@ pub async fn transcribe(
     };
     let bytes = read_audio(&mut multipart).await?;
     let upload_len = bytes.len();
-    let (wav, seconds) = tokio::task::spawn_blocking(move || prepare(bytes))
-        .await
-        .map_err(ApiError::internal)??;
+    let (wav, seconds) = {
+        let _slot = DECODE_SLOT.acquire().await.map_err(ApiError::internal)?;
+        tokio::task::spawn_blocking(move || prepare(bytes))
+            .await
+            .map_err(ApiError::internal)??
+    };
     let started = std::time::Instant::now();
     let raw = speech.transcribe(wav).await.map_err(|e| match e {
         SpeechError::Unavailable(m) => {
@@ -483,6 +503,18 @@ mod tests {
                 .code,
             "bad_request"
         );
+    }
+
+    #[test]
+    fn a_rate_past_the_limit_is_refused() {
+        // A header claiming 1 MHz: refused before it can fill memory.
+        let wav = wav_bytes(&tone(16_000, 0.5, 300.0, 0.3), 1_000_000);
+        let e = decode_mono(wav).unwrap_err();
+        assert_eq!(e.code, "unsupported_type");
+        // 192 kHz is still read.
+        let ok = wav_bytes(&tone(192_000, 0.5, 300.0, 0.3), 192_000);
+        assert_eq!(decode_mono(ok).unwrap().1, 192_000);
+        assert_eq!(MAX_DECODED_SAMPLES, 23_136_000);
     }
 
     #[test]

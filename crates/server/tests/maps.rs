@@ -396,6 +396,19 @@ async fn spot_lists_nearby_and_safety_places() {
     assert_eq!(v["nearest"]["hospital"]["direction"], "south");
     assert_eq!(v["nearest"]["settlement"]["name"], "Asheville");
     assert!(v["nearest"].get("shelter").is_none());
+    assert_eq!(v["outside_region"], false);
+    // New York, far from the test region: said so, no places listed.
+    let (s, v) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/maps/spot?lat=40.7&lon=-74.0",
+            None,
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["outside_region"], true);
+    assert_eq!(v["nearby"], json!([]));
+    assert_eq!(v["nearest"], json!({}));
     for bad in [
         "/api/maps/spot",
         "/api/maps/spot?lat=95&lon=0",

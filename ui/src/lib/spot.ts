@@ -94,6 +94,9 @@ export function spotFactLines(f: SpotFacts): string[] {
   const lines: string[] = [];
   const region = f.spot?.region ? ` (${f.spot.region})` : '';
   lines.push(`Location: ${f.lat.toFixed(5)}, ${f.lon.toFixed(5)}${region}`);
+  if (f.spot?.outside_region) {
+    lines.push('Map region: this spot is outside the offline map on this stick, so no places are listed for it');
+  }
   lines.push(f.elevationM !== null ? `Elevation: about ${formatElevation(f.elevationM)}` : 'Elevation: no elevation data here');
   if (f.flood === null) {
     lines.push('Flood zones: not checked (no flood layer here)');

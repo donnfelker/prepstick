@@ -6,6 +6,47 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+/// Shops OSM mappers sometimes tag `amenity=pharmacy` or `healthcare=pharmacy` that
+/// sell no medicine (Buncombe County, 2026-11: "Pro-Max Tobacco and Vape").
+const NOT_PHARMACY_SHOPS: &[&str] = &[
+    "tobacco",
+    "e-cigarette",
+    "vape",
+    "cannabis",
+    "hemp",
+    "cbd",
+    "headshop",
+    "alcohol",
+];
+const NOT_PHARMACY_WORDS: &[&str] = &[
+    "tobacco",
+    "vape",
+    "vapor",
+    "smoke shop",
+    "cbd",
+    "hemp",
+    "kratom",
+    "hookah",
+    "cannabis",
+    "dispensary",
+];
+
+/// A feature tagged as a pharmacy whose `shop` tag or name says it sells tobacco,
+/// vapes, cannabis, or the like. The safety list ("Nearest pharmacy") must not
+/// send someone there for medicine.
+fn not_a_pharmacy(p: &Value) -> bool {
+    let shop = p.get("shop").and_then(Value::as_str).unwrap_or("");
+    if NOT_PHARMACY_SHOPS.contains(&shop) {
+        return true;
+    }
+    let name = p
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
+    NOT_PHARMACY_WORDS.iter().any(|w| name.contains(w))
+}
+
 /// The Prep Stick kind for an OSM feature, or `None` to skip it.
 pub fn classify(p: &Value, polygon: bool) -> Option<&'static str> {
     let t = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("");
@@ -32,7 +73,7 @@ pub fn classify(p: &Value, polygon: bool) -> Option<&'static str> {
     if amenity == "hospital" || healthcare == "hospital" {
         return Some("hospital");
     }
-    if amenity == "pharmacy" || healthcare == "pharmacy" {
+    if (amenity == "pharmacy" || healthcare == "pharmacy") && !not_a_pharmacy(p) {
         return Some("pharmacy");
     }
     if amenity == "clinic" || healthcare == "clinic" {
@@ -250,6 +291,25 @@ mod tests {
         );
         assert_eq!(
             classify(&json!({"healthcare":"pharmacy"}), false),
+            Some("pharmacy")
+        );
+        // A tobacco or vape shop tagged as a pharmacy is not listed as one.
+        assert_eq!(
+            classify(
+                &json!({"amenity":"pharmacy","name":"Pro-Max Tobacco and Vape"}),
+                false
+            ),
+            None
+        );
+        assert_eq!(
+            classify(&json!({"healthcare":"pharmacy","shop":"e-cigarette"}), true),
+            None
+        );
+        assert_eq!(
+            classify(
+                &json!({"amenity":"pharmacy","shop":"chemist","name":"CVS Pharmacy"}),
+                false
+            ),
             Some("pharmacy")
         );
         assert_eq!(

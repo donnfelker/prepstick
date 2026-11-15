@@ -390,6 +390,8 @@ export interface SpotResponse {
   lat: number;
   lon: number;
   region: string | null;
+  /** The spot is outside the maps on this stick; nearby and nearest are then empty. */
+  outside_region?: boolean;
   nearby: NearPlace[];
   /** settlement, hospital, shelter, drinking_water, fire_station, police, pharmacy (missing when none). */
   nearest: Record<string, NearPlace>;

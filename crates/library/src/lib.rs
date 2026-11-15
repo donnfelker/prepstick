@@ -234,11 +234,10 @@ enum PartCount {
 /// (11.6 million) is not. See `docs/decisions/2026-11-14-library-search-large-index.md`.
 pub const COMMON_PRUNE_MIN_PASSAGES: u64 = 2_000_000;
 /// In such an index a MATCH part found in more than this share of passages is left
-/// out of the candidate search, unless fewer than [`MIN_KEPT_PARTS`] parts would be
-/// left. The words still count in the ranking ([`query::Query::coverage`]).
+/// out of the candidate search. When every part is that common, the candidates are the
+/// first matches instead of the best ([`Candidates::First`]). The words still count in
+/// the ranking ([`query::Query::coverage`]).
 pub const COMMON_PART_SHARE: f64 = 0.01;
-/// The rarest parts kept even when they are all common.
-pub const MIN_KEPT_PARTS: usize = 2;
 /// Cached part counts before the cache is cleared.
 const PART_COUNT_CACHE_MAX: usize = 100_000;
 
@@ -395,10 +394,12 @@ impl Library {
     /// ([`COMMON_PRUNE_MIN_PASSAGES`]) the parts that are not very common. Scoring
     /// BM25 over every passage with a word like "use" (2.3 million in the Full
     /// Wikipedia index) took seconds; counting a word's passages takes milliseconds.
-    fn bundled_expression(&self, conn: &Connection, parts: &[String]) -> String {
+    /// When every part is common ("the", "is it"), the second value is
+    /// [`Candidates::First`]: the candidates are the first matches, not the best.
+    fn bundled_expression(&self, conn: &Connection, parts: &[String]) -> (String, Candidates) {
         let total = self.bundled_identity.as_ref().map_or(0, |(_, n)| *n);
-        if total < COMMON_PRUNE_MIN_PASSAGES || parts.len() <= MIN_KEPT_PARTS {
-            return parts.join(" OR ");
+        if total < COMMON_PRUNE_MIN_PASSAGES {
+            return (parts.join(" OR "), Candidates::Best);
         }
         let cap = (total as f64 * COMMON_PART_SHARE) as u64 + 1;
         let mut counts: Vec<u64> = Vec::with_capacity(parts.len());
@@ -420,23 +421,27 @@ impl Library {
                 },
             });
         }
-        if counts.iter().filter(|&&n| n < cap).count() < MIN_KEPT_PARTS {
-            // Every part is common: keep the truly rarest, which needs exact counts.
-            // A prefix form counts one more than its word, so the word wins a tie.
-            for i in 0..parts.len() {
-                if counts[i] >= cap {
-                    counts[i] = match parts[i].strip_suffix('*') {
-                        Some(b) => self.bundled_part_count(conn, b) + 1,
-                        None => self.bundled_part_count(conn, &parts[i]),
-                    };
-                }
-            }
+        match kept_parts(&counts, total) {
+            Some(kept) => (
+                kept.into_iter()
+                    .map(|i| parts[i].as_str())
+                    .collect::<Vec<_>>()
+                    .join(" OR "),
+                Candidates::Best,
+            ),
+            // One part: an OR of several huge doclists costs more to merge (0.43 s
+            // for "the of and" against 0.16 s for "the"). The longest word is
+            // the likeliest to be the rarest; the others still count in the ranking.
+            None => (
+                parts
+                    .iter()
+                    .filter(|p| !p.ends_with('*'))
+                    .max_by_key(|p| p.chars().count())
+                    .unwrap_or(&parts[0])
+                    .clone(),
+                Candidates::First,
+            ),
         }
-        kept_parts(&counts, total)
-            .into_iter()
-            .map(|i| parts[i].as_str())
-            .collect::<Vec<_>>()
-            .join(" OR ")
     }
 
     /// Load the bundled library's vector file. It must have been built from this
@@ -694,12 +699,19 @@ impl Library {
             let library = match &self.bundled {
                 Some(b) => {
                     let conn = lock(b);
-                    let lib_expr = self.bundled_expression(&conn, &parts);
-                    search_db(&conn, &lib_expr, &terms, limit, text)?
+                    let (lib_expr, pick) = self.bundled_expression(&conn, &parts);
+                    search_db(&conn, &lib_expr, &terms, limit, text, pick)?
                 }
                 None => Vec::new(),
             };
-            let documents = search_db(&lock(&self.documents), &expr, &terms, limit, text)?;
+            let documents = search_db(
+                &lock(&self.documents),
+                &expr,
+                &terms,
+                limit,
+                text,
+                Candidates::Best,
+            )?;
             return Ok(merge_hits(library, documents, limit));
         };
 
@@ -709,8 +721,8 @@ impl Library {
             Some(b) => {
                 let vec_hits = lib_vectors.map(|v| v.search(&qv, k)).unwrap_or_default();
                 let conn = lock(b);
-                let lib_expr = self.bundled_expression(&conn, &parts);
-                let bm25 = bm25_ranked(search_db(&conn, &lib_expr, &terms, limit, text)?);
+                let (lib_expr, pick) = self.bundled_expression(&conn, &parts);
+                let bm25 = bm25_ranked(search_db(&conn, &lib_expr, &terms, limit, text, pick)?);
                 fuse_db(&conn, bm25, &vec_hits, text, &cfg)?
             }
             None => Vec::new(),
@@ -718,7 +730,14 @@ impl Library {
         let doc_hits = self.doc_vector_hits(&spec.model_id, spec.dims, &qv, k);
         let documents = {
             let conn = lock(&self.documents);
-            let bm25 = bm25_ranked(search_db(&conn, &expr, &terms, limit, text)?);
+            let bm25 = bm25_ranked(search_db(
+                &conn,
+                &expr,
+                &terms,
+                limit,
+                text,
+                Candidates::Best,
+            )?);
             fuse_db(&conn, bm25, &doc_hits, text, &cfg)?
         };
         Ok(merge_ranked(library, documents, limit))
@@ -1397,19 +1416,24 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ArticleInfo> {
 }
 
 /// Which MATCH parts a large index searches (indexes into `counts`, in order): those
-/// in at most [`COMMON_PART_SHARE`] of `total` passages, or the [`MIN_KEPT_PARTS`]
-/// rarest when fewer are left.
-fn kept_parts(counts: &[u64], total: u64) -> Vec<usize> {
+/// in at most [`COMMON_PART_SHARE`] of `total` passages. `None` when every part is
+/// over it: ranking any of them would score hundreds of thousands of passages.
+fn kept_parts(counts: &[u64], total: u64) -> Option<Vec<usize>> {
     let limit = (total as f64 * COMMON_PART_SHARE) as u64;
-    let mut keep: Vec<bool> = counts.iter().map(|&n| n <= limit).collect();
-    if keep.iter().filter(|k| **k).count() < MIN_KEPT_PARTS {
-        let mut order: Vec<usize> = (0..counts.len()).collect();
-        order.sort_by_key(|&i| counts[i]);
-        for &i in order.iter().take(MIN_KEPT_PARTS) {
-            keep[i] = true;
-        }
-    }
-    (0..counts.len()).filter(|&i| keep[i]).collect()
+    let keep: Vec<usize> = (0..counts.len()).filter(|&i| counts[i] <= limit).collect();
+    (!keep.is_empty()).then_some(keep)
+}
+
+/// How a database's BM25 candidates are picked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Candidates {
+    /// The best matches by BM25 (FTS5 scores every match to sort them).
+    Best,
+    /// The first matches in index order, then ranked: for a query of only very common
+    /// words in a large index, where scoring every match took seconds ("the": 3.8 s
+    /// with the Full Wikipedia pack). Packs are built in order, so the emergency packs
+    /// come first.
+    First,
 }
 
 /// One database's hit with its raw BM25 relevance (positive, higher is better) and
@@ -1431,17 +1455,22 @@ fn search_db(
     terms: &query::Query,
     limit: usize,
     text: HitText,
+    pick: Candidates,
 ) -> Result<Vec<RawHit>> {
     let text_col = match text {
         HitText::Snippet => "m.snip",
         HitText::Full => "p.text",
+    };
+    let order = match pick {
+        Candidates::Best => "ORDER BY r ",
+        Candidates::First => "",
     };
     let sql = format!(
         "SELECT p.article_id, p.idx, a.title, {text_col}, -m.r AS rel, a.weight, a.origin, a.pack,
                 p.text, p.pid
          FROM (SELECT rowid AS pid, bm25(passages_fts, 2.0, 1.0) AS r,
                       snippet(passages_fts, 1, '', '', '…', 40) AS snip
-               FROM passages_fts WHERE passages_fts MATCH ?1 ORDER BY r LIMIT ?2) m
+               FROM passages_fts WHERE passages_fts MATCH ?1 {order}LIMIT ?2) m
          JOIN passages p ON p.pid = m.pid
          JOIN articles a ON a.id = p.article_id
          ORDER BY rel * a.weight DESC LIMIT ?3"
@@ -1631,15 +1660,14 @@ mod tests {
         // "tap", "water", "bleach", "use"
         assert_eq!(
             kept_parts(&[17_954, 420_501, 5_067, 2_326_274], total),
-            [0, 2]
+            Some(vec![0, 2])
         );
-        // Everything common: the two rarest stay, in query order.
-        assert_eq!(
-            kept_parts(&[2_326_274, 420_501, 840_463, 600_000], total),
-            [1, 3]
-        );
-        assert_eq!(kept_parts(&[], total), Vec::<usize>::new());
-        assert_eq!(kept_parts(&[5, 6], total), [0, 1]);
+        // One rare part is enough; the common ones are not ranked.
+        assert_eq!(kept_parts(&[17_954, 420_501], total), Some(vec![0]));
+        // Everything common ("the", "is it"): first matches, not the best.
+        assert_eq!(kept_parts(&[2_326_274, 420_501, 840_463], total), None);
+        assert_eq!(kept_parts(&[], total), None);
+        assert_eq!(kept_parts(&[5, 6], total), Some(vec![0, 1]));
     }
 
     #[test]

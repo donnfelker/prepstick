@@ -1,7 +1,7 @@
 # Keyword search on a large index leaves very common words out of the candidate search
 
 - Date: 2026-11-14
-- Status: accepted
+- Status: accepted; the "two rarest parts kept" rule is superseded by `2026-11-14-library-search-common-words-only.md`
 
 ## Decision
 

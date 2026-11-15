@@ -16,7 +16,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 |---|---|
 | Launcher | Rust (`prepstick` binary): hardware detection (sysinfo), model and engine choice, process supervision (tokio) |
 | Inference engine | llama.cpp `llama-server` sidecar, one build per OS and backend (Metal, Vulkan, CUDA, CPU-AVX2, CPU-baseline), OpenAI-compatible API on 127.0.0.1 |
-| Models | Apache 2.0 GGUF, Q4_K_M: Qwen3.5 4B (Standard tier), Qwen3.5 9B (Large tier) |
+| Models | Apache 2.0 GGUF, Q4_K_M: Qwen3.5 4B (Standard tier), Qwen3.5 9B (Large tier). Why not a newer Qwen: `docs/decisions/2026-11-15-stay-on-qwen35.md` |
 | Vision projector | `mmproj-*.gguf` (F16, Apache 2.0) per chat model, loaded by `llama-server --mmproj`; chat photos are re-encoded JPEGs sent as `data:` URLs on loopback. Ships only when its entry in `evals/gate.json` → `vision` passes (none does yet) or with `make-stick.sh --allow-unvetted-vision` |
 | Speech sidecar | whisper.cpp `whisper-server` with `ggml-base.en` (MIT), one build per OS, on 127.0.0.1, started on the first `POST /api/transcribe` and stopped after 5 idle minutes; the server decodes uploads with symphonia |
 | Embedding sidecar | a second `llama-server --embedding` with bge-small-en-v1.5 Q8_0 (MIT) for hybrid search: BM25 plus int8 passage vectors (`library/index/vectors.bin`), fused by reciprocal rank |
@@ -65,4 +65,5 @@ Every decision goes in a dated decision record: one file per decision in `docs/d
 - Keep writes to the stick small: SQLite WAL, debounced saves, atomic renames.
 - User-facing strings and docs: no em or en dashes mid-sentence, plain words.
 - UI work follows `docs/design-system.md` (Field Kit): its tokens, fonts, components and rules. Read it before touching `ui/`. A change to the design system needs a decision record.
+- Models: stay on Qwen3.5 4B and 9B. Qwen3.8 has no official small models (only 27B and 2.4T); the "Qwen3.8 4B/9B" GGUFs are unvetted community distills. Don't switch models because a newer version exists: a new model must pass the safety eval, the retrieval benchmark and `evals/gate.json`, and gets a decision record (`docs/decisions/2026-11-15-stay-on-qwen35.md`).
 - No medical, legal, or survival claims in UI copy. The disclaimer says answers can be wrong and are not professional advice.

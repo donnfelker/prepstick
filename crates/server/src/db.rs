@@ -561,10 +561,11 @@ pub fn create_chat(c: &Conn, title: &str) -> rusqlite::Result<Chat> {
     Ok(chat)
 }
 
+/// Renaming leaves `updated_at` alone: the chat list is ordered by activity, not by name changes.
 pub fn rename_chat(c: &Conn, id: &str, title: &str) -> rusqlite::Result<Option<Chat>> {
     c.execute(
-        "UPDATE chats SET title = ?2, updated_at = ?3 WHERE id = ?1",
-        params![id, c.seal(&aad("chat:title", id), title)?, now()],
+        "UPDATE chats SET title = ?2 WHERE id = ?1",
+        params![id, c.seal(&aad("chat:title", id), title)?],
     )?;
     get_chat(c, id)
 }
@@ -883,6 +884,35 @@ mod tests {
                     .len()
                     == 0
         );
+    }
+
+    #[test]
+    fn rename_keeps_list_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("app.sqlite")).unwrap();
+        let older = db.with(|c| create_chat(c, "Older")).unwrap();
+        db.with(|c| {
+            c.execute(
+                "UPDATE chats SET updated_at = '2000-01-01T00:00:00Z' WHERE id = ?1",
+                [&older.id],
+            )
+        })
+        .unwrap();
+        let newer = db.with(|c| create_chat(c, "Newer")).unwrap();
+        let renamed = db
+            .with(|c| rename_chat(c, &older.id, "Renamed"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(renamed.title, "Renamed");
+        assert_eq!(renamed.updated_at, "2000-01-01T00:00:00Z");
+        let ids: Vec<String> = db
+            .with(list_chats)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(ids, vec![newer.id, older.id]);
+        db.close().unwrap();
     }
 
     #[test]

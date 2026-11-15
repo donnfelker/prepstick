@@ -51,7 +51,7 @@ The server agent implements this; the UI agent builds against it. Change it only
 ### Chats
 - `GET /api/chats` → `[{ "id", "title", "created_at", "updated_at" }]`, newest first.
 - `POST /api/chats` body `{ "title"?: string }` → chat. Default title "New chat"; the server renames it from the first user message (first ~60 chars).
-- `PATCH /api/chats/{id}` body `{ "title" }` → chat.
+- `PATCH /api/chats/{id}` body `{ "title" }` → chat. A rename does not change `updated_at`, so the chat keeps its place in the list.
 - `DELETE /api/chats/{id}` → `204`.
 - `GET /api/chats/{id}/messages` → `[{ "id", "role": "user"|"assistant", "content", "sources": [Source], "places": [Place], "created_at", "status": "complete"|"stopped"|"error", "verification": { "status": "verified"|"unverified"|"off", "attempts" } | null, "high_risk": bool, "images": [ImageRef], "photo_notice": bool }]`. `ImageRef` = `{ "id", "width", "height" }`: photos on a user message (empty otherwise; see "Photos" below). `Place` is the `show_place` payload below; `places` lists every place `find_place` showed during that answer, saved when the answer ends (empty for user messages and older answers). `verification` and `high_risk` are the answer self-check result (see "Answer self-check" below), saved when a complete answer ends; `verification` is `null` for user messages, stopped or failed answers, and answers saved before the self-check existed.
 

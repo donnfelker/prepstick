@@ -28,10 +28,10 @@
     el?.select();
   }
 
-  async function saveRename(id: string) {
+  async function saveRename(id: string, oldTitle: string) {
     const title = editTitle.trim();
     editingId = null;
-    if (!title) return;
+    if (!title || title === oldTitle) return;
     try {
       await api.renameChat(id, title);
       await app.refreshChats();
@@ -79,7 +79,7 @@
             class="rename"
             onsubmit={(e) => {
               e.preventDefault();
-              saveRename(c.id);
+              saveRename(c.id, c.title);
             }}
           >
             <label class="visually-hidden" for="rename-{c.id}">Chat name</label>
@@ -89,7 +89,7 @@
               bind:value={editTitle}
               maxlength="120"
               onkeydown={(e) => e.key === 'Escape' && (editingId = null)}
-              onblur={() => saveRename(c.id)}
+              onblur={() => saveRename(c.id, c.title)}
             />
           </form>
         {:else}

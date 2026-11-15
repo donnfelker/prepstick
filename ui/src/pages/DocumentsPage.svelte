@@ -137,7 +137,7 @@
 
 <style>
   .drop {
-    border: 2px dashed var(--border);
+    border: 1px dashed var(--line-strong);
     border-radius: var(--radius);
     padding: 1.5rem 1rem;
     text-align: center;
@@ -150,13 +150,13 @@
   }
   .drop.dragging {
     border-color: var(--accent);
-    background: var(--accent-soft);
+    background: var(--raised);
   }
   .drop p {
     margin: 0.2rem 0;
   }
   .drop label:focus-within {
-    outline: 3px solid var(--focus);
+    outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
   .small {
@@ -167,13 +167,16 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    border-top: 1px solid var(--line-strong);
   }
   .list li {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.6rem 0.8rem;
+    padding: 0.7rem 0.8rem;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    background: transparent;
   }
   .info {
     flex: 1;

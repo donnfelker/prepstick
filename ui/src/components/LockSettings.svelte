@@ -175,7 +175,7 @@
 <style>
   h2 {
     margin: 0 0 0.6rem;
-    font-size: 1.15rem;
+    font-size: 1.35rem;
   }
   .what p {
     margin: 0 0 0.5rem;
@@ -213,9 +213,10 @@
     font-size: 0.88rem;
   }
   .ok {
-    border: 1px solid var(--accent);
-    background: var(--accent-soft);
-    border-radius: 8px;
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--ok);
+    background: var(--panel);
+    border-radius: var(--radius);
     padding: 0.6rem 0.9rem;
   }
   #lock-min2 {

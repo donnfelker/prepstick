@@ -124,7 +124,7 @@
     list-style: none;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     box-shadow: var(--shadow);
     max-height: 40vh;
     overflow-y: auto;
@@ -138,7 +138,7 @@
     background: none;
     color: var(--text);
     padding: 0.4rem 0.55rem;
-    border-radius: 6px;
+    border-radius: var(--radius);
     text-align: left;
   }
   .results button:hover,
@@ -155,7 +155,8 @@
     flex-wrap: wrap;
   }
   .opts [aria-pressed='true'] {
-    background: var(--accent-soft);
+    background: var(--raised);
     border-color: var(--accent);
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
 </style>

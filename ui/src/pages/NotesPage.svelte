@@ -245,7 +245,7 @@
     min-height: 0;
     padding: 1rem 0.75rem;
     gap: 0.5rem;
-    background: var(--surface);
+    background: var(--ground);
   }
   .list-head {
     display: flex;
@@ -255,7 +255,7 @@
   }
   .list-head h1 {
     margin: 0;
-    font-size: 1.4rem;
+    font-size: 1.8rem;
   }
   .search {
     width: 100%;
@@ -271,22 +271,30 @@
     display: flex;
     flex-direction: column;
     padding: 0.5rem 0.6rem;
-    border-radius: 6px;
+    border-radius: var(--radius);
     color: var(--text);
     text-decoration: none;
   }
   li a:hover {
-    background: var(--surface-2);
+    background: var(--panel);
   }
   li a[aria-current='page'] {
-    background: var(--accent-soft);
+    background: var(--panel);
+    box-shadow: inset 2px 0 0 var(--accent);
   }
   .t {
     font-weight: 600;
     overflow-wrap: anywhere;
   }
   .small {
-    font-size: 0.85rem;
+    font-size: 0.88rem;
+  }
+  li .small {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--dim);
   }
   .empty {
     padding: 0 0.4rem;
@@ -305,6 +313,10 @@
   }
   .editor-head .muted {
     margin-left: auto;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
   }
   .back {
     display: none;
@@ -320,7 +332,8 @@
     width: 100%;
     resize: none;
     font: inherit;
-    line-height: 1.5;
+    font-size: 17px;
+    line-height: 1.6;
   }
   .placeholder {
     margin: auto;

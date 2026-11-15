@@ -39,9 +39,9 @@
   }
 
   const themes: { value: Theme; label: string }[] = [
+    { value: 'dark', label: 'Night' },
+    { value: 'light', label: 'Day' },
     { value: 'system', label: 'Match this computer' },
-    { value: 'light', label: 'Light' },
-    { value: 'dark', label: 'Dark' },
   ];
 </script>
 
@@ -73,7 +73,7 @@
             type="radio"
             name="theme"
             value={t.value}
-            checked={(settings?.theme ?? 'system') === t.value}
+            checked={(settings?.theme ?? 'dark') === t.value}
             onchange={() => save({ theme: t.value })}
           />
           {t.label}
@@ -138,7 +138,9 @@
 
 <style>
   section {
-    margin-bottom: 1rem;
+    margin-bottom: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
   }
   fieldset {
     border: 0;
@@ -146,9 +148,12 @@
     padding: 0;
   }
   legend {
+    font-family: var(--display);
     font-weight: 700;
-    font-size: 1.05rem;
-    margin-bottom: 0.4rem;
+    font-size: 1.35rem;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    margin-bottom: 0.5rem;
   }
   .row {
     display: flex;
@@ -161,6 +166,7 @@
     width: 18px;
     height: 18px;
     flex-shrink: 0;
+    accent-color: var(--accent);
   }
   .small {
     font-size: 0.88rem;
@@ -169,11 +175,14 @@
     display: block;
   }
   .tag {
-    font-size: 0.75rem;
-    background: var(--accent-soft);
-    border: 1px solid var(--accent);
-    border-radius: 999px;
-    padding: 0 0.5em;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ok);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 0.1em 0.5em;
     margin-left: 0.4em;
   }
   .engine :global(.panel) {

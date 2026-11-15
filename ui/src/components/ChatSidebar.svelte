@@ -62,12 +62,14 @@
 </script>
 
 <aside class="sidebar" class:open={app.sidebarOpen} aria-label="Chats">
-  <button type="button" class="btn primary new" onclick={newChat}>
+  <button type="button" class="btn new" onclick={newChat}>
     <Icon name="plus" size={18} /> New chat
   </button>
   {#if error}<p class="error-box small" role="alert">{error}</p>{/if}
   {#if app.chatsLoaded && chats.length === 0}
     <p class="muted empty">No chats yet.</p>
+  {:else if chats.length > 0}
+    <p class="label log">Chat log</p>
   {/if}
   <ul>
     {#each chats as c (c.id)}
@@ -114,57 +116,73 @@
 
 <style>
   .sidebar {
-    width: 270px;
+    width: 290px;
     flex-shrink: 0;
-    border-right: 1px solid var(--border);
-    background: var(--surface);
+    border-right: 1px solid var(--line);
+    background: var(--ground);
     display: flex;
     flex-direction: column;
-    padding: 0.75rem 0.5rem;
+    padding: 1.1rem 0.9rem;
     overflow-y: auto;
   }
   .new {
-    margin: 0 0.25rem 0.75rem;
+    margin: 0 0 1.1rem;
+  }
+  .log {
+    margin: 0 0 0.4rem 0.75rem;
+    font-size: 11px;
   }
   .empty {
     padding: 0 0.5rem;
-    font-size: 0.9rem;
+    font-size: 15px;
   }
   ul {
     list-style: none;
     margin: 0;
     padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
   li {
     display: flex;
     align-items: center;
-    border-radius: 8px;
+    border-left: 2px solid transparent;
     position: relative;
   }
-  li:hover,
-  li.active {
-    background: var(--surface-2);
+  li:hover {
+    background: var(--panel);
   }
   li.active {
-    box-shadow: inset 3px 0 0 var(--accent);
+    background: var(--panel);
+    border-left-color: var(--accent);
   }
   li a {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    padding: 0.45rem 0.6rem;
-    color: var(--text);
+    gap: 0.15rem;
+    padding: 0.6rem 0.75rem;
+    color: var(--muted);
     text-decoration: none;
   }
+  li.active a,
+  li:hover a {
+    color: var(--text);
+  }
   .title {
+    font-size: 15px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .when {
-    font-size: 0.78rem;
-    color: var(--text-muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--dim);
   }
   .actions {
     display: flex;
@@ -176,8 +194,8 @@
     opacity: 1;
   }
   .actions .icon-btn {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
   }
   .rename {
     flex: 1;
@@ -187,7 +205,7 @@
     width: 100%;
   }
   .small {
-    font-size: 0.85rem;
+    font-size: 14px;
   }
   .scrim {
     display: none;
@@ -207,7 +225,7 @@
       width: min(300px, 85vw);
       transform: translateX(-105%);
       transition: transform 0.2s ease;
-      box-shadow: var(--shadow);
+      border-right: 1px solid var(--line-strong);
     }
     .sidebar:not(.open) {
       visibility: hidden;
@@ -220,7 +238,7 @@
       position: fixed;
       inset: 0;
       z-index: 70;
-      background: rgb(0 0 0 / 0.4);
+      background: rgb(0 0 0 / 0.55);
       border: 0;
     }
   }

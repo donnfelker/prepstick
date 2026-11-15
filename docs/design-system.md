@@ -10,7 +10,7 @@ Every UI change follows this file. The look is military and purpose-built: dark 
 - Design canvas (private, owner only): https://claude.ai/artifact/7Kdc6v4UMd1KwPNwoFkRCZ
 - Decision record: `docs/decisions/2026-11-15-field-kit-design-system.md`
 
-Status: adopted as the design system. The app UI is not restyled yet; `ui/src/app.css` still holds the old tokens. Move screens over to these tokens as they are touched, or in one restyle pass.
+Status: adopted and applied. The tokens live in `ui/src/app.css` (older names such as `--surface` and `--border` are aliases onto them); the fonts are bundled from `@fontsource` packages in `ui/src/main.ts`. The settings theme defaults to `dark` (Night); `light` is Day; `system` follows the computer.
 
 ## Rules
 

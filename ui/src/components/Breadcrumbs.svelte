@@ -25,7 +25,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.2rem;
-    font-size: 0.95rem;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
   }
   li {
     display: flex;
@@ -34,8 +37,8 @@
     min-width: 0;
   }
   li + li::before {
-    content: '›';
-    color: var(--text-muted);
+    content: '//';
+    color: var(--dim);
     padding: 0 0.25rem;
   }
   a,
@@ -43,7 +46,15 @@
     padding: 0.2rem 0.1rem;
     overflow-wrap: anywhere;
   }
+  a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+  a:hover {
+    color: var(--text);
+  }
   span[aria-current] {
-    font-weight: 600;
+    color: var(--text);
+    font-weight: 500;
   }
 </style>

@@ -255,7 +255,7 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--line-strong);
   }
   .list li {
     display: flex;
@@ -269,12 +269,21 @@
   }
   .list a {
     font-size: 1.08rem;
-    font-weight: 550;
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
     overflow-wrap: anywhere;
   }
+  .list a:hover {
+    color: var(--link);
+    text-decoration: underline;
+  }
   .cat {
-    font-size: 0.85rem;
-    color: var(--text-muted);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   .more {
     display: flex;

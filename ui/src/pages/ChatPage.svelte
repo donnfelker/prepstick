@@ -87,6 +87,7 @@
     {:else}
       <div class="home">
         <div class="welcome">
+          <p class="label kicker">Prep Stick // Offline field reference</p>
           <h1>Ask a question</h1>
           <p class="muted">
             Answers come from a small model running on this computer and cite passages from the offline library on the
@@ -102,7 +103,13 @@
           </p>
           <ul class="examples" aria-label="Example questions">
             {#each examples as ex (ex)}
-              <li><button type="button" class="btn" disabled={creating} onclick={() => startChat(ex)}>{ex}</button></li>
+              <li>
+                <button type="button" class="example" disabled={creating} onclick={() => startChat(ex)}>
+                  <span class="num">{String(examples.indexOf(ex) + 1).padStart(2, '0')}</span>
+                  <span class="q">{ex}</span>
+                  <Icon name="arrow-right" size={18} />
+                </button>
+              </li>
             {/each}
           </ul>
           {#if error}<p class="error-box" role="alert">{error}</p>{/if}
@@ -167,24 +174,60 @@
     margin: 0 auto;
     padding: 8vh 1rem 1rem;
   }
+  .kicker {
+    margin: 0 0 0.6rem;
+  }
   .welcome h1 {
-    margin: 0 0 0.5rem;
-    font-size: 1.7rem;
+    margin: 0 0 0.9rem;
+    font-size: clamp(2.6rem, 6vw, 4.2rem);
+    line-height: 0.95;
+  }
+  .welcome > .muted {
+    font-size: 17px;
+    max-width: 640px;
+  }
+  .lib-link {
+    margin: 1.4rem 0;
   }
   .examples {
     list-style: none;
     padding: 0;
+    margin: 0;
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+    flex-direction: column;
+    border-top: 1px solid var(--line);
   }
-  .examples .btn {
-    white-space: normal;
+  .example {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 3rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 56px;
+    padding: 0.6rem 0.25rem;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
     text-align: left;
+    font-size: 17px;
+  }
+  .example:hover:not(:disabled) {
+    background: var(--panel);
+  }
+  .example .num {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--accent);
+    padding-left: 0.5rem;
+  }
+  .example :global(svg) {
+    color: var(--muted);
+    margin-right: 0.5rem;
   }
   .bottom {
-    border-top: 1px solid var(--border);
-    padding: 0.6rem 1rem 0.7rem;
+    border-top: 1px solid var(--line);
+    padding: 0.9rem 1rem 0.9rem;
   }
   .bottom > :global(*) {
     max-width: 780px;
@@ -193,8 +236,8 @@
   }
   .panel {
     width: min(440px, 40vw);
-    border-left: 1px solid var(--border);
-    background: var(--surface);
+    border-left: 1px solid var(--line);
+    background: var(--ground);
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -203,8 +246,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 0.4rem 0.6rem;
-    border-bottom: 1px solid var(--border);
+    padding: 0.4rem 0.6rem 0.4rem 1.25rem;
+    border-bottom: 1px solid var(--line);
   }
   .panel-body {
     overflow-y: auto;

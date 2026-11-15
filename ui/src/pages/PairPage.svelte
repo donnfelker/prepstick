@@ -73,35 +73,65 @@
     padding: 1rem;
   }
   .box {
-    max-width: 420px;
+    position: relative;
+    max-width: 440px;
     width: 100%;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 0;
     padding: 1.5rem;
-    box-shadow: var(--shadow);
+  }
+  /* Field Kit bracket corners: a panel the user must read. */
+  .box::before,
+  .box::after {
+    content: '';
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    pointer-events: none;
+  }
+  .box::before {
+    top: -1px;
+    left: -1px;
+    border-top: 2px solid var(--text);
+    border-left: 2px solid var(--text);
+  }
+  .box::after {
+    bottom: -1px;
+    right: -1px;
+    border-bottom: 2px solid var(--text);
+    border-right: 2px solid var(--text);
   }
   h1 {
     margin: 0 0 0.5rem;
-    font-size: 1.4rem;
+    font-size: 2.2rem;
   }
   .field {
     display: flex;
     flex-direction: column;
     gap: 0.3rem;
     margin-top: 0.9rem;
-    font-weight: 600;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   .field input {
-    font: inherit;
+    font-family: var(--font);
+    font-size: 17px;
     font-weight: 400;
+    letter-spacing: normal;
+    text-transform: none;
     padding: 0.6rem 0.7rem;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
     border-radius: var(--radius);
-    background: var(--bg);
-    color: inherit;
+    background: var(--ground);
+    color: var(--text);
   }
   .field input[inputmode='numeric'] {
+    font-family: var(--mono);
     font-size: 1.6rem;
     letter-spacing: 0.3em;
     font-variant-numeric: tabular-nums;

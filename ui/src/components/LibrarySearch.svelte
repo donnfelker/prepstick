@@ -202,8 +202,9 @@
     font-size: 1.15rem;
     padding-left: 2.75rem;
     padding-right: 3rem;
-    border-width: 2px;
-    border-radius: 12px;
+    border-width: 1px;
+    border-color: var(--line-strong);
+    border-radius: var(--radius);
   }
   input:focus {
     border-color: var(--accent);
@@ -236,22 +237,26 @@
     padding: 0.75rem 1rem;
   }
   .result.first {
-    border-color: var(--accent);
+    box-shadow: inset 2px 0 0 var(--accent);
   }
   .title {
-    font-weight: 650;
+    font-weight: 600;
     font-size: 1.1rem;
   }
   .meta {
-    margin: 0.15rem 0 0;
-    font-size: 0.88rem;
-    color: var(--text-muted);
+    margin: 0.2rem 0 0;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
     display: flex;
     flex-wrap: wrap;
     gap: 0.35em;
   }
   .src {
-    font-weight: 600;
+    font-weight: 500;
+    color: var(--text);
   }
   .src.doc {
     color: var(--accent);
@@ -267,7 +272,7 @@
   mark {
     background: var(--highlight);
     color: inherit;
-    border-radius: 2px;
+    border-radius: 0;
     padding: 0 0.1em;
   }
 </style>

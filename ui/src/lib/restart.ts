@@ -35,6 +35,27 @@ export function tabWarning(opts: RestartOpts = {}): string {
   return 'When Prep Stick starts again, it opens in a new tab. Use the new tab and close this one. This tab will not work again.';
 }
 
+export interface RestartStep {
+  action: string;
+  detail: string;
+}
+
+/** The numbered steps on the stopped screen (Field Kit, Signal.dc.html). */
+export function restartStepList(os: string | null | undefined, opts: RestartOpts = {}): RestartStep[] {
+  if (opts.phone) {
+    return [
+      { action: 'On the computer', detail: 'Start Prep Stick again and turn on phone access.' },
+      { action: 'Open the new address', detail: 'Prep Stick has a new address after a restart.' },
+      { action: 'Close this page', detail: 'This page will not reconnect.' },
+    ];
+  }
+  return [
+    { action: 'Open the stick', detail: `Double-click ${launcherName(os, opts.userAgent)}.` },
+    { action: 'Use the new tab', detail: 'Prep Stick opens in a new browser tab.' },
+    { action: 'Close this tab', detail: 'This tab will not reconnect.' },
+  ];
+}
+
 /** One line for places with no room for the panel (chat errors). */
 export function restartHint(os: string | null | undefined, opts: RestartOpts = {}): string {
   return `To use Prep Stick again: ${restartSteps(os, opts)} ${tabWarning(opts)}`;

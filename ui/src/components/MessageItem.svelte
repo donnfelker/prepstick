@@ -54,6 +54,7 @@
 <article class="msg {message.role}" aria-label={message.role === 'user' ? 'You said' : 'Prep Stick answered'}>
   {#if message.role === 'user'}
     <div class="user-col">
+      <p class="who label" aria-hidden="true">You</p>
       {#if photos.length}
         <div class="photos">
           {#each photos as p, i (p.src)}
@@ -65,6 +66,7 @@
     </div>
   {:else}
     <div class="answer">
+      <p class="who label" aria-hidden="true">Prep Stick</p>
       {#if message.toolLabel}
         <p class="tool" role="status"><span class="dot" aria-hidden="true"></span>{message.toolLabel}</p>
       {/if}
@@ -145,7 +147,11 @@
 
 <style>
   .msg {
-    margin: 0 0 1.25rem;
+    margin: 0 0 1.75rem;
+  }
+  .who {
+    margin: 0 0 0.45rem;
+    font-size: 11px;
   }
   .user {
     display: flex;
@@ -169,39 +175,45 @@
     max-height: 260px;
     width: auto;
     height: auto;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: var(--surface);
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: var(--panel);
   }
   .bubble {
-    background: var(--accent-soft);
-    border: 1px solid var(--border);
-    border-radius: 14px 14px 4px 14px;
-    padding: 0.6rem 0.9rem;
+    background: var(--raised);
+    border: 0;
+    border-radius: var(--radius);
+    padding: 0.75rem 1.1rem;
+    font-size: 17px;
     max-width: 100%;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
   .answer {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 14px 14px 14px 4px;
-    padding: 0.8rem 1rem;
+    max-width: 820px;
+    font-size: 17px;
+  }
+  .answer .who {
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 0.8rem;
   }
   .tool {
     display: flex;
     align-items: center;
     gap: 0.5em;
-    color: var(--text-muted);
-    font-style: italic;
-    margin: 0 0 0.4rem;
-    font-size: 0.92rem;
+    color: var(--muted);
+    margin: 0 0 0.5rem;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
   }
   .dot {
     width: 8px;
     height: 8px;
-    border-radius: 50%;
-    background: var(--accent);
+    border-radius: 0;
+    background: var(--caution);
     animation: pulse 1.2s ease-in-out infinite;
     flex-shrink: 0;
   }
@@ -228,16 +240,23 @@
     display: flex;
     align-items: center;
     gap: 0.55em;
-    margin: 0.6rem 0 0;
-    font-size: 0.92rem;
-    color: var(--text-muted);
+    margin: 0.8rem 0 0;
+    padding: 0 0.75rem;
+    min-height: 32px;
+    width: fit-content;
+    border: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--caution);
   }
   .spinner {
-    width: 14px;
-    height: 14px;
-    border: 2px solid var(--border);
-    border-top-color: var(--accent);
-    border-radius: 50%;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--line-strong);
+    border-top-color: var(--caution);
+    border-radius: 0;
     animation: spin 0.9s linear infinite;
     flex-shrink: 0;
   }
@@ -255,9 +274,12 @@
     display: flex;
     align-items: center;
     gap: 0.4em;
-    margin: 0.5rem 0 0;
-    font-size: 0.85rem;
-    color: var(--text-muted);
+    margin: 0.8rem 0 0;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ok);
   }
   .state {
     margin: 0.6rem 0 0;
@@ -271,13 +293,17 @@
     display: flex;
     gap: 0.5em;
     align-items: flex-start;
-    margin: 0.7rem 0 0;
-    padding: 0.55rem 0.75rem;
-    font-size: 0.92rem;
-    background: var(--warn-bg);
-    color: var(--warn-text);
-    border-left: 3px solid var(--warn-border);
-    border-radius: 6px;
+    margin: 0.9rem 0 0;
+    padding: 0.7rem 0.9rem;
+    font-size: 15px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--caution);
+    border-radius: var(--radius);
+  }
+  .general :global(svg) {
+    color: var(--caution);
   }
   .general.photo {
     font-weight: 600;
@@ -289,7 +315,7 @@
   .tools {
     display: flex;
     gap: 0.4rem;
-    margin-top: 0.6rem;
+    margin-top: 0.8rem;
   }
   .mapsource {
     margin: 0.7rem 0 0;

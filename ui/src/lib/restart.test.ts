@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { launcherName, restartHint, restartSteps, tabWarning } from './restart';
+import { launcherName, restartHint, restartStepList, restartSteps, tabWarning } from './restart';
 
 describe('launcherName', () => {
   it('names the launcher for each OS', () => {
@@ -34,5 +34,18 @@ describe('restart text', () => {
     const hint = restartHint('windows');
     expect(hint).toContain('double-click Start Prep Stick.exe');
     expect(hint).toContain('This tab will not work again.');
+  });
+});
+
+describe('restartStepList', () => {
+  it('lists three steps, double-click first', () => {
+    const steps = restartStepList('linux');
+    expect(steps).toHaveLength(3);
+    expect(steps[0].detail).toBe('Double-click start-linux.sh.');
+    expect(steps[2].detail).toBe('This tab will not reconnect.');
+  });
+
+  it('starts a phone on the computer', () => {
+    expect(restartStepList('macos', { phone: true })[0].action).toBe('On the computer');
   });
 });

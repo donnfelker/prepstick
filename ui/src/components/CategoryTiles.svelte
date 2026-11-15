@@ -15,9 +15,10 @@
 
 <ul class="tiles">
   {#if grouped}
-    {#each shown as c (c.name)}
+    {#each shown as c, i (c.name)}
       <li>
         <a class="tile" href={browseHref({ pack: pack.id, category: c.name })}>
+          <span class="num" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
           <span class="name">{c.name}</span>
           <span class="n">{countLabel(c.article_count)}</span>
         </a>
@@ -38,50 +39,69 @@
 {/if}
 
 <style>
+  /* Field Kit hairline grid: cells share 1px rules, no gaps or rounded cards. */
   .tiles {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 0.5rem;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    border-top: 1px solid var(--line-strong);
+    border-left: 1px solid var(--line);
+  }
+  .tiles li {
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
   }
   .tile {
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    min-height: 64px;
+    justify-content: flex-start;
+    gap: 0.35rem;
+    min-height: 96px;
     height: 100%;
-    padding: 0.6rem 0.85rem;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface);
+    padding: 0.9rem 1rem 1rem;
     color: var(--text);
     text-decoration: none;
   }
   .tile:hover {
-    background: var(--surface-2);
-    border-color: var(--accent);
+    background: var(--panel);
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .num {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    color: var(--accent);
   }
   .name {
-    font-weight: 650;
-    font-size: 1.05rem;
-    line-height: 1.25;
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 1.35rem;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    line-height: 1.1;
     overflow-wrap: anywhere;
   }
   .n {
-    font-size: 0.85rem;
-    color: var(--text-muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
-  .all {
-    border-style: dashed;
+  .all .name {
+    color: var(--muted);
   }
   .more {
-    margin-top: 0.5rem;
+    margin-top: 0.75rem;
   }
   @media (max-width: 480px) {
     .tiles {
       grid-template-columns: 1fr 1fr;
+    }
+    .tile {
+      min-height: 80px;
     }
   }
 </style>

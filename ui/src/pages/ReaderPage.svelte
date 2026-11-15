@@ -362,7 +362,9 @@
     gap: 0.25rem;
   }
   .part-n {
-    font-size: 0.9rem;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.1em;
     white-space: nowrap;
     padding: 0 0.25rem;
   }
@@ -375,17 +377,19 @@
     gap: 0.4rem;
     padding: 0.5rem;
     margin-top: 0.5rem;
-    background: var(--surface);
-    border: 1px solid var(--accent);
-    border-radius: 10px;
-    box-shadow: var(--shadow);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-top: 2px solid var(--accent);
+    border-radius: var(--radius);
   }
   .findbar input {
     flex: 1;
     min-width: 0;
   }
   .find-n {
-    font-size: 0.9rem;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.1em;
     min-width: 5.5em;
     color: var(--text-muted);
   }
@@ -400,13 +404,18 @@
   }
   .toc details {
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--surface);
     padding: 0.5rem 0.75rem;
     margin-bottom: 1rem;
   }
   .toc summary {
-    font-weight: 650;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
     cursor: pointer;
     min-height: 32px;
     display: flex;
@@ -420,16 +429,16 @@
   .toc button {
     border: 0;
     background: none;
-    color: var(--link);
+    color: var(--text);
     text-align: left;
-    padding: 0.3rem 0.2rem;
+    padding: 0.3rem 0.4rem;
     width: 100%;
-    border-radius: 6px;
+    border-radius: var(--radius);
     line-height: 1.3;
   }
   .toc button:hover {
-    background: var(--surface-2);
-    text-decoration: underline;
+    background: var(--raised);
+    box-shadow: inset 2px 0 0 var(--accent);
   }
   .toc .l3 {
     padding-left: 0.9rem;
@@ -464,8 +473,8 @@
   }
   .meta {
     margin: 0;
-    font-size: 0.9rem;
-    color: var(--text-muted);
+    font-size: 0.92rem;
+    color: var(--muted);
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
@@ -475,8 +484,14 @@
     gap: 0.5em;
   }
   .meta dt {
-    font-weight: 600;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--dim);
     flex-shrink: 0;
+    padding-top: 0.15em;
   }
   .meta dd {
     margin: 0;
@@ -491,19 +506,22 @@
   .passage {
     padding: 0.5rem 0.75rem;
     margin: 0 -0.75rem 0.25rem;
-    border-radius: 8px;
-    border-left: 4px solid transparent;
+    border-radius: var(--radius);
+    border-left: 2px solid transparent;
     scroll-margin-top: 4.5rem;
   }
   .passage.hl {
-    background: var(--highlight);
-    border-left-color: var(--warn-border);
+    background: var(--panel);
+    border-left-color: var(--accent);
   }
   .page-link {
     float: right;
     margin: 0 0 0.25rem 0.75rem;
-    font-size: 0.8rem;
-    color: var(--text-muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   .passage:focus {
     outline: none;
@@ -520,12 +538,12 @@
   .body :global(mark.find-hit) {
     background: var(--highlight);
     color: inherit;
-    outline: 1px solid var(--warn-border);
-    border-radius: 2px;
+    outline: 1px solid var(--caution);
+    border-radius: 0;
   }
   .body :global(mark.find-hit.current) {
-    background: var(--warn-border);
-    color: #000;
+    background: var(--accent);
+    color: var(--accent-text);
   }
   .end {
     display: flex;

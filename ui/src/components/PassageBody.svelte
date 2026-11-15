@@ -29,7 +29,7 @@
     max-width: 100%;
     max-height: 70vh;
     height: auto;
-    border-radius: 6px;
+    border-radius: var(--radius);
     background: #fff;
   }
   @media print {

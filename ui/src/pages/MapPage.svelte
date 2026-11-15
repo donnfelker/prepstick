@@ -126,6 +126,7 @@
   function currentTheme(): MapTheme {
     const t = document.documentElement.dataset.theme;
     if (t === 'dark' || t === 'light') return t;
+    if (t !== 'system') return 'dark';
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
 
@@ -1125,7 +1126,7 @@
     list-style: none;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     box-shadow: var(--shadow);
     max-height: 50vh;
     overflow-y: auto;
@@ -1143,7 +1144,7 @@
     background: none;
     color: var(--text);
     padding: 0.45rem 0.6rem;
-    border-radius: 6px;
+    border-radius: var(--radius);
     text-align: left;
   }
   .results button:hover,
@@ -1151,8 +1152,11 @@
     background: var(--surface-2);
   }
   .rkind {
-    font-size: 0.85em;
-    color: var(--text-muted);
+    font-family: var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-size: 11px;
+    color: var(--muted);
   }
   .actions {
     display: flex;
@@ -1160,8 +1164,9 @@
     flex-wrap: wrap;
   }
   .actions [aria-pressed='true'] {
-    background: var(--accent-soft);
+    background: var(--raised);
     border-color: var(--accent);
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
   .mapwrap {
     position: relative;
@@ -1187,7 +1192,7 @@
     background: var(--surface);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     padding: 0.45rem 0.7rem;
     box-shadow: var(--shadow);
     max-width: calc(100% - 1.5rem);
@@ -1216,8 +1221,12 @@
     box-shadow: var(--shadow);
   }
   .panel h2 {
-    font-size: 1rem;
-    margin: 0 0 0.5rem;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+    margin: 0 0 0.6rem;
   }
   .toggle {
     display: flex;
@@ -1258,7 +1267,7 @@
   .notice {
     margin: 0 0 0.6rem;
     padding: 0.45rem 0.6rem;
-    border-radius: 8px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--surface-2);
     font-size: 0.85rem;
@@ -1274,8 +1283,9 @@
     flex: 1;
   }
   .dirrow [aria-checked='true'] {
-    background: var(--accent-soft);
+    background: var(--raised);
     border-color: var(--accent);
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
   .summary {
     margin: 0.2rem 0 0.4rem;
@@ -1297,17 +1307,21 @@
     color: var(--text);
     text-align: left;
     padding: 0.3rem 0.4rem;
-    border-radius: 6px;
+    border-radius: var(--radius);
     font: inherit;
   }
   .step:hover,
   .step:focus-visible,
   .steps li.current .step {
-    background: var(--surface-2);
+    background: var(--raised);
+    box-shadow: inset 2px 0 0 var(--accent);
   }
   .sd {
-    font-size: 0.8rem;
-    color: var(--text-muted);
+    font-family: var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-size: 11px;
+    color: var(--muted);
   }
   .facts {
     margin: 0 0 0.6rem;
@@ -1335,7 +1349,7 @@
     color: var(--text);
     text-align: left;
     padding: 0.45rem 0.5rem;
-    border-radius: 6px;
+    border-radius: var(--radius);
     font: inherit;
   }
   .mapwrap :global(.popup.menu .menuitem:hover),
@@ -1357,16 +1371,19 @@
     position: absolute;
     z-index: 4;
     left: 50%;
-    bottom: 0.5rem;
+    /* Clear of the attribution line. */
+    bottom: 2rem;
     transform: translateX(-50%);
     display: flex;
     gap: 0.75rem;
     background: var(--surface);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 0.2rem 0.75rem;
-    font-size: 0.85rem;
+    border-radius: var(--radius);
+    padding: 0.25rem 0.75rem;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.06em;
     white-space: nowrap;
     pointer-events: none;
   }
@@ -1374,7 +1391,8 @@
     display: none;
   }
   .coords {
-    color: var(--text-muted);
+    font-family: var(--mono);
+    color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
   .attrib {
@@ -1386,15 +1404,24 @@
     color: var(--text);
     font-size: 0.75rem;
     padding: 0.1rem 0.45rem;
-    border-top-left-radius: 6px;
+    border-top-left-radius: 0;
+  }
+  .mapwrap :global(.maplibregl-ctrl-group) {
+    border-radius: var(--radius);
+    box-shadow: 0 0 0 1px var(--line-strong);
+  }
+  .mapwrap :global(.maplibregl-ctrl-group button) {
+    border-radius: 0;
   }
   .mapwrap :global(.maplibregl-ctrl-scale) {
     margin-bottom: 1.6rem;
   }
   .mapwrap :global(.maplibregl-popup-content) {
-    background: var(--surface);
+    background: var(--panel);
     color: var(--text);
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    box-shadow: none;
     font: inherit;
   }
   .mapwrap :global(.maplibregl-popup-content .popup p) {

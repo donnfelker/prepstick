@@ -40,3 +40,9 @@ Map data licenses (OpenStreetMap, ODbL) will be added with the map packs.
 
 Noto-Sans-OFL.txt
     Noto Sans font glyphs used for map labels (ui/public/glyphs/), SIL Open Font License 1.1.
+Barlow-OFL.txt
+    Barlow and Barlow Condensed fonts (the app's text and headings), SIL Open Font License 1.1.
+    Source: https://github.com/jpt/barlow
+JetBrains-Mono-OFL.txt
+    JetBrains Mono font (the app's labels and data), SIL Open Font License 1.1.
+    Source: https://github.com/JetBrains/JetBrainsMono

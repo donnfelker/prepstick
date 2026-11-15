@@ -41,15 +41,19 @@
     min-width: 2.4rem;
     min-height: 2.4rem;
     padding: 0 0.3rem;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--surface);
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: var(--panel);
     color: var(--text);
     text-decoration: none;
-    font-weight: 600;
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
   }
   a:hover {
-    background: var(--surface-2);
+    background: var(--raised);
+    border-color: var(--line-strong);
   }
   a[aria-current='page'] {
     background: var(--accent);

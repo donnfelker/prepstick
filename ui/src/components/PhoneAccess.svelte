@@ -181,12 +181,16 @@
 
 <style>
   h2 {
-    font-size: 1.05rem;
+    font-size: 1.35rem;
     margin: 0 0 0.4rem;
   }
   h3 {
-    font-size: 0.95rem;
-    margin: 1.2rem 0 0.3rem;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    color: var(--muted);
+    margin: 1.2rem 0 0.4rem;
   }
   .row {
     display: flex;
@@ -199,6 +203,7 @@
     width: 18px;
     height: 18px;
     flex-shrink: 0;
+    accent-color: var(--accent);
   }
   .small {
     font-size: 0.88rem;
@@ -211,16 +216,25 @@
     flex-direction: column;
     gap: 0.3rem;
     margin: 0.5rem 0;
-    font-size: 0.9rem;
-    font-weight: 600;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   .field select {
-    font: inherit;
+    font-family: var(--font);
+    font-size: 17px;
+    letter-spacing: normal;
+    text-transform: none;
+    color: var(--text);
     font-weight: 400;
     max-width: 22rem;
     padding: 0.35rem;
   }
   .url {
+    font-family: var(--mono);
     word-break: break-all;
     user-select: all;
   }
@@ -233,14 +247,16 @@
   }
   .qr {
     background: #fff;
-    border-radius: 6px;
+    border-radius: var(--radius);
     padding: 4px;
     width: 200px;
     height: 200px;
   }
   .code {
+    font-family: var(--mono);
+    color: var(--accent);
     font-size: 2rem;
-    font-weight: 700;
+    font-weight: 500;
     letter-spacing: 0.25em;
     font-variant-numeric: tabular-nums;
     margin: 0.2rem 0;
@@ -260,6 +276,6 @@
     align-items: center;
     gap: 0.75rem;
     padding: 0.45rem 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
   }
 </style>

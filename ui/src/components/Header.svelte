@@ -42,7 +42,10 @@
       <Icon name="menu" />
     </button>
   {/if}
-  <a class="brand" href="#/">Prep Stick</a>
+  <a class="brand" href="#/" aria-label="Prep Stick home">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"></path><path d="M12 7v10M7 12h10"></path></svg>
+    <span>Prep <span class="thin">Stick</span></span>
+  </a>
 
   <nav aria-label="Main">
     {#if app.chatAvailable}
@@ -97,7 +100,7 @@
     <p>Your chats are saved on the stick. After quitting, you can remove the stick.</p>
     <div class="actions">
       <button type="button" class="btn" onclick={() => dialog?.close()}>Cancel</button>
-      <button type="button" class="btn primary" onclick={doQuit}>Quit</button>
+      <button type="button" class="btn danger" onclick={doQuit}>Quit</button>
     </div>
   {/if}
 </dialog>
@@ -105,57 +108,83 @@
 <style>
   .bar {
     display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.4rem 0.75rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-    min-height: 56px;
+    align-items: stretch;
+    gap: 1.5rem;
+    padding: 0 1.25rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--ground);
+    min-height: 60px;
     flex-wrap: wrap;
   }
+  .bar > :global(.icon-btn) {
+    align-self: center;
+  }
   .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-family: var(--display);
     font-weight: 700;
-    font-size: 1.1rem;
+    font-size: 23px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
     color: var(--text);
     text-decoration: none;
-    margin-right: 0.25rem;
+  }
+  .brand svg {
+    color: var(--accent);
+    flex: none;
+  }
+  .brand .thin {
+    font-weight: 600;
+    color: var(--muted);
   }
   nav {
     display: flex;
     gap: 0.25rem;
   }
   nav a {
-    padding: 0.35em 0.7em;
-    border-radius: 6px;
-    color: var(--text);
+    display: flex;
+    align-items: center;
+    padding: 0 0.9rem;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    color: var(--muted);
     text-decoration: none;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
   }
   nav a:hover {
-    background: var(--surface-2);
+    color: var(--text);
   }
   nav a[aria-current='page'] {
-    background: var(--accent-soft);
-    font-weight: 600;
+    color: var(--text);
+    border-bottom-color: var(--accent);
   }
   .right {
     margin-left: auto;
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.6rem;
   }
   .menu-wrap {
     position: relative;
+  }
+  .menu-wrap > .icon-btn {
+    border-color: var(--line);
   }
   .menu {
     position: absolute;
     right: 0;
     top: calc(100% + 6px);
-    min-width: 210px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: var(--shadow);
-    padding: 0.3rem;
+    min-width: 230px;
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: 0;
     z-index: 60;
     display: flex;
     flex-direction: column;
@@ -164,48 +193,54 @@
   .menu button {
     display: flex;
     align-items: center;
-    gap: 0.5em;
+    gap: 0.6em;
     text-align: left;
-    padding: 0.55em 0.75em;
-    border-radius: 6px;
+    padding: 0.8em 1em;
     border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
     background: none;
     color: var(--text);
     text-decoration: none;
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .menu > :last-child {
+    border-bottom: 0;
   }
   .menu a:hover,
   .menu button:hover {
-    background: var(--surface-2);
+    background: var(--raised);
   }
   .menu .quit {
     color: var(--danger);
-    border-top: 1px solid var(--border);
-    border-radius: 0 0 6px 6px;
   }
   .sidebar-toggle {
     display: none;
   }
   dialog {
-    border: 1px solid var(--border);
+    border: 1px solid var(--line-strong);
+    border-top: 3px solid var(--danger);
     border-radius: var(--radius);
-    background: var(--surface);
+    background: var(--panel);
     color: var(--text);
-    max-width: min(420px, 92vw);
-    padding: 1.25rem 1.4rem;
-    box-shadow: var(--shadow);
+    max-width: min(460px, 92vw);
+    padding: 1.4rem 1.6rem;
   }
   dialog::backdrop {
-    background: rgb(0 0 0 / 0.45);
+    background: rgb(0 0 0 / 0.6);
   }
   dialog h2 {
-    margin: 0 0 0.5rem;
-    font-size: 1.2rem;
+    margin: 0 0 0.6rem;
+    font-size: 1.8rem;
   }
   .actions {
     display: flex;
     justify-content: flex-end;
     gap: 0.5rem;
-    margin-top: 1rem;
+    margin-top: 1.2rem;
   }
   @media (max-width: 760px) {
     .sidebar-toggle {
@@ -218,9 +253,14 @@
       order: 10;
       width: 100%;
       overflow-x: auto;
+      min-height: 44px;
     }
     .bar {
-      gap: 0.4rem;
+      gap: 0.5rem;
+      padding: 0 0.75rem;
+    }
+    .brand {
+      min-height: 56px;
     }
   }
 </style>

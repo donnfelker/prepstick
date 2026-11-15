@@ -38,40 +38,49 @@
 
 <style>
   .quick {
-    margin: 1.1rem 0 0.5rem;
+    margin: 1.4rem 0 0.75rem;
   }
   h2 {
-    font-size: 1rem;
-    margin: 0 0 0.5rem;
-    color: var(--text-muted);
-    font-weight: 600;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    color: var(--dim);
+    margin: 0 0 0.6rem;
   }
   ul {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 0.5rem;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    border-top: 1px solid var(--line);
+    border-left: 1px solid var(--line);
+  }
+  li {
+    display: flex;
   }
   .topic {
+    flex: 1;
     display: flex;
     align-items: center;
-    justify-content: center;
-    text-align: center;
     min-height: 56px;
-    padding: 0.5rem 0.75rem;
-    border-radius: 10px;
-    border: 2px solid var(--accent);
-    background: var(--accent-soft);
+    padding: 0.6rem 0.9rem;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background: transparent;
     color: var(--text);
-    font-weight: 650;
-    font-size: 1.02rem;
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 18px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     text-decoration: none;
-    line-height: 1.2;
+    line-height: 1.15;
   }
   .topic:hover {
-    background: var(--surface-2);
+    background: var(--panel);
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
   @media (max-width: 480px) {
     ul {
@@ -79,7 +88,7 @@
     }
     .topic {
       min-height: 52px;
-      font-size: 0.98rem;
+      font-size: 17px;
     }
   }
 </style>

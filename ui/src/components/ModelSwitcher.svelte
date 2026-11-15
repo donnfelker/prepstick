@@ -42,10 +42,16 @@
     gap: 0.5em;
   }
   .compact select {
-    max-width: 180px;
-    min-height: 34px;
-    padding: 0.2em 0.5em;
-    font-size: 0.88rem;
+    max-width: 200px;
+    min-height: 36px;
+    padding: 0.2em 0.6em;
+    background: transparent;
+    border-color: var(--line);
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
   .err {
     color: var(--danger);

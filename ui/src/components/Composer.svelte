@@ -315,7 +315,7 @@
     </button>
   {:else}
     <button type="submit" class="btn primary" disabled={!canSend} aria-label="Send (Enter)">
-      <Icon name="send" size={16} /> Send
+      Send <Icon name="send" size={18} />
     </button>
   {/if}
 </form>
@@ -336,13 +336,21 @@
     min-height: 48px;
     max-height: 220px;
     line-height: 1.45;
-    padding: 0.7em 0.9em;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    background: var(--surface);
+    padding: 0.75em 1em;
+    border-radius: var(--radius);
+    border: 1px solid var(--line-strong);
+    background: var(--panel);
+    font-size: 17px;
+  }
+  textarea:focus {
+    border-color: var(--muted);
   }
   .composer .btn {
-    min-height: 48px;
+    min-height: 50px;
+  }
+  .icon-only {
+    background: var(--panel);
+    border-color: var(--line);
   }
   .icon-only {
     min-width: 48px;
@@ -374,7 +382,7 @@
     width: 0.6em;
     height: 0.6em;
     margin-right: 0.3em;
-    border-radius: 50%;
+    border-radius: 0;
     background: var(--danger, currentColor);
     vertical-align: 0.05em;
   }
@@ -399,8 +407,8 @@
     width: 72px;
     height: 72px;
     object-fit: cover;
-    border-radius: 8px;
-    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
   }
   .remove {
     position: absolute;
@@ -408,9 +416,9 @@
     right: -8px;
     width: 28px;
     height: 28px;
-    border-radius: 50%;
-    border: 1px solid var(--border);
-    background: var(--surface);
+    border-radius: var(--radius);
+    border: 1px solid var(--line-strong);
+    background: var(--panel);
     color: var(--text);
     display: flex;
     align-items: center;
@@ -426,9 +434,12 @@
     color: var(--danger, var(--text));
   }
   .help {
-    margin: 0.35rem 0.2rem 0;
-    font-size: 0.8rem;
-    color: var(--text-muted);
+    margin: 0.55rem 0.1rem 0;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--dim);
   }
   @media (max-width: 760px) {
     .keys {

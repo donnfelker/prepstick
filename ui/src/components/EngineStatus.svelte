@@ -53,23 +53,24 @@
     margin: 12vh auto 0;
     padding: 1.5rem;
     text-align: left;
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--caution);
     border-radius: var(--radius);
-    box-shadow: var(--shadow);
   }
   h2 {
-    margin: 0 0 0.5rem;
-    font-size: 1.3rem;
+    margin: 0 0 0.6rem;
+    font-size: 1.9rem;
   }
   .msg {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    background: var(--surface-2);
+    background: var(--code-bg);
+    border: 1px solid var(--line);
     padding: 0.6rem 0.8rem;
-    border-radius: 8px;
+    border-radius: var(--radius);
     font-family: var(--mono);
-    font-size: 0.9rem;
+    font-size: 13px;
   }
   .small {
     font-size: 0.9rem;

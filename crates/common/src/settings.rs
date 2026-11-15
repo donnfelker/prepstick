@@ -39,9 +39,11 @@ impl Default for Settings {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Theme {
-    #[default]
+    /// Follows the computer's light or dark setting.
     System,
     Light,
+    /// Night: the Field Kit default (docs/design-system.md).
+    #[default]
     Dark,
 }
 

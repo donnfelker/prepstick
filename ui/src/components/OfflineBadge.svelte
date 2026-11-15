@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Icon from './Icon.svelte';
   let open = $state(false);
   let root: HTMLElement;
 
@@ -22,8 +21,8 @@
     title="Prep Stick makes no internet connections. Your chats stay on the stick."
     onclick={() => (open = !open)}
   >
-    <Icon name="shield" size={16} />
-    <span>Offline</span>
+    <span class="dot" aria-hidden="true"></span>
+    <span>Local · No internet</span>
   </button>
   {#if open}
     <div id="offline-pop" class="pop" role="status">
@@ -40,30 +39,44 @@
   .badge {
     display: inline-flex;
     align-items: center;
-    gap: 0.35em;
-    border: 1px solid var(--accent);
-    background: var(--accent-soft);
-    color: var(--text);
-    border-radius: 999px;
-    padding: 0.2em 0.75em;
-    font-size: 0.85rem;
-    font-weight: 600;
-    min-height: 32px;
+    gap: 0.6em;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--ok);
+    border-radius: var(--radius);
+    padding: 0 0.85em;
+    min-height: 36px;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    white-space: nowrap;
   }
-  .badge :global(svg) {
-    color: var(--accent);
+  .badge:hover {
+    border-color: var(--line-strong);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    background: var(--ok);
+    flex: none;
   }
   .pop {
     position: absolute;
-    top: calc(100% + 8px);
+    top: calc(100% + 6px);
     right: 0;
-    width: min(280px, 80vw);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: var(--shadow);
-    padding: 0.7rem 0.9rem;
-    font-size: 0.9rem;
+    width: min(300px, 80vw);
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: 0.8rem 1rem;
+    font-size: 15px;
     z-index: 50;
+  }
+  @media (max-width: 760px) {
+    .badge {
+      padding: 0 0.6em;
+    }
   }
 </style>

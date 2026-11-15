@@ -1,11 +1,13 @@
 <script lang="ts">
+  // Field Kit icons: 24px grid, square caps, no fill.
   const paths: Record<string, string> = {
     plus: 'M12 5v14M5 12h14',
     menu: 'M4 6h16M4 12h16M4 18h16',
     more: 'M12 6h.01M12 12h.01M12 18h.01',
     edit: 'M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4',
     trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
-    send: 'M5 12l14-7-5 14-2-6-7-1z',
+    send: 'M4 12h15M13 6l6 6-6 6',
+    'arrow-right': 'M4 12h15M13 6l6 6-6 6',
     stop: 'M7 7h10v10H7z',
     refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6',
     close: 'M6 6l12 12M18 6L6 18',
@@ -36,8 +38,8 @@
   fill="none"
   stroke="currentColor"
   stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
+  stroke-linecap="square"
+  stroke-linejoin="miter"
   aria-hidden={label ? undefined : 'true'}
   role={label ? 'img' : undefined}
   aria-label={label}

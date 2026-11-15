@@ -1,51 +1,75 @@
 <script lang="ts">
-  // A warning panel people won't skip: how to start again, and that this tab is done.
+  // How to start again (Field Kit, docs/design/field-kit/Signal.dc.html).
+  // "steps": the numbered list on a full screen. "line": one sentence for the in-app banner.
   import { app } from '../lib/app.svelte';
-  import { restartSteps, tabWarning } from '../lib/restart';
+  import { restartHint, restartStepList } from '../lib/restart';
+
+  let { variant = 'steps' }: { variant?: 'steps' | 'line' } = $props();
 
   const opts = $derived({ phone: app.isPhone, userAgent: typeof navigator === 'undefined' ? '' : navigator.userAgent });
+  const steps = $derived(restartStepList(app.status?.host?.os, opts));
 </script>
 
-<div class="restart" role="alert">
-  <p class="title"><span class="icon" aria-hidden="true">!</span> This tab will not work again</p>
-  <p>{tabWarning(opts)}</p>
-  <p class="steps"><strong>To start again:</strong> {restartSteps(app.status?.host?.os, opts)}</p>
-</div>
+{#if variant === 'line'}
+  <span>{restartHint(app.status?.host?.os, opts)}</span>
+{:else}
+  <div class="restart">
+    <p class="label">To start again</p>
+    <ol>
+      {#each steps as step, i (step.action)}
+        <li>
+          <span class="num">{String(i + 1).padStart(2, '0')}</span>
+          <span class="action">{step.action}</span>
+          <span class="detail">{step.detail}</span>
+        </li>
+      {/each}
+    </ol>
+  </div>
+{/if}
 
 <style>
   .restart {
-    margin-top: 1rem;
-    padding: 1rem 1.1rem;
-    border: 2px solid var(--warn-border);
-    border-left-width: 8px;
-    border-radius: 8px;
-    background: var(--warn-bg);
-    color: var(--warn-text);
-    text-align: left;
+    margin-top: 1.4rem;
   }
-  .restart p {
-    margin: 0.4rem 0 0;
+  .label {
+    margin: 0 0 0.6rem;
   }
-  .title {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin: 0 !important;
-    font-size: 1.15rem;
+  ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+  }
+  li {
+    display: grid;
+    grid-template-columns: 3rem 13rem minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0.25rem;
+    padding: 0.9rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .num {
+    font-family: var(--mono);
+    font-size: 14px;
+    color: var(--accent);
+  }
+  .action {
+    font-family: var(--display);
     font-weight: 700;
+    font-size: 20px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
-  .icon {
-    display: inline-grid;
-    place-items: center;
-    flex: none;
-    width: 1.6rem;
-    height: 1.6rem;
-    border-radius: 50%;
-    background: var(--warn-border);
-    color: var(--warn-bg);
-    font-weight: 800;
+  .detail {
+    font-size: 16px;
+    line-height: 1.5;
   }
-  .steps {
-    font-size: 1.05rem;
+  @media (max-width: 560px) {
+    li {
+      grid-template-columns: 2.5rem minmax(0, 1fr);
+    }
+    .detail {
+      grid-column: 2;
+    }
   }
 </style>

@@ -38,43 +38,63 @@
 
 <style>
   .sources {
-    margin-top: 0.75rem;
-    border-top: 1px solid var(--border);
-    padding-top: 0.6rem;
+    margin-top: 1rem;
+    border-top: 1px solid var(--line);
+    padding-top: 0.75rem;
   }
   h3 {
-    font-size: 0.85rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
-    margin: 0 0 0.35rem;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    color: var(--dim);
+    margin: 0 0 0.5rem;
   }
   ol {
     margin: 0;
-    padding-left: 1.4em;
+    padding-left: 2.2em;
   }
   li {
-    margin: 0.3rem 0;
+    margin: 0.45rem 0;
+    font-size: 15px;
+  }
+  li::marker {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    content: '[' counter(list-item) ']  ';
   }
   .title {
     font-weight: 600;
+    color: var(--text);
+    text-decoration-color: var(--line-strong);
+  }
+  .title:hover {
+    text-decoration-color: var(--accent);
   }
   .orig {
-    margin-left: 0.5rem;
-    font-size: 0.85rem;
+    margin-left: 0.6rem;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
     white-space: nowrap;
   }
   .meta {
     display: flex;
     flex-wrap: wrap;
     gap: 0.2rem 0.9rem;
-    font-size: 0.85rem;
-    color: var(--text-muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dim);
   }
   .url {
     overflow-wrap: anywhere;
+    text-transform: none;
   }
   .url a {
-    color: var(--text-muted);
+    color: var(--dim);
   }
 </style>

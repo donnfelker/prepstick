@@ -174,7 +174,7 @@ class AppState {
   }
 
   async saveSettings(patch: Partial<Settings>) {
-    const next = { ...(this.settings ?? { model_id: null, cache_model_locally: false, theme: 'system' as Theme }), ...patch };
+    const next = { ...(this.settings ?? { model_id: null, cache_model_locally: false, theme: 'dark' as Theme }), ...patch };
     this.settings = next;
     applyTheme(next.theme);
     this.settings = await api.putSettings(next);
@@ -216,8 +216,8 @@ class AppState {
 
 export function applyTheme(theme: Theme) {
   const root = document.documentElement;
-  if (theme === 'system') delete root.dataset.theme;
-  else root.dataset.theme = theme;
+  // No attribute (before settings load) is night, the Field Kit default.
+  root.dataset.theme = theme;
 }
 
 export function navigate(hash: string) {

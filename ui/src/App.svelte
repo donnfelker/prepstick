@@ -22,11 +22,14 @@
 
 {#if app.stopped}
   <div class="full">
-    <div class="box" role="status">
-      <h1>Prep Stick has stopped</h1>
-      <p>Prep Stick has stopped. You can close this tab and remove the stick.</p>
-      <RestartPanel />
-    </div>
+    <section class="box signal" role="status">
+      <div class="signal-bar"><span class="stat"><span class="sq" aria-hidden="true"></span>Shut down</span><span>Status // Offline</span></div>
+      <div class="signal-body">
+        <h1>Prep Stick has stopped</h1>
+        <p class="muted">You can close this tab and remove the stick. Your chats are saved on the stick.</p>
+        <RestartPanel />
+      </div>
+    </section>
   </div>
 {:else if app.pairRequired}
   <PairPage />
@@ -35,7 +38,7 @@
     <div class="box" role="status" aria-live="polite">
       <h1>Starting Prep Stick</h1>
       {#if app.statusFailures >= 5}
-        <p>Prep Stick is not answering. It may have stopped, or the stick was removed.</p>
+        <p class="muted">Prep Stick is not answering. It may have stopped, or the stick was removed.</p>
         <RestartPanel />
       {:else}
         <p>Loading the model, this can take up to a minute on the first start.</p>
@@ -65,9 +68,9 @@
       </div>
     {/if}
     {#if app.connectionLost}
-      <div class="banner error-box lost">
-        <span>Lost contact with Prep Stick. It may have stopped, or the stick was removed.</span>
-        <RestartPanel />
+      <div class="banner lost" role="alert">
+        <span class="stat"><span class="sq" aria-hidden="true"></span>Connection lost</span>
+        <span>Prep Stick stopped or the stick was removed. <RestartPanel variant="line" /></span>
       </div>
     {/if}
     <div class="content">
@@ -151,8 +154,34 @@
     gap: 1rem;
     margin: 0.5rem 0.75rem 0;
   }
+  .banner {
+    margin: 0.75rem 1rem 0;
+    font-size: 16px;
+  }
   .banner.lost {
-    display: block;
+    justify-content: flex-start;
+    gap: 1.5rem;
+    padding: 0.85rem 1.1rem;
+    background: var(--panel);
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+  }
+  .stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex: none;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--danger);
+  }
+  .sq {
+    width: 8px;
+    height: 8px;
+    background: var(--danger);
   }
   .full {
     min-height: 100%;
@@ -161,24 +190,59 @@
     padding: 1rem;
   }
   .box {
-    max-width: 460px;
+    max-width: 520px;
     width: 100%;
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: var(--panel);
+    border: 1px solid var(--line);
     border-radius: var(--radius);
-    padding: 1.75rem;
-    box-shadow: var(--shadow);
+    padding: 1.75rem 2rem;
   }
   .box h1 {
-    margin: 0 0 0.5rem;
-    font-size: 1.4rem;
+    margin: 0 0 0.75rem;
+    font-size: 2.6rem;
+  }
+  /* Stopped screen: red bracket corners (Signal.dc.html). */
+  .signal {
+    position: relative;
+    max-width: 780px;
+    padding: 0;
+    background:
+      linear-gradient(var(--danger), var(--danger)) top left / 18px 2px,
+      linear-gradient(var(--danger), var(--danger)) top left / 2px 18px,
+      linear-gradient(var(--danger), var(--danger)) top right / 18px 2px,
+      linear-gradient(var(--danger), var(--danger)) top right / 2px 18px,
+      linear-gradient(var(--danger), var(--danger)) bottom left / 18px 2px,
+      linear-gradient(var(--danger), var(--danger)) bottom left / 2px 18px,
+      linear-gradient(var(--danger), var(--danger)) bottom right / 18px 2px,
+      linear-gradient(var(--danger), var(--danger)) bottom right / 2px 18px,
+      var(--panel);
+    background-repeat: no-repeat;
+  }
+  .signal-bar {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 2rem;
+    border-bottom: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  .signal-body {
+    padding: 1.75rem 2rem 2rem;
+  }
+  .signal h1 {
+    font-size: clamp(2.2rem, 6vw, 3.3rem);
+    line-height: 1;
   }
   .skip {
     position: absolute;
     left: -9999px;
     top: 0;
     z-index: 100;
-    background: var(--surface);
+    background: var(--panel);
     padding: 0.5rem 1rem;
   }
   .skip:focus {

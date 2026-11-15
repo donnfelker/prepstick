@@ -68,11 +68,11 @@
     margin-bottom: 1rem;
   }
   h2 {
-    font-size: 1.1rem;
+    font-size: 1.4rem;
     margin: 0 0 0.5rem;
   }
   details {
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--line);
     padding: 0.4rem 0;
   }
   summary {
@@ -85,9 +85,10 @@
     font-size: 0.8rem;
     max-height: 360px;
     overflow: auto;
-    background: var(--surface-2);
+    background: var(--code-bg);
+    border: 1px solid var(--line);
     padding: 0.75rem;
-    border-radius: 6px;
+    border-radius: var(--radius);
   }
   .small {
     font-size: 0.88rem;

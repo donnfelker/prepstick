@@ -57,58 +57,73 @@
     margin-top: 1.5rem;
   }
   h2 {
-    font-size: 1.25rem;
+    font-size: 1.6rem;
     margin: 0 0 0.25rem;
   }
   .pack {
     margin-top: 1rem;
   }
   h3 {
-    font-size: 1.1rem;
-    margin: 0 0 0.5rem;
+    font-size: 1.3rem;
+    margin: 0 0 0.6rem;
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0.25rem 0.6rem;
   }
   .sub {
-    font-size: 0.88rem;
+    font-family: var(--mono);
+    font-size: 11.5px;
     font-weight: 400;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   .docs {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 0.5rem;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    border-top: 1px solid var(--line-strong);
+    border-left: 1px solid var(--line);
+  }
+  .docs > li {
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
   }
   .tile {
     display: flex;
     flex-direction: column;
     justify-content: center;
-    min-height: 64px;
-    padding: 0.6rem 0.85rem;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface);
+    gap: 0.3rem;
+    min-height: 80px;
+    height: 100%;
+    padding: 0.8rem 1rem;
     color: var(--text);
     text-decoration: none;
   }
   .tile:hover {
-    background: var(--surface-2);
-    border-color: var(--accent);
+    background: var(--panel);
+    box-shadow: inset 0 -2px 0 var(--accent);
   }
-  .tile.add {
-    border-style: dashed;
+  .tile.add .name {
+    color: var(--muted);
   }
   .name {
-    font-weight: 650;
-    font-size: 1.05rem;
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 1.25rem;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    line-height: 1.1;
   }
   .n {
-    font-size: 0.85rem;
-    color: var(--text-muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   @media (max-width: 480px) {
     .docs {

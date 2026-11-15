@@ -109,8 +109,8 @@
   }
   .meta {
     margin: 0;
-    font-size: 0.88rem;
-    color: var(--text-muted);
+    font-size: 0.92rem;
+    color: var(--muted);
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
@@ -120,8 +120,14 @@
     gap: 0.5em;
   }
   .meta dt {
-    font-weight: 600;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--dim);
     flex-shrink: 0;
+    padding-top: 0.15em;
   }
   .meta dd {
     margin: 0;
@@ -132,18 +138,18 @@
   .passage {
     padding: 0.5rem 0.75rem;
     margin: 0 -0.75rem 0.25rem;
-    border-radius: 8px;
-    border-left: 4px solid transparent;
+    border-radius: var(--radius);
+    border-left: 2px solid transparent;
     scroll-margin-top: 1rem;
   }
   .passage.hl {
-    background: var(--highlight);
-    border-left-color: var(--warn-border);
+    background: var(--panel);
+    border-left-color: var(--accent);
   }
   .passage:focus {
     outline: none;
   }
   .passage:focus-visible {
-    outline: 3px solid var(--focus);
+    outline: 2px solid var(--focus);
   }
 </style>

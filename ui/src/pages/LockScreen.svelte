@@ -77,17 +77,38 @@
     padding: 1rem;
   }
   .box {
-    max-width: 460px;
+    position: relative;
+    max-width: 480px;
     width: 100%;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 0;
     padding: 1.75rem;
-    box-shadow: var(--shadow);
+  }
+  /* Field Kit bracket corners: a panel the user must read. */
+  .box::before,
+  .box::after {
+    content: '';
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    pointer-events: none;
+  }
+  .box::before {
+    top: -1px;
+    left: -1px;
+    border-top: 2px solid var(--text);
+    border-left: 2px solid var(--text);
+  }
+  .box::after {
+    bottom: -1px;
+    right: -1px;
+    border-bottom: 2px solid var(--text);
+    border-right: 2px solid var(--text);
   }
   h1 {
     margin: 0 0 0.5rem;
-    font-size: 1.4rem;
+    font-size: 2.2rem;
   }
   form {
     display: flex;
@@ -96,7 +117,12 @@
     margin: 1rem 0;
   }
   label {
-    font-weight: 600;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
   .small {
     font-size: 0.88rem;
@@ -105,7 +131,7 @@
     background: none;
     border: 0;
     padding: 0;
-    color: var(--accent);
+    color: var(--link);
     text-decoration: underline;
     cursor: pointer;
     font: inherit;

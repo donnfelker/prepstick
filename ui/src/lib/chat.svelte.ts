@@ -5,6 +5,7 @@ import { api, ApiError, isAbort } from './api';
 import { app } from './app.svelte';
 import { applyCheckEvent, type CheckStage } from './answer';
 import { mergePlaces } from './directions';
+import { restartHint } from './restart';
 import type { Message, MessageStatus, Source } from './types';
 
 export interface UiMessage extends Message {
@@ -158,7 +159,9 @@ function describeError(e: unknown): string {
     }
     return e.message;
   }
-  if (e instanceof TypeError) return 'Lost contact with Prep Stick. Check that the stick is still plugged in.';
+  if (e instanceof TypeError) {
+    return `Lost contact with Prep Stick. It may have stopped, or the stick was removed. ${restartHint(app.status?.host?.os, { phone: app.isPhone, userAgent: navigator.userAgent })}`;
+  }
   return e instanceof Error ? e.message : String(e);
 }
 

@@ -46,7 +46,7 @@ The server agent implements this; the UI agent builds against it. Change it only
 
 ### Lifecycle
 - `POST /api/heartbeat` body `{ "visibility": "visible" | "hidden" | "closing" }` (optional; no body means `visible`) → `204`. The UI sends one every 5 s while any tab is open, with `document.visibilityState`, plus one right away on `visibilitychange`, and `closing` from `pagehide` (a `keepalive` fetch). Each heartbeat sets the quit deadline: 30 s after a `visible` or `closing` heartbeat, 1 hour after a `hidden` one (browsers slow hidden-tab timers to about one a minute, or stop them). When the deadline passes, the server sends `ControlEvent::Quit`. See `docs/decisions/2026-11-06-heartbeat-page-visibility.md`.
-- `POST /api/quit` → `202`, then sends `ControlEvent::Quit`. The UI shows "Prep Stick has stopped. You can close this tab and remove the stick."
+- `POST /api/quit` → `202`, then sends `ControlEvent::Quit`. The UI shows "Prep Stick has stopped. You can close this tab and remove the stick." and how to start it again for the host OS (`ui/src/lib/restart.ts`). The lost-contact banner and the "not answering" start screen show the same steps.
 
 ### Chats
 - `GET /api/chats` → `[{ "id", "title", "created_at", "updated_at" }]`, newest first.

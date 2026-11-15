@@ -13,10 +13,14 @@
   import NotesPage from './pages/NotesPage.svelte';
   import LockScreen from './pages/LockScreen.svelte';
   import { browseHref } from './lib/links';
+  import { restartHint } from './lib/restart';
 
   const route = $derived(app.route);
   const warning = $derived(app.status?.profile_warning ?? null);
   const lan = $derived(app.status?.lan);
+  const restart = $derived(
+    restartHint(app.status?.host?.os, { phone: app.isPhone, userAgent: typeof navigator === 'undefined' ? '' : navigator.userAgent }),
+  );
 </script>
 
 {#if app.stopped}
@@ -24,6 +28,7 @@
     <div class="box" role="status">
       <h1>Prep Stick has stopped</h1>
       <p>Prep Stick has stopped. You can close this tab and remove the stick.</p>
+      <p>{restart}</p>
     </div>
   </div>
 {:else if app.pairRequired}
@@ -33,7 +38,8 @@
     <div class="box" role="status" aria-live="polite">
       <h1>Starting Prep Stick</h1>
       {#if app.statusFailures >= 5}
-        <p>Prep Stick is not answering. If you closed the launcher or removed the stick, start it again from the stick.</p>
+        <p>Prep Stick is not answering. It may have stopped, or the stick was removed.</p>
+        <p>{restart}</p>
       {:else}
         <p>Loading the model, this can take up to a minute on the first start.</p>
         <div class="progress indeterminate" role="progressbar" aria-label="Starting"><div></div></div>
@@ -63,7 +69,7 @@
     {/if}
     {#if app.connectionLost}
       <div class="banner error-box" role="alert">
-        Lost contact with Prep Stick. Check that the stick is still plugged in and the launcher is running.
+        Lost contact with Prep Stick. It may have stopped, or the stick was removed. {restart}
       </div>
     {/if}
     <div class="content">

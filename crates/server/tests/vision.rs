@@ -350,6 +350,17 @@ async fn bad_uploads_are_refused() {
         )
         .await;
     assert_eq!(s, 400);
+    // A good photo then a bad one: nothing is kept on the stick.
+    let (s, _) = h
+        .send(
+            &chat,
+            json!({ "content": "x", "images": [{ "data": png(4, 4) }, { "data": "%%%" }] }),
+        )
+        .await;
+    assert_eq!(s, 400);
+    let folder = h.dir.path().join("data/images").join(&chat);
+    let left = std::fs::read_dir(&folder).map(|d| d.count()).unwrap_or(0);
+    assert_eq!(left, 0, "no photo is left from a refused message");
     let (s, _) = h.send(&chat, json!({ "content": "", "images": [] })).await;
     assert_eq!(s, 400);
     let (s, _) = h

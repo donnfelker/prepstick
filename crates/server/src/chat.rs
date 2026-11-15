@@ -94,6 +94,7 @@ pub async fn send(
         ));
     }
     let photos = save_photos(&state, &chat_id, body.images).await?;
+    let saved = photos.clone();
     let cid = chat_id.clone();
     let prepared = state
         .db
@@ -117,9 +118,14 @@ pub async fn send(
             let assistant = db::insert_message(c, &cid, "assistant", "", "stopped")?;
             Ok(Some((history, user, assistant)))
         })
-        .await?;
-    let Some((history, user, assistant)) = prepared else {
-        return Err(ApiError::not_found("No chat with that id."));
+        .await;
+    let Ok(Some((history, user, assistant))) = prepared else {
+        // The message was not saved (or the chat went), so nothing lists the photos.
+        remove_photos(&state.data.dir, &chat_id, &saved);
+        return Err(prepared.err().map_or_else(
+            || ApiError::not_found("No chat with that id."),
+            ApiError::from,
+        ));
     };
     Ok(start_stream(
         state, model_id, base_url, chat_id, history, user, assistant,
@@ -145,24 +151,52 @@ async fn save_photos(
     {
         return Err(ApiError::not_found("No chat with that id."));
     }
+    // Every photo is checked and shrunk before any is written, one decode at a time
+    // across all requests (`images::DECODE_SLOT`).
+    let mut ready = Vec::with_capacity(uploads.len());
+    for u in uploads {
+        let _slot = images::DECODE_SLOT
+            .acquire()
+            .await
+            .map_err(ApiError::internal)?;
+        let p = tokio::task::spawn_blocking(move || {
+            let bytes = images::decode_upload(&u.data)?;
+            images::prepare(&bytes)
+        })
+        .await
+        .map_err(ApiError::internal)??;
+        ready.push(p);
+    }
     let dir = state.data.dir.clone();
     let cid = chat_id.to_string();
     let db = Arc::clone(&state.db);
     tokio::task::spawn_blocking(move || {
-        let mut out = Vec::new();
-        for u in &uploads {
-            let bytes = images::decode_upload(&u.data)?;
-            let (jpeg, width, height) = images::prepare(&bytes)?;
+        let mut out: Vec<images::ImageRef> = Vec::new();
+        for (jpeg, width, height) in ready {
             let id = images::new_id();
             // Sealed with the data key when the lock is set; 423 while locked.
-            db.with_key(|key| images::save(&dir, &cid, &id, &jpeg, key))?
-                .map_err(ApiError::internal)?;
+            let saved = db
+                .with_key(|key| images::save(&dir, &cid, &id, &jpeg, key))
+                .map_err(ApiError::from)
+                .and_then(|r| r.map_err(ApiError::internal));
+            if let Err(e) = saved {
+                // No message will list the photos saved so far.
+                remove_photos(&dir, &cid, &out);
+                images::remove(&dir, &cid, &id);
+                return Err(e);
+            }
             out.push(images::ImageRef { id, width, height });
         }
         Ok(out)
     })
     .await
     .map_err(ApiError::internal)?
+}
+
+fn remove_photos(dir: &std::path::Path, chat_id: &str, photos: &[images::ImageRef]) {
+    for p in photos {
+        images::remove(dir, chat_id, &p.id);
+    }
 }
 
 pub async fn regenerate(

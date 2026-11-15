@@ -16,11 +16,16 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 | Launcher | Rust (`prepstick` binary): hardware detection (sysinfo), model and engine choice, process supervision (tokio) |
 | Inference engine | llama.cpp `llama-server` sidecar, one build per OS and backend (Metal, Vulkan, CUDA, CPU-AVX2, CPU-baseline), OpenAI-compatible API on 127.0.0.1 |
 | Models | Apache 2.0 GGUF, Q4_K_M: Qwen3.5 4B (Standard tier), Qwen3.5 9B (Large tier) |
-| App server | Rust, axum, SSE streaming, reqwest (no TLS, loopback only) to the engine |
-| Storage | SQLite via rusqlite (bundled, WAL) for chats; `data/settings.json` for settings |
-| Search | SQLite FTS5 with BM25 over ~1,500-character passages; model tools `search_library`, `read_article`, `show_article` |
+| Vision projector | `mmproj-*.gguf` (F16, Apache 2.0) per chat model, loaded by `llama-server --mmproj`; chat photos are re-encoded JPEGs sent as `data:` URLs on loopback. Ships only when its entry in `evals/gate.json` → `vision` passes (none does yet) or with `make-stick.sh --allow-unvetted-vision` |
+| Speech sidecar | whisper.cpp `whisper-server` with `ggml-base.en` (MIT), one build per OS, on 127.0.0.1, started on the first `POST /api/transcribe` and stopped after 5 idle minutes; the server decodes uploads with symphonia |
+| Embedding sidecar | a second `llama-server --embedding` with bge-small-en-v1.5 Q8_0 (MIT) for hybrid search: BM25 plus int8 passage vectors (`library/index/vectors.bin`), fused by reciprocal rank |
+| App server | Rust, axum, SSE streaming, reqwest (no TLS, loopback only) to the engines |
+| Storage | SQLite via rusqlite (bundled, WAL) for chats and notes; `data/settings.json` for settings; optional passphrase lock (Argon2id key, XChaCha20-Poly1305 sealed fields, photos and pins) |
+| Search | SQLite FTS5 with BM25 over ~1,500-character passages, plus vectors (above); the Full Wikipedia pack ranks below the emergency packs; model tools `search_library`, `read_article`, `show_article`, `find_place`, `get_directions` |
 | UI | Svelte 5 + Vite + TypeScript, built to `ui/dist`, embedded with rust-embed |
-| Maps (Phase 3) | PMTiles served with range requests, MapLibre GL JS |
+| Maps | PMTiles served with range requests, MapLibre GL JS; gazetteer in SQLite FTS5 (`crates/maps`, built by `tools/map-build` from OpenStreetMap) |
+| Routing | offline turn-by-turn directions: a road graph from OpenStreetMap with one contraction hierarchy per profile (car, foot) via `fast_paths`, in `maps/roads-<region>.bin`; no live traffic or closures, so every route carries the closed-roads notice |
+| Phone access | an opt-in second listener on one private LAN address, plain HTTP, paired devices only, off at every launch (`docs/decisions/2026-11-14-phone-access-lan-exception.md`) |
 | Stick | 64 GB USB 3.2, exFAT, single partition |
 | Toolchain | Rust 1.99.1 pinned in `rust-toolchain.toml`, edition 2024; Node 25 + npm for the UI |
 | CI | GitHub Actions on Windows, macOS, Linux; cargo-deny bans TLS crates |
@@ -30,8 +35,11 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 - `crates/common`: shared types (stick paths, manifest, tiers, engine state, settings). The contract every other crate builds on.
 - `crates/launcher`: the `prepstick` binary. Runs the app server in-process and opens the browser.
 - `crates/server`: axum app server (library crate).
-- `crates/library`: FTS5 search over the bundled library and user documents, model tools, citations.
-- `tools/library-build`: builds library packs and the prebuilt index.
+- `crates/library`: FTS5 and hybrid search over the bundled library and user documents, model tools, citations.
+- `crates/maps`: map packs, gazetteer, pins, road graph and routing, map chat tools.
+- `tools/library-build`: builds library packs, the prebuilt index, and the vector file.
+- `tools/map-build`: builds a map region (PMTiles, gazetteer, overlays, road graph) from OpenStreetMap and public data.
+- `tools/eval`: safety eval, vision eval, and the retrieval benchmark (`eval retrieval`).
 - `ui/`: the SPA.
 - `scripts/`, `packaging/`: spike benchmark, `make-stick`, per-OS launchers, licenses.
 - `dev-stick/` (gitignored): a local copy of the USB layout with real engine and model files.
@@ -51,7 +59,8 @@ Every decision goes in a dated decision record: one file per decision in `docs/d
 ## Rules
 
 - Shared dependency versions live in the root `Cargo.toml` `[workspace.dependencies]`. Crate-only deps go in that crate's `Cargo.toml`.
-- Nothing makes outbound network calls. Servers bind `127.0.0.1` only. No TLS crates (rustls, native-tls, openssl) in the dependency tree.
+- Nothing makes outbound network calls. Servers bind `127.0.0.1` only, with one exception: the opt-in phone access listener on one private LAN address, under the limits in `docs/decisions/2026-11-14-phone-access-lan-exception.md` (off at every launch, pairing required, allow list, plain HTTP). Engines and sidecars stay on loopback. No TLS crates (rustls, native-tls, openssl) in the dependency tree.
+- Every `/api/*` response is `Cache-Control: no-store`; user data never goes into the host browser's cache.
 - Keep writes to the stick small: SQLite WAL, debounced saves, atomic renames.
 - User-facing strings and docs: no em or en dashes mid-sentence, plain words.
 - No medical, legal, or survival claims in UI copy. The disclaimer says answers can be wrong and are not professional advice.

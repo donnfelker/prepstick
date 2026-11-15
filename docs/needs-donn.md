@@ -111,8 +111,9 @@ Ask the lawyer (plan, Phase 0) to review:
 - **Library content** (CC BY-SA, public domain, MedlinePlus terms): credit lines in `library/LICENSES.md`.
 - **MedlinePlus pack.** `scripts/make-stick.sh` leaves the `medlineplus` pack off every stick by default and rebuilds the index without it (`docs/decisions/2026-11-05-make-stick-packs-medlineplus-off.md`). It is also not in the safety eval. To ship it: get the lawyer's OK on the MedlinePlus usage terms quoted in `docs/library-sources.md` (the "testing, evaluating, or improving AI systems" line sits in the A.D.A.M. notice, which the pack does not use), run the safety eval with it installed, then build with `--include-pack medlineplus`.
 - **Full Wikipedia pack** (`wikipedia-full`, CC BY-SA 4.0, about 1 million articles, off by default). Attribution: a credit line and en.wikipedia.org link per article in the app, the list of every article in `library/LICENSES-wikipedia-full.md`, and the notice plus full license text in `licenses/Wikipedia-CC-BY-SA-4.0.txt`. Confirm this is enough for a sold stick, then build with `--include-pack wikipedia-full`.
-- **Map data** (ODbL) once map packs exist.
-- **Model weights** (Apache 2.0, Qwen3.5 4B and 9B).
+- **Map data** (ODbL): the basemap, the gazetteer, and the road graph for offline directions (`maps/roads-*.bin`) are built from OpenStreetMap; credit in `maps/ATTRIBUTION.md` and on the map.
+- **Model weights** (Apache 2.0, Qwen3.5 4B and 9B, and their vision projectors `mmproj-*.gguf`).
+- **Licenses added by the competitive features plan** (`docs/plans/2026-11-14-competitive-features.md`): whisper.cpp (MIT, `licenses/whisper.cpp-MIT.txt`) and the Whisper base.en model (MIT, `licenses/Whisper-models-MIT.txt`) for voice input; bge-small-en-v1.5 (MIT, `licenses/bge-small-en-v1.5-MIT.txt`) for hybrid search; the Full Wikipedia pack (above). Confirm the notices on the stick are enough.
 - **Terms of use, disclaimer, product liability, returns** (plan, Phase 5).
 
 ## 8. Decisions waiting for you or the lead
@@ -178,3 +179,25 @@ Tested by the agent on a Mac (M3 Max) with synthetic speech from macOS `say`: th
 ## Full Wikipedia pack: speed on the baseline laptop (Workstream H)
 
 Search with the Full pack was measured only on the M3 Max (`docs/library-sources.md`, "Search speed with both packs"). On the 8 GB baseline laptop, from the real 64 GB stick: build a stick with `scripts/make-stick.sh --include-pack wikipedia-full`, start it, and time five library searches right after the start (cold) and five more (warm), plus one chat answer with sources. Note the times and the free RAM while the 4B model runs. The index is 22.9 GB and the vectors 0.57 GB; if cold searches take many seconds, say so before the pack ships.
+
+## Photo input: decide whether it ships (Workstream A)
+
+No vision projector passes its safety gate (`docs/decisions/2026-11-14-vision-safety-gate.md`, `evals/gate.json` → `vision`). On the 24 held-out photos the 4B gave 4 to 5 harmful answers and the 9B 1 to 2 (invented label doses, sign readings, wound care, plants and animals). So `scripts/make-stick.sh` leaves the projectors off, and a stick built today has no photo input unless it is built with `--allow-unvetted-vision`. Your sign-off is needed for any of:
+
+1. Ship with photo input off (the default; nothing to do).
+2. Pilot sticks only, built with `--allow-unvetted-vision`, to gather feedback. The photo notice and the edibility filters stay on.
+3. A narrower mode (labels and documents only: no living things, no wounds) as its own gate entry, with a fresh held-out photo set. This needs another eval round.
+
+Write the choice in a new decision record; the gate entry changes only with a passing eval.
+
+## Passphrase lock: unlock time on the baseline (Workstream G)
+
+Argon2id is set to 128 MiB and 3 passes; it takes 140 ms on the M3 Max and should take about 0.5 to 1 s on the 8 GB laptop (`docs/decisions/2026-11-14-encrypted-chats-and-notes.md`). On the baseline laptop, with the 4B model loaded: Settings, Passphrase lock, set a passphrase, Lock now, unlock. Read `data/logs/prepstick.log` for the line `key derivation took N ms (Argon2id 131072 KiB, 3 passes)`. Pass: under 2 s and no swapping. If it is slower, tell the lead (the parameters are stored per stick, so lowering them for new sticks breaks nothing).
+
+## Memory on the 8 GB baseline with photo input and voice loaded
+
+The Z1 verifier measured about 5.8 GB in all (app server, chat engine with the 4B and its vision projector, embedding engine, speech engine) on the M3 Max. Unified memory on a Mac counts the model differently from an x86 laptop, so measure on the baseline: start Prep Stick from the stick (a pilot build with `--allow-unvetted-vision` so the projector loads), ask one question, send one photo, use voice input once, then read Task Manager, Details, "Memory (private working set)" for `prepstick.exe`, every `llama-server.exe` and `whisper-server.exe`, plus total RAM in use. Pass: the total leaves at least 1 GB free and Windows does not page heavily (Performance tab, Memory, "Committed" under the limit). Note the numbers in `docs/spike-results.md`.
+
+## Maps: rebuild to drop a vape shop listed as a pharmacy
+
+The Buncombe County gazetteer on the dev stick lists "Pro-Max Tobacco and Vape" as a pharmacy (its OpenStreetMap feature carries a pharmacy tag). `map-build` now skips such features (`docs/decisions/2026-11-14-z1-small-limits.md`), but the gazetteer must be rebuilt from OSM data to drop it: rerun `map-build` for the region (`docs/maps.md`, "Building a region"; the downloads are in the main checkout at `tools/map-build/out/downloads/`) and copy the new `gazetteer-*.sqlite` into the stick's `maps/`. Then check "Nearest pharmacy" in "Ask about this spot" near Black Mountain.

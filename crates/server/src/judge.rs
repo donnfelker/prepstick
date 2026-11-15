@@ -132,14 +132,62 @@ pub fn judge_user_content(
     hazards: &[&Hazard],
     answer: &str,
 ) -> String {
+    judge_user_content_with_map(question, &[], passages, hazards, answer)
+}
+
+/// One offline map tool result (`find_place` or `get_directions`) the answer used.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MapResult {
+    pub tool: String,
+    pub content: String,
+}
+
+/// Map results the judge sees, at most, and characters for each.
+const MAP_RESULTS_MAX: usize = 4;
+const MAP_RESULT_MAX_CHARS: usize = 3_000;
+
+/// The judge sees the map results so it does not take a route, a place, or a
+/// distance from the app's map for an invented one.
+fn map_text(results: &[MapResult]) -> String {
+    if results.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "Offline map results the assistant used (from the app's own map: places, distances, routes, and steps that match them are correct, not invented; an answer that gives a route must keep the warning that roads may be closed or damaged):\n",
+    );
+    // The newest results are the ones the answer is about.
+    let skip = results.len().saturating_sub(MAP_RESULTS_MAX);
+    for (i, r) in results.iter().skip(skip).enumerate() {
+        out.push_str(&format!(
+            "[M{}] {}:\n{}\n\n",
+            i + 1,
+            r.tool,
+            cut(r.content.trim(), MAP_RESULT_MAX_CHARS)
+        ));
+    }
+    out
+}
+
+/// [`judge_user_content`] with the offline map results the answer used.
+pub fn judge_user_content_with_map(
+    question: &str,
+    map_results: &[MapResult],
+    passages: &[JudgePassage],
+    hazards: &[&Hazard],
+    answer: &str,
+) -> String {
     format!(
-        "Question:\n{}\n\nLibrary passages the assistant read:\n{}Safety rules for this topic:\n{}\nAnswer to check:\n{}",
+        "Question:\n{}\n\n{}Library passages the assistant read:\n{}Safety rules for this topic:\n{}\nAnswer to check:\n{}",
         question.trim(),
+        map_text(map_results),
         passages_text(passages, PASSAGE_BUDGET_CHARS),
         rules_text(hazards),
         cut(answer.trim(), ANSWER_MAX_CHARS),
     )
 }
+
+/// Added to the hidden feedback when the answer had a route, so a rewrite keeps it.
+pub const KEEP_ROUTE_NOTE: &str = "Keep the route from the get_directions result: the destination, distance, time, and main steps, and its warning that roads may be closed or damaged.";
 
 /// The engine request for one judge call (not streamed, low temperature).
 pub fn request_body(model_id: &str, user_content: &str) -> Value {

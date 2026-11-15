@@ -573,10 +573,20 @@ pub async fn tile_file(State(state): S, Path(file): Path<String>, headers: Heade
 /// Map tools and prompt, when a gazetteer is installed.
 pub fn chat_tools(state: &AppState) -> Option<(Value, String)> {
     let m = state.maps.as_ref().filter(|m| m.has_gazetteer())?;
-    Some((
-        prepstick_maps::tools::definitions(m.has_roads()),
-        prepstick_maps::tools::system_prompt(m),
-    ))
+    let mut prompt = prepstick_maps::tools::system_prompt(m);
+    if here(state).is_some() {
+        prompt.push_str(prepstick_maps::tools::HERE_PROMPT);
+    }
+    Some((prepstick_maps::tools::definitions(m.has_roads()), prompt))
+}
+
+/// The user's "I'm here" spot, if set (and readable: a locked stick has none).
+fn here(state: &AppState) -> Option<(f64, f64)> {
+    // The pins file is small; it is read each time because it may need the data key.
+    read_pins(state, &state.data.pins())
+        .ok()
+        .and_then(|f| f.here)
+        .map(|h| (h.lat, h.lon))
 }
 
 /// Append the map tools to the library's, and the map prompt to its prompt.
@@ -616,15 +626,23 @@ pub fn tool_label(name: &str, arguments: &str) -> String {
     }
 }
 
-/// Run a map tool (`find_place` or `get_directions`). Returns the tool message
-/// content and what the UI should show.
+/// Run a map tool (`find_place` or `get_directions`) for an answer to `question`.
+/// Returns the tool message content and what the UI should show. With "I'm here" set,
+/// a start the user never named is dropped so the tool starts from the spot
+/// (`prepstick_maps::tools::drop_unasked_start`).
 pub async fn run_map_tool(
     state: &AppState,
     name: &str,
     arguments: &str,
+    question: &str,
 ) -> (String, Option<ShowPlace>) {
+    let here = here(state);
+    let arguments = match here {
+        Some(_) => prepstick_maps::tools::drop_unasked_start(name, arguments, question),
+        None => arguments.to_string(),
+    };
     if !prepstick_maps::tools::is_directions_tool(name) {
-        return find_place(state, arguments).await;
+        return find_place(state, &arguments, here).await;
     }
     let Some(m) = state.maps.clone().filter(|m| m.has_roads()) else {
         return (
@@ -632,11 +650,7 @@ pub async fn run_map_tool(
             None,
         );
     };
-    let here = read_pins(state, &state.data.pins())
-        .ok()
-        .and_then(|f| f.here)
-        .map(|h| (h.lat, h.lon));
-    let args = arguments.to_string();
+    let args = arguments;
     match tokio::task::spawn_blocking(move || prepstick_maps::tools::directions(&m, &args, here))
         .await
     {
@@ -649,18 +663,17 @@ pub async fn run_map_tool(
 }
 
 /// Run `find_place`. Returns the tool message content and what the UI should show.
-pub async fn find_place(state: &AppState, arguments: &str) -> (String, Option<ShowPlace>) {
+async fn find_place(
+    state: &AppState,
+    arguments: &str,
+    here: Option<(f64, f64)>,
+) -> (String, Option<ShowPlace>) {
     let Some(m) = state.maps.clone().filter(|m| m.has_gazetteer()) else {
         return (
             "The map is not available right now. Answer without it.".into(),
             None,
         );
     };
-    // The pins file is small; it is read here because it may need the data key.
-    let here = read_pins(state, &state.data.pins())
-        .ok()
-        .and_then(|f| f.here)
-        .map(|h| (h.lat, h.lon));
     let args = arguments.to_string();
     match tokio::task::spawn_blocking(move || prepstick_maps::tools::execute(&m, &args, here)).await
     {

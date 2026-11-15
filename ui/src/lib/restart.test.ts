@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { launcherName, restartHint } from './restart';
+import { launcherName, restartHint, restartSteps, tabWarning } from './restart';
 
 describe('launcherName', () => {
   it('names the launcher for each OS', () => {
@@ -15,16 +15,24 @@ describe('launcherName', () => {
   });
 });
 
-describe('restartHint', () => {
-  it('says to double-click the launcher and that this tab will not reconnect', () => {
-    const hint = restartHint('macos');
-    expect(hint).toContain('double-click Prep Stick');
-    expect(hint).toContain('this tab will not reconnect');
+describe('restart text', () => {
+  it('says to double-click the launcher', () => {
+    expect(restartSteps('macos')).toBe('Open the stick and double-click Prep Stick.');
   });
 
-  it('tells a phone to start it on the computer', () => {
-    const hint = restartHint('macos', { phone: true });
-    expect(hint).toContain('on the computer');
-    expect(hint).not.toContain('double-click');
+  it('warns that this tab will not work again', () => {
+    expect(tabWarning()).toContain('opens in a new tab');
+    expect(tabWarning()).toContain('This tab will not work again.');
+  });
+
+  it('tells a phone to start it on the computer and open the new address', () => {
+    expect(restartSteps('macos', { phone: true })).toContain('on the computer');
+    expect(tabWarning({ phone: true })).toContain('new address');
+  });
+
+  it('joins both for one-line errors', () => {
+    const hint = restartHint('windows');
+    expect(hint).toContain('double-click Start Prep Stick.exe');
+    expect(hint).toContain('This tab will not work again.');
   });
 });

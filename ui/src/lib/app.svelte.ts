@@ -152,7 +152,8 @@ class AppState {
       this.statusFailures += 1;
     }
     const st = this.status?.engine.state;
-    const fast = !this.status || st === 'loading' || st === 'not_started';
+    // After a miss, check again soon so a stopped app shows within a few seconds.
+    const fast = !this.status || this.statusFailures > 0 || st === 'loading' || st === 'not_started';
     const wait = fast ? FAST_POLL_MS : this.locked ? LOCKED_POLL_MS : SLOW_POLL_MS;
     this.pollTimer = setTimeout(() => this.poll(), wait);
   }

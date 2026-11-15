@@ -13,14 +13,11 @@
   import NotesPage from './pages/NotesPage.svelte';
   import LockScreen from './pages/LockScreen.svelte';
   import { browseHref } from './lib/links';
-  import { restartHint } from './lib/restart';
+  import RestartPanel from './components/RestartPanel.svelte';
 
   const route = $derived(app.route);
   const warning = $derived(app.status?.profile_warning ?? null);
   const lan = $derived(app.status?.lan);
-  const restart = $derived(
-    restartHint(app.status?.host?.os, { phone: app.isPhone, userAgent: typeof navigator === 'undefined' ? '' : navigator.userAgent }),
-  );
 </script>
 
 {#if app.stopped}
@@ -28,7 +25,7 @@
     <div class="box" role="status">
       <h1>Prep Stick has stopped</h1>
       <p>Prep Stick has stopped. You can close this tab and remove the stick.</p>
-      <p>{restart}</p>
+      <RestartPanel />
     </div>
   </div>
 {:else if app.pairRequired}
@@ -39,7 +36,7 @@
       <h1>Starting Prep Stick</h1>
       {#if app.statusFailures >= 5}
         <p>Prep Stick is not answering. It may have stopped, or the stick was removed.</p>
-        <p>{restart}</p>
+        <RestartPanel />
       {:else}
         <p>Loading the model, this can take up to a minute on the first start.</p>
         <div class="progress indeterminate" role="progressbar" aria-label="Starting"><div></div></div>
@@ -68,8 +65,9 @@
       </div>
     {/if}
     {#if app.connectionLost}
-      <div class="banner error-box" role="alert">
-        Lost contact with Prep Stick. It may have stopped, or the stick was removed. {restart}
+      <div class="banner error-box lost">
+        <span>Lost contact with Prep Stick. It may have stopped, or the stick was removed.</span>
+        <RestartPanel />
       </div>
     {/if}
     <div class="content">
@@ -152,6 +150,9 @@
     justify-content: space-between;
     gap: 1rem;
     margin: 0.5rem 0.75rem 0;
+  }
+  .banner.lost {
+    display: block;
   }
   .full {
     min-height: 100%;

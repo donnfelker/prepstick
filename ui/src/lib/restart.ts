@@ -16,10 +16,26 @@ function guessOs(ua: string): string {
   return '';
 }
 
-/** Steps to start again. A phone can't start it: the computer has to. */
-export function restartHint(os: string | null | undefined, opts: { phone?: boolean; userAgent?: string } = {}): string {
+export interface RestartOpts {
+  phone?: boolean;
+  userAgent?: string;
+}
+
+/** The start-again step. A phone can't start it: the computer has to. */
+export function restartSteps(os: string | null | undefined, opts: RestartOpts = {}): string {
+  if (opts.phone) return 'Start Prep Stick again on the computer and turn on phone access.';
+  return `Open the stick and double-click ${launcherName(os, opts.userAgent)}.`;
+}
+
+/** The old page keeps its address and access code, so it never comes back. */
+export function tabWarning(opts: RestartOpts = {}): string {
   if (opts.phone) {
-    return 'To use Prep Stick again, start it on the computer and turn on phone access. Then open the new address on this phone.';
+    return 'When Prep Stick starts again, it has a new address. Open the new address on this phone. This page will not work again.';
   }
-  return `To use Prep Stick again, open the stick and double-click ${launcherName(os, opts.userAgent)}. A new tab opens; this tab will not reconnect.`;
+  return 'When Prep Stick starts again, it opens in a new tab. Use the new tab and close this one. This tab will not work again.';
+}
+
+/** One line for places with no room for the panel (chat errors). */
+export function restartHint(os: string | null | undefined, opts: RestartOpts = {}): string {
+  return `To use Prep Stick again: ${restartSteps(os, opts)} ${tabWarning(opts)}`;
 }

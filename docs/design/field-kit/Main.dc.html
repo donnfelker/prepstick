@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Field Kit design system</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#f26a1b}a:hover{color:#ff8a45}
+</style>
+</helmet>
+<div style="width: 1440px; height: 1500px; box-sizing: border-box; background: #141512; color: #ecebe2; font-family: Barlow, sans-serif; padding: 56px 72px; display: flex; flex-direction: column; gap: 48px">
+
+  <div style="display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid #33342d; padding-bottom: 28px">
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em; color: #a3a396">PREP STICK // DESIGN SYSTEM</div>
+      <h1 style="margin: 0; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 88px; line-height: 0.92; letter-spacing: 0.01em; text-transform: uppercase">Field <span style="color: {{accent}}">Kit</span></h1>
+    </div>
+    <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.1em; color: #a3a396; text-align: right; line-height: 1.8">V1 DRAFT<br>2026-11-15<br>NIGHT + DAY MODES</div>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px">
+    <div style="display: flex; flex-direction: column; gap: 20px">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em; color: #a3a396">01 // COLOR · NIGHT</div>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #141512; border: 1px solid #33342d"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">GROUND<br>#141512</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #1c1d19; border: 1px solid #33342d"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">PANEL<br>#1C1D19</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #33342d"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">HAIRLINE<br>#33342D</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #ecebe2"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">TEXT<br>#ECEBE2</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: {{accent}}"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">SIGNAL ORANGE<br>MAIN ACTION</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #9cc26a"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">OD GREEN<br>READY / OK</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #e8b23a"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">AMBER<br>CAUTION</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #ff6b5b"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">RED<br>STOP / ERROR</div></div>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 20px">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em; color: #a3a396">01 // COLOR · DAY</div>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #dcdcc6"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">SAGE PAPER<br>#DCDCC6</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #e9e9d8"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">PANEL<br>#E9E9D8</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #1b1c18"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">INK<br>#1B1C18</div></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; background: #b4470c"></div><div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.5">ORANGE, DAY<br>#B4470C</div></div>
+      </div>
+      <p style="margin: 0; font-size: 16px; line-height: 1.55; color: #a3a396; max-width: 560px">Night is the default: easy on a dark room and a low battery. Day is sage paper with dark ink, for sunlight. Orange marks the one main action on a screen and nothing else.</p>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 20px; border-top: 1px solid #33342d; padding-top: 32px">
+    <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em; color: #a3a396">02 // TYPE</div>
+    <div style="display: grid; grid-template-columns: 260px minmax(0, 1fr); row-gap: 22px; column-gap: 32px; align-items: baseline">
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.6">HEADINGS<br>BARLOW CONDENSED 700<br>UPPERCASE</div>
+      <div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 56px; line-height: 1; text-transform: uppercase">Ask the library</div>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.6">LABELS, DATA, STATUS<br>JETBRAINS MONO 500<br>UPPERCASE, +0.12EM</div>
+      <div style="font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 15px; letter-spacing: 0.12em">SOURCE // CDC · PAGE 4 · 35.5951 N 82.5515 W</div>
+      <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #a3a396; line-height: 1.6">READING TEXT<br>BARLOW 400, 17PX<br>SENTENCE CASE</div>
+      <div style="font-size: 17px; line-height: 1.6; max-width: 760px">Answers and articles stay in sentence case. Someone reading under stress, on a small screen, in bad light, reads mixed case faster than capitals.</div>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 24px; border-top: 1px solid #33342d; padding-top: 32px">
+    <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em; color: #a3a396">03 // COMPONENTS</div>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: center">
+      <button type="button" style="height: 48px; padding: 0 24px; background: {{accent}}; color: #141512; border: 0; border-radius: 2px; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 0.06em; text-transform: uppercase; display: flex; align-items: center; gap: 10px">Send <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"></path></svg></button>
+      <button type="button" style="height: 48px; padding: 0 22px; background: transparent; color: #ecebe2; border: 1px solid #4a4b42; border-radius: 2px; font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 18px; letter-spacing: 0.06em; text-transform: uppercase">Open source</button>
+      <button type="button" style="height: 48px; padding: 0 18px; background: transparent; color: #a3a396; border: 0; font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 18px; letter-spacing: 0.06em; text-transform: uppercase">Cancel</button>
+      <button type="button" style="height: 48px; padding: 0 22px; background: transparent; color: #ff6b5b; border: 1px solid #ff6b5b; border-radius: 2px; font-family: 'Barlow Condensed', sans-serif; font-weight: 600; font-size: 18px; letter-spacing: 0.06em; text-transform: uppercase">Quit Prep Stick</button>
+      <button type="button" aria-label="Voice input" style="width: 48px; height: 48px; background: #1c1d19; color: #ecebe2; border: 1px solid #33342d; border-radius: 2px; display: grid; place-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><rect x="9" y="3" width="6" height="11"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></button>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+      <div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid #33342d; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.12em; color: #9cc26a"><span style="width: 8px; height: 8px; background: #9cc26a"></span>READY</div>
+      <div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid #33342d; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.12em; color: #e8b23a"><span style="width: 8px; height: 8px; background: #e8b23a"></span>CHECKING ANSWER</div>
+      <div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid #33342d; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.12em; color: #a3a396"><span style="width: 8px; height: 8px; border: 1px solid #a3a396"></span>NO INTERNET · LOCAL ONLY</div>
+      <div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 1px solid #ff6b5b; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.12em; color: #ff6b5b"><span style="width: 8px; height: 8px; background: #ff6b5b"></span>CONNECTION LOST</div>
+      <div style="display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; background: #23241f; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.08em; color: #ecebe2"><span style="color: {{accent}}">[1]</span>CDC · VENOMOUS SNAKES</div>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
+      <div style="position: relative; background: #1c1d19; border: 1px solid #33342d; padding: 24px 28px; display: flex; flex-direction: column; gap: 10px">
+        <div style="position: absolute; top: -1px; left: -1px; width: 14px; height: 14px; border-top: 2px solid #ecebe2; border-left: 2px solid #ecebe2"></div>
+        <div style="position: absolute; bottom: -1px; right: -1px; width: 14px; height: 14px; border-bottom: 2px solid #ecebe2; border-right: 2px solid #ecebe2"></div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.14em; color: #a3a396">PANEL // BRACKET CORNERS</div>
+        <div style="font-size: 16px; line-height: 1.55">Square corners, 1px hairlines and corner brackets mark a panel the user should read. No shadows, no gradients, no rounded cards.</div>
+      </div>
+      <div style="background: #1c1d19; border: 1px solid #33342d; border-top: 3px solid #e8b23a; padding: 22px 28px; display: flex; flex-direction: column; gap: 10px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.14em; color: #e8b23a">CAUTION // GENERAL ANSWER</div>
+        <div style="font-size: 16px; line-height: 1.55">The library had nothing on this. The answer below comes from the model alone and may be wrong.</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 16px; border-top: 1px solid #33342d; padding-top: 32px">
+    <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em; color: #a3a396">04 // RULES</div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px">
+      <div style="display: flex; flex-direction: column; gap: 6px"><div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 22px; text-transform: uppercase">Sharp</div><div style="font-size: 15px; line-height: 1.5; color: #a3a396">Corners 0 to 2px. Hairlines, not shadows.</div></div>
+      <div style="display: flex; flex-direction: column; gap: 6px"><div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 22px; text-transform: uppercase">One orange</div><div style="font-size: 15px; line-height: 1.5; color: #a3a396">One orange action per screen. Status colors only mean status.</div></div>
+      <div style="display: flex; flex-direction: column; gap: 6px"><div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 22px; text-transform: uppercase">Caps for labels</div><div style="font-size: 15px; line-height: 1.5; color: #a3a396">Uppercase for headings and labels. Sentence case for anything you read.</div></div>
+      <div style="display: flex; flex-direction: column; gap: 6px"><div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 22px; text-transform: uppercase">Offline fonts</div><div style="font-size: 15px; line-height: 1.5; color: #a3a396">All three fonts are OFL and ship on the stick as woff2. No font CDN.</div></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#f26a1b","options":["#f26a1b","#e8b23a","#9cc26a","#ecebe2"]},"$preview":{"width":1440,"height":1500}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#f26a1b' };
+  }
+}
+</script>
+</body>
+</html>

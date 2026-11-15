@@ -8,6 +8,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 - Plan and checklist: `docs/plans/2026-11-05-prep-stick-v1.md` (tick items as they land)
 - UI ↔ server API contract: `docs/api.md`
 - Decision records: `docs/decisions/`
+- Design system (Field Kit): `docs/design-system.md`, mockups in `docs/design/field-kit/`. Every UI change follows it.
 
 ## Tech stack
 
@@ -63,4 +64,5 @@ Every decision goes in a dated decision record: one file per decision in `docs/d
 - Every `/api/*` response is `Cache-Control: no-store`; user data never goes into the host browser's cache.
 - Keep writes to the stick small: SQLite WAL, debounced saves, atomic renames.
 - User-facing strings and docs: no em or en dashes mid-sentence, plain words.
+- UI work follows `docs/design-system.md` (Field Kit): its tokens, fonts, components and rules. Read it before touching `ui/`. A change to the design system needs a decision record.
 - No medical, legal, or survival claims in UI copy. The disclaimer says answers can be wrong and are not professional advice.

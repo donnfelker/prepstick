@@ -458,6 +458,23 @@ impl Maps {
                     .is_some_and(|b| lon >= b[0] && lat >= b[1] && lon <= b[2] && lat <= b[3])
             })
             .map(|r| r.name.clone());
+        // Far outside every region: no list of places hundreds of km away.
+        let bounds: Vec<[f64; 4]> = self.regions.iter().filter_map(|r| r.bounds).collect();
+        let m = SPOT_OUTSIDE_MARGIN_DEG;
+        if !bounds.is_empty()
+            && !bounds
+                .iter()
+                .any(|b| lon >= b[0] - m && lat >= b[1] - m && lon <= b[2] + m && lat <= b[3] + m)
+        {
+            return Ok(Spot {
+                lat,
+                lon,
+                region: None,
+                outside_region: true,
+                nearby: Vec::new(),
+                nearest: BTreeMap::new(),
+            });
+        }
         let mut nearby = self.nearest(lat, lon, &[], SPOT_NEARBY)?;
         nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
         let mut nearest = BTreeMap::new();
@@ -470,11 +487,16 @@ impl Maps {
             lat,
             lon,
             region,
+            outside_region: false,
             nearby,
             nearest,
         })
     }
 }
+
+/// A spot this far (degrees, about 10 km) or more outside every region's bounds is
+/// outside the map: [`Maps::spot`] lists no places for it.
+pub const SPOT_OUTSIDE_MARGIN_DEG: f64 = 0.1;
 
 /// Closest places of any kind listed for a spot.
 pub const SPOT_NEARBY: usize = 6;
@@ -535,6 +557,9 @@ pub struct Spot {
     pub lon: f64,
     /// The region whose bounds hold the point, if any.
     pub region: Option<String>,
+    /// The point is outside every region (by [`SPOT_OUTSIDE_MARGIN_DEG`]); `nearby`
+    /// and `nearest` are then empty.
+    pub outside_region: bool,
     pub nearby: Vec<NearPlace>,
     /// Keys from [`SPOT_KINDS`]; a group with no place on the map is left out.
     pub nearest: BTreeMap<&'static str, NearPlace>,
@@ -676,11 +701,17 @@ mod tests {
         assert_eq!(s.nearest["settlement"].name, "Asheville");
         assert_eq!(s.nearest["pharmacy"].name, "Weaverville Pharmacy");
         assert!(!s.nearest.contains_key("shelter"));
-        // Outside every region: no region, places still listed by distance.
-        let far = maps.spot(36.5, -82.5).unwrap();
-        assert!(far.region.is_none());
-        assert!(far.nearby.is_empty());
-        assert_eq!(far.nearest["settlement"].name, "Weaverville");
+        assert!(!s.outside_region);
+        // Just past the edge (bounds end at 35.95): no region, places still listed.
+        let edge = maps.spot(36.0, -82.5).unwrap();
+        assert!(edge.region.is_none() && !edge.outside_region);
+        assert_eq!(edge.nearest["settlement"].name, "Weaverville");
+        // Far outside every region: said so, and no places hundreds of km away.
+        for (lat, lon) in [(36.5, -82.5), (40.7, -74.0), (-33.9, 151.2)] {
+            let far = maps.spot(lat, lon).unwrap();
+            assert!(far.outside_region, "{lat},{lon}");
+            assert!(far.region.is_none() && far.nearby.is_empty() && far.nearest.is_empty());
+        }
     }
 
     #[test]

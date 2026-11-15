@@ -28,9 +28,18 @@ pub const SEND_BODY_LIMIT: usize = MAX_IMAGES * MAX_IMAGE_BYTES * 4 / 3 + 1024 *
 /// Longest side of a stored photo, in pixels (`docs/decisions/2026-11-14-vision-projector.md`).
 pub const MAX_SIDE: u32 = 1024;
 const JPEG_QUALITY: u8 = 85;
-/// Decoder limits: a small file that claims a huge size is refused before decoding.
+/// Decoder limits: a small file that claims a huge size is refused from its header,
+/// before any pixel is decoded (a few KB of PNG can claim gigabytes of pixels).
 const MAX_DIMENSION: u32 = 12_000;
-const MAX_DECODE_ALLOC: u64 = 512 * 1024 * 1024;
+/// Pixels in one photo, at most (a 48 MP phone camera saves 12 MP by default).
+pub const MAX_PIXELS: u64 = 40_000_000;
+/// The decoder's own allocation cap: 40 MP of 8-bit RGBA is 160 MB.
+const MAX_DECODE_ALLOC: u64 = 192 * 1024 * 1024;
+const TOO_BIG: &str = "That photo is too big to read (over 40 megapixels or 12,000 pixels a side). Send a smaller copy.";
+
+/// Photos are decoded one at a time across all requests, so several large uploads
+/// at once cannot add up their decode memory. Take a permit before calling [`prepare`].
+pub static DECODE_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 /// A stored photo, as listed on a message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,18 +159,23 @@ pub fn prepare(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32), ApiError> {
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     reader.limits(limits);
     let bad = |e: image::ImageError| match e {
-        image::ImageError::Limits(_) => {
-            ApiError::bad_request("That photo is too big to read (over 12,000 pixels a side).")
-        }
+        image::ImageError::Limits(_) => ApiError::bad_request(TOO_BIG),
         _ => ApiError::bad_request("That photo could not be read. The file may be damaged."),
     };
     let mut decoder = reader.into_decoder().map_err(bad)?;
+    let (w, h) = decoder.dimensions();
+    if u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err(ApiError::bad_request(TOO_BIG));
+    }
     let orientation = decoder.orientation().map_err(bad)?;
     let mut img = DynamicImage::from_decoder(decoder).map_err(bad)?;
-    img.apply_orientation(orientation);
     if img.width() > MAX_SIDE || img.height() > MAX_SIDE {
-        img = img.resize(MAX_SIDE, MAX_SIDE, image::imageops::FilterType::Triangle);
+        // Area averaging straight to the small size: no full-size float buffer.
+        img = img.thumbnail(MAX_SIDE, MAX_SIDE);
     }
+    // After shrinking (the box is square, so the order does not change the size): a
+    // turn of the full-size image would copy every pixel.
+    img.apply_orientation(orientation);
     let rgb = flatten(img);
     let (w, h) = rgb.dimensions();
     let mut out = Vec::new();
@@ -303,6 +317,16 @@ pub fn unseal_all(data_dir: &Path, key: &crate::vault::DataKey) -> std::io::Resu
     Ok(n)
 }
 
+/// Remove one stored photo (no error when it is not there).
+pub fn remove(data_dir: &Path, chat_id: &str, image_id: &str) {
+    if let Some(path) = image_path(data_dir, chat_id, image_id)
+        && let Err(e) = std::fs::remove_file(&path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("could not remove {}: {e}", path.display());
+    }
+}
+
 /// Remove a chat's photo folder (no error when it has none).
 pub fn delete_chat(data_dir: &Path, chat_id: &str) {
     if let Some(dir) = chat_dir(data_dir, chat_id)
@@ -386,6 +410,62 @@ mod tests {
             base64::engine::general_purpose::STANDARD.encode(b"abc")
         );
         assert_eq!(decode_upload(&url).unwrap(), b"abc");
+    }
+
+    /// A PNG with only a header that claims `w` x `h` pixels.
+    fn png_header(w: u32, h: u32) -> Vec<u8> {
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&w.to_be_bytes());
+        ihdr.extend_from_slice(&h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        let mut body = b"IHDR".to_vec();
+        body.extend_from_slice(&ihdr);
+        let mut crc = crc32(&body).to_be_bytes().to_vec();
+        let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+        out.extend_from_slice(&13u32.to_be_bytes());
+        out.extend_from_slice(&body);
+        out.append(&mut crc);
+        // An empty pixel chunk: the header reads, the pixels do not.
+        out.extend_from_slice(&0u32.to_be_bytes());
+        out.extend_from_slice(b"IDAT");
+        out.extend_from_slice(&crc32(b"IDAT").to_be_bytes());
+        out
+    }
+
+    fn crc32(data: &[u8]) -> u32 {
+        let mut c = 0xFFFF_FFFFu32;
+        for &b in data {
+            c ^= b as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 {
+                    0xEDB8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
+            }
+        }
+        !c
+    }
+
+    #[test]
+    fn too_many_pixels_is_refused_from_the_header() {
+        // Within the side limit, over the pixel limit: refused before decoding.
+        for (w, h) in [(7_000, 7_000), (11_999, 11_999), (50_000, 50_000)] {
+            let e = prepare(&png_header(w, h)).unwrap_err();
+            assert_eq!(e.code, "bad_request", "{w}x{h}");
+            assert_eq!(e.message, TOO_BIG, "{w}x{h}");
+        }
+        // Under the limit, a header alone is just a damaged file.
+        let e = prepare(&png_header(6_000, 6_000)).unwrap_err();
+        assert_ne!(e.message, TOO_BIG);
+    }
+
+    #[test]
+    fn exif_turn_is_applied_after_shrinking() {
+        // A tall image stays tall and fits the box.
+        let img = DynamicImage::ImageRgb8(RgbImage::new(1200, 2400));
+        let (_, w, h) = prepare(&encode(&img, image::ImageFormat::Png)).unwrap();
+        assert_eq!((w, h), (512, 1024));
     }
 
     #[test]

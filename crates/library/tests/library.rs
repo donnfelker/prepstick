@@ -770,3 +770,44 @@ fn a_passage_the_answer_quotes_is_cited() {
     let general = "Pancakes need flour, sugar, baking powder, milk, an egg, and melted butter.";
     assert!(t.grounded_sources(&lib, general).unwrap().is_empty());
 }
+
+#[test]
+fn wikipedia_full_ranks_below_the_emergency_packs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mini = make_pack(tmp.path());
+    let full = tmp.path().join("src/wikipedia-full");
+    std::fs::create_dir_all(&full).unwrap();
+    write(
+        &full,
+        "pack.toml",
+        "id = \"wikipedia-full\"\nname = \"Full Wikipedia\"\ndate = \"2026-11-14\"\n",
+    );
+    write(
+        &full,
+        "boil.md",
+        "---\nid: wikipedia-boiling\ntitle: Boiling water\nsource_url: https://en.wikipedia.org/wiki/Boiling\nlicense: CC-BY-SA-4.0\ncredit: Wikipedia contributors\n---\n\nBoil water for one full minute. Boil water to make water safe. Boiling water for one minute makes water safe.\n",
+    );
+    let out = tmp.path().join("lib");
+    let report = build::build_library(&[mini, full], &out).unwrap();
+    let lib = Library::open(&report.index, &tmp.path().join("documents.sqlite")).unwrap();
+    let q = "boil water one full minute safe";
+    let score = |lib: &Library, id: &str| {
+        lib.search(q, 5)
+            .unwrap()
+            .into_iter()
+            .find(|h| h.article_id == id)
+            .map(|h| h.score)
+            .unwrap()
+    };
+    let mut cfg = lib.hybrid_config();
+    cfg.reference_pack_weight = 1.0;
+    lib.set_hybrid_config(cfg);
+    let (wiki_even, gov_even) = (score(&lib, "wikipedia-boiling"), score(&lib, "gov-water"));
+    // By default a Wikipedia Full passage scores half; the emergency pack's does not change.
+    cfg.reference_pack_weight = prepstick_library::hybrid::REFERENCE_PACK_WEIGHT;
+    lib.set_hybrid_config(cfg);
+    let wiki = score(&lib, "wikipedia-boiling");
+    assert!((wiki - wiki_even * 0.5).abs() < 1e-9, "{wiki} {wiki_even}");
+    assert!((score(&lib, "gov-water") - gov_even).abs() < 1e-9);
+    assert_eq!(lib.search(q, 5).unwrap()[0].article_id, "gov-water");
+}

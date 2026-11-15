@@ -451,6 +451,8 @@ fn router(state: Arc<AppState>) -> Router {
             Arc::clone(&state),
             auth::guard,
         ))
+        // Outermost, so the guard's own refusals get it too.
+        .layer(axum::middleware::from_fn(auth::no_store_api))
         .with_state(state)
 }
 

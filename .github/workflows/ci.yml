@@ -72,7 +72,7 @@ jobs:
       - name: bash -n and shellcheck
         shell: bash
         run: |
-          files=(scripts/make-stick.sh scripts/fetch-engine.sh scripts/fetch-vcruntime.sh scripts/fetch-models.sh scripts/stick-sums.sh scripts/spike/bench.sh packaging/linux/start-linux.sh packaging/linux/make-appimage.sh packaging/linux/AppRun packaging/macos/make-app.sh packaging/icons/make-icons.sh)
+          files=(scripts/make-stick.sh scripts/fetch-engine.sh scripts/fetch-vcruntime.sh scripts/fetch-models.sh scripts/fetch-speech.sh scripts/stick-sums.sh scripts/spike/bench.sh packaging/linux/start-linux.sh packaging/linux/make-appimage.sh packaging/linux/AppRun packaging/macos/make-app.sh packaging/icons/make-icons.sh)
           for f in "${files[@]}"; do bash -n "$f"; done
           shellcheck -S warning "${files[@]}"
       - name: python syntax

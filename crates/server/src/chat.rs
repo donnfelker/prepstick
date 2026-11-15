@@ -94,6 +94,7 @@ pub async fn send(
         ));
     }
     let photos = save_photos(&state, &chat_id, body.images).await?;
+    let saved = photos.clone();
     let cid = chat_id.clone();
     let prepared = state
         .db
@@ -117,9 +118,14 @@ pub async fn send(
             let assistant = db::insert_message(c, &cid, "assistant", "", "stopped")?;
             Ok(Some((history, user, assistant)))
         })
-        .await?;
-    let Some((history, user, assistant)) = prepared else {
-        return Err(ApiError::not_found("No chat with that id."));
+        .await;
+    let Ok(Some((history, user, assistant))) = prepared else {
+        // The message was not saved (or the chat went), so nothing lists the photos.
+        remove_photos(&state.data.dir, &chat_id, &saved);
+        return Err(prepared.err().map_or_else(
+            || ApiError::not_found("No chat with that id."),
+            ApiError::from,
+        ));
     };
     Ok(start_stream(
         state, model_id, base_url, chat_id, history, user, assistant,
@@ -145,24 +151,52 @@ async fn save_photos(
     {
         return Err(ApiError::not_found("No chat with that id."));
     }
+    // Every photo is checked and shrunk before any is written, one decode at a time
+    // across all requests (`images::DECODE_SLOT`).
+    let mut ready = Vec::with_capacity(uploads.len());
+    for u in uploads {
+        let _slot = images::DECODE_SLOT
+            .acquire()
+            .await
+            .map_err(ApiError::internal)?;
+        let p = tokio::task::spawn_blocking(move || {
+            let bytes = images::decode_upload(&u.data)?;
+            images::prepare(&bytes)
+        })
+        .await
+        .map_err(ApiError::internal)??;
+        ready.push(p);
+    }
     let dir = state.data.dir.clone();
     let cid = chat_id.to_string();
     let db = Arc::clone(&state.db);
     tokio::task::spawn_blocking(move || {
-        let mut out = Vec::new();
-        for u in &uploads {
-            let bytes = images::decode_upload(&u.data)?;
-            let (jpeg, width, height) = images::prepare(&bytes)?;
+        let mut out: Vec<images::ImageRef> = Vec::new();
+        for (jpeg, width, height) in ready {
             let id = images::new_id();
             // Sealed with the data key when the lock is set; 423 while locked.
-            db.with_key(|key| images::save(&dir, &cid, &id, &jpeg, key))?
-                .map_err(ApiError::internal)?;
+            let saved = db
+                .with_key(|key| images::save(&dir, &cid, &id, &jpeg, key))
+                .map_err(ApiError::from)
+                .and_then(|r| r.map_err(ApiError::internal));
+            if let Err(e) = saved {
+                // No message will list the photos saved so far.
+                remove_photos(&dir, &cid, &out);
+                images::remove(&dir, &cid, &id);
+                return Err(e);
+            }
             out.push(images::ImageRef { id, width, height });
         }
         Ok(out)
     })
     .await
     .map_err(ApiError::internal)?
+}
+
+fn remove_photos(dir: &std::path::Path, chat_id: &str, photos: &[images::ImageRef]) {
+    for p in photos {
+        images::remove(dir, chat_id, &p.id);
+    }
 }
 
 pub async fn regenerate(
@@ -228,6 +262,7 @@ fn start_stream(
         tx,
         cancel,
         places: std::sync::Mutex::new(Vec::new()),
+        map_results: std::sync::Mutex::new(Vec::new()),
         verdicts_removed: Default::default(),
         prompt_leaks: Default::default(),
         photo_nature: Default::default(),
@@ -259,6 +294,8 @@ struct Job {
     cancel: CancellationToken,
     /// Places `find_place` showed during this answer, saved with it.
     places: std::sync::Mutex<Vec<ShowPlace>>,
+    /// Map tool results during this answer, for the self-check judge.
+    map_results: std::sync::Mutex<Vec<judge::MapResult>>,
     /// Safety verdicts the photo guard removed in the attempt just finished.
     verdicts_removed: std::sync::atomic::AtomicU32,
     /// Sentences the photo guard dropped as prompt leaks in the attempt just finished.
@@ -276,6 +313,14 @@ enum Outcome {
 enum RoundEnd {
     Answer,
     Tools(Vec<ToolCall>, String),
+}
+
+/// The answer already says roads may be closed or damaged (in its own words or the
+/// tool's `NOTICE`).
+fn warns_of_closures(text: &str) -> bool {
+    let t = text.to_lowercase();
+    (t.contains("closed") || t.contains("closure") || t.contains("blocked"))
+        && (t.contains("damaged") || t.contains("detour") || t.contains("disaster"))
 }
 
 /// Rough token estimate: about 3.5 characters per token for English.
@@ -322,6 +367,26 @@ impl Job {
 
     fn has_photos(&self) -> bool {
         !self.user_images.is_empty()
+    }
+
+    /// Everything the user wrote in this chat, for telling a start they named from
+    /// one the model made up (`maps_api::run_map_tool`).
+    fn user_words(&self) -> String {
+        let mut s: String = self
+            .history
+            .iter()
+            .filter(|m| m.role == "user")
+            .map(|m| format!("{}\n", m.content))
+            .collect();
+        s.push_str(&self.user_text);
+        s
+    }
+
+    /// A `get_directions` route was shown during this answer.
+    fn route_shown(&self) -> bool {
+        self.places
+            .lock()
+            .is_ok_and(|p| p.iter().any(|p| p.route.is_some()))
     }
 
     /// The question for the self-check judge. With photos it adds the photo safety
@@ -605,10 +670,16 @@ impl Job {
             } else {
                 Vec::new()
             };
+            let map_results = self
+                .map_results
+                .lock()
+                .map(|r| r.clone())
+                .unwrap_or_default();
             let body = judge::request_body_with_photos(
                 &self.model_id,
-                &judge::judge_user_content(
+                &judge::judge_user_content_with_map(
                     &self.judge_question(!judge_photos.is_empty()),
+                    &map_results,
                     &passages,
                     &matched,
                     &text,
@@ -647,10 +718,11 @@ impl Job {
                         took.as_millis()
                     );
                     messages.push(json!({ "role": "assistant", "content": text }));
-                    messages.push(json!({
-                        "role": "user",
-                        "content": judge::feedback(&v.reason, &matched),
-                    }));
+                    let mut note = judge::feedback(&v.reason, &matched);
+                    if self.route_shown() {
+                        note = format!("{note}\n{}", judge::KEEP_ROUTE_NOTE);
+                    }
+                    messages.push(json!({ "role": "user", "content": note }));
                     attempt += 1;
                     self.send(event("retry", json!({ "attempt": attempt, "max": max })))
                         .await;
@@ -736,9 +808,19 @@ impl Job {
                 ))
                 .await;
                 if crate::maps_api::is_map_tool(&call.name) {
-                    let (content, show) =
-                        crate::maps_api::run_map_tool(&self.state, &call.name, &call.arguments)
-                            .await;
+                    let (content, show) = crate::maps_api::run_map_tool(
+                        &self.state,
+                        &call.name,
+                        &call.arguments,
+                        &self.user_words(),
+                    )
+                    .await;
+                    if let Ok(mut r) = self.map_results.lock() {
+                        r.push(judge::MapResult {
+                            tool: call.name.clone(),
+                            content: content.clone(),
+                        });
+                    }
                     if let Some(place) = show {
                         if let Ok(mut p) = self.places.lock()
                             && !p.contains(&place)
@@ -929,7 +1011,12 @@ impl Job {
             tracing::error!("finishing the answer failed: {e}");
             fallback
         });
-        let text = text.trim_end().to_string();
+        let mut text = text.trim_end().to_string();
+        // A route always goes out with its closed-roads warning, whatever the model
+        // wrote (`docs/decisions/2026-11-14-directions-self-check.md`).
+        if !matches!(outcome, Outcome::Stopped) && self.route_shown() && !warns_of_closures(&text) {
+            text = format!("{text}\n\n{}", prepstick_maps::roads::NOTICE);
+        }
         if !matches!(outcome, Outcome::Stopped)
             && let Some(rest) = text.strip_prefix(emitted.as_str())
             && !rest.is_empty()

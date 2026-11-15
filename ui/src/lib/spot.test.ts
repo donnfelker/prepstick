@@ -85,6 +85,18 @@ describe('ask about this spot', () => {
     expect(spotFactLines({ ...facts, elevationM: null, spot: null })[1]).toBe('Elevation: no elevation data here');
   });
 
+  it('says when the spot is outside the map region', () => {
+    const far: SpotFacts = {
+      ...facts,
+      lat: 40.7,
+      lon: -74,
+      spot: { lat: 40.7, lon: -74, region: null, outside_region: true, nearby: [], nearest: {} },
+    };
+    const lines = spotFactLines(far);
+    expect(lines[1]).toBe('Map region: this spot is outside the offline map on this stick, so no places are listed for it');
+    expect(lines.some((l) => l.startsWith('Nearest'))).toBe(false);
+  });
+
   it('puts the question first and the facts after', () => {
     const m = spotMessage(facts, '  Is this a safe place to camp?  ');
     const lines = m.split('\n');

@@ -92,8 +92,13 @@
 
   <div class="what">
     <p>
-      <strong>Locked with the passphrase:</strong> chat titles and messages, the sources and map places saved with
-      answers, notes, and map pins (with your "I'm here" spot).
+      <strong>Locked with the passphrase:</strong> chat titles and messages, photos sent in chats, the sources and map
+      places saved with answers, notes, and map pins (with your "I'm here" spot).
+    </p>
+    <p class="muted small">
+      Text and photos saved before you set the lock may stay readable on the stick's flash memory, even after Prep Stick
+      locks them, because the memory moves old data around instead of erasing it. Set the lock before you write anything
+      private.
     </p>
     <p>
       <strong>Not locked:</strong> documents you add (the files and their search index), settings, the list of paired
@@ -106,12 +111,8 @@
     <p class="muted">Loading...</p>
   {:else if !lock.enabled}
     <p class="notice">
-      There is no way to recover a lost passphrase. If you forget it, your chats, notes and pins are gone for good.
-      Prep Stick cannot reset it and there is no back door.
-    </p>
-    <p class="muted small">
-      Set the lock before you write anything private. Text written before it may stay on the stick's memory chip even
-      after Prep Stick locks it.
+      There is no way to recover a lost passphrase. If you forget it, your chats, photos, notes and pins are gone for
+      good. Prep Stick cannot reset it and there is no back door.
     </p>
     <form onsubmit={setUp}>
       <label for="lock-p1">New passphrase (at least {min} characters; a few words you will remember work well)</label>

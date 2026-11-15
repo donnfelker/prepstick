@@ -193,12 +193,23 @@ Depends on: nothing (long-running build; run at low priority). Branch: `worktree
 
 ## Final
 
-- [ ] Z1. Verifier agent reviews every workstream against this plan, end to end with the real app; fix findings.
-- [ ] Z2. Update `AGENTS.md` tech stack, `docs/api.md`, `docs/needs-donn.md` (real phone test, vision eval sign-off, new licenses for legal review).
+- [x] Z1. Verifier agent reviews every workstream against this plan, end to end with the real app; fix findings.
+  _Verifier findings fixed on branch `worktree-agent-ae6a6ef0d8362414c` (commits `cb12433` to `4562ec4`), each with a test and a decision record: every `/api/*` response `Cache-Control: no-store`, chat photos included (`2026-11-14-api-no-store.md`); photo decode capped at 40 MP from the header, 192 MB decoder cap, one decode at a time (bomb.py: refused bombs add no RSS; 16 photos of 39.7 MP at once peak 886 MB, was 2.1 GB; `2026-11-14-photo-decode-limits.md`); the self-check judge sees map tool results, a route always keeps its closed-roads notice, "I'm here" is the start (4B 16/16 and 9B 14/16 answers with the route from the spot, all verified on the first attempt; was 3 attempts and no route; `2026-11-14-directions-self-check.md`); common-word searches with the Full pack 0.16 s at most (`q=the` was 3.8 s; `2026-11-14-library-search-common-words-only.md`); Full Wikipedia ranks below the emergency packs (tuning hit@5 0.857 to 0.914, paraphrase 0.500 to 0.542, equal to Essentials + MedlinePlus alone; `2026-11-14-reference-pack-weight.md`; the 0.943 baseline corrected to 0.914 in `2026-11-14-retrieval-baseline-correction.md`); CI shellchecks `fetch-speech.sh`; lock copy lists photos and warns about text saved before the lock; spot outside the map region; map-build drops tobacco and vape shops tagged as pharmacies (dev-stick gazetteer needs a rebuild, `docs/needs-donn.md`); transcribe decodes one at a time with a sample cap (`2026-11-14-z1-small-limits.md`); a refused photo message keeps no photos. Still open: 9B sometimes answers a directions question without calling a map tool (2 of 16 runs)._
+- [x] Z2. Update `AGENTS.md` tech stack, `docs/api.md`, `docs/needs-donn.md` (real phone test, vision eval sign-off, new licenses for legal review).
+  _`AGENTS.md`: vision projector, speech sidecar, embedding sidecar, routing, phone access rows, new crates and tools, the LAN exception and the no-store rule. `docs/api.md` updated with each Z1 fix. `docs/needs-donn.md`: photo input sign-off (three options), Argon2 unlock time on the baseline (log line to read), RAM on the 8 GB baseline with projector and speech loaded (verifier: about 5.8 GB with the 4B on the M3 Max), map rebuild for the pharmacy fix, new licenses (whisper.cpp, Whisper base.en, bge-small, projectors, OSM road graph) for legal review; the real phone test was already there (Workstream C)._
 - [ ] Z3. All gates pass on `build/v1-foundation`; push (once a remote exists).
 
 ## Log
 
 | Date | Item | Commit | Note |
 |---|---|---|---|
-| 2026-11-14 | plan | | created |
+| 2026-11-14 | plan | `9e4c19c` | created |
+| 2026-11-14 | C (phone access) | `d733c25` to `666a547` | landed on `build/v1-foundation` directly (no merge commit); reached the E and F branch through `ae839c6` |
+| 2026-11-14 | D (originals and pictures) | `c4d75d5` (merge build into D), `89dbcd9` to `6bef676` | fast-forwarded into `build/v1-foundation`; reached the E and F branch through `ae839c6` |
+| 2026-11-14 | G (encrypted chats and notes) | `1b19f6e` | merge of `worktree-agent-af9a8b52acbff7577` (`67c4fc7` to `157b9c2`) |
+| 2026-11-14 | A (vision) | `4fcd5f4`, `f9aa8f6` (merges of build into A), `a9c8c56` to `33083d4` | fast-forwarded into `build/v1-foundation`; reached the E and F branch through `efb0a38` |
+| 2026-11-14 | E (ruler, ask about this spot) and F (directions) | `20fe3b4` to `466ec13` | branch `worktree-agent-a15e1b22f95448194` (merged build in `ae839c6`, `efb0a38`), fast-forwarded into `build/v1-foundation` |
+| 2026-11-14 | B (voice input) | `a19f6c1` | merge of `worktree-agent-aad3a2574b771b881` (`d93bcb9` to `104ce45`) |
+| 2026-11-14 | A (photo safety fix 1) | `26b4a5a` | merge of `worktree-agent-a8256d44de88fc777` (`ae0cfa6` to `80131d7`); then `1697b65` grades, `051a3b2` vision gate |
+| 2026-11-14 | H (Full Wikipedia pack) | `4b473cb` | merge of `worktree-agent-a6bfce52cd2b45751` (`aba854e` to `5583bfa`) |
+| 2026-11-14 | Z1 fixes, Z2 docs | `cb12433` to this commit | branch `worktree-agent-ae6a6ef0d8362414c`, not merged yet |

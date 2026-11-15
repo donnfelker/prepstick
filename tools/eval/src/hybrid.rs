@@ -13,6 +13,11 @@ use crate::retrieval::RetrievalArgs;
 /// Attach vectors and an embedding engine to `library` when the arguments ask for it.
 /// Without `--vectors` the library stays BM25 only.
 pub fn configure(library: &Library, args: &RetrievalArgs) -> Result<()> {
+    if let Some(w) = args.reference_weight {
+        let mut cfg = library.hybrid_config();
+        cfg.reference_pack_weight = w;
+        library.set_hybrid_config(cfg);
+    }
     let Some(path) = &args.vectors else {
         return Ok(());
     };

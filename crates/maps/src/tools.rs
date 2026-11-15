@@ -140,11 +140,48 @@ pub fn system_prompt(maps: &Maps) -> String {
             names.join(", ")
         },
         if maps.has_roads() {
-            "When the user asks how to get somewhere, or for directions or a route, call get_directions with the destination as to, the start as from if they name one, and profile foot if they are walking. Give the distance, the time, and the main steps from the result, and always repeat its warning that roads may be closed or damaged after a disaster and the directions do not know it. If the result says there is no start point, ask the user where they are starting from. Do not invent roads or turns.\n"
+            "When the user asks how to get somewhere, or for directions or a route, call get_directions with the destination as to, the start as from if they name one, and profile foot if they are walking. Give the distance, the time, and the main steps from the result, and always repeat its warning that roads may be closed or damaged after a disaster and the directions do not know it. If the result says there is no start point, ask the user where they are starting from. Do not invent roads or turns. The library has no directions, so do not search it for them, and do not send the user to an online map app.\n"
         } else {
             ""
         }
     )
+}
+
+/// Added to the map prompt while the user has an "I'm here" spot set.
+pub const HERE_PROMPT: &str = "The user has marked an \"I'm here\" spot on the map, so you know where they are: do not ask where they are starting from. find_place and get_directions start from the spot when you leave near and from out, so leave them out unless the user names another start. For directions to the nearest place of a kind, call get_directions with the kind as to (for example hospital); it finds the nearest one by road.\n";
+
+/// With an "I'm here" spot set, a start (`near` for find_place, `from` for
+/// get_directions) the user never named is dropped, so the tool starts from the spot:
+/// small models fill it with the map region ("Buncombe County, NC") or a guessed town.
+/// A start counts as named when its part before any comma is in `question`.
+/// Returns the arguments to use (unchanged when nothing is dropped).
+pub fn drop_unasked_start(name: &str, arguments: &str, question: &str) -> String {
+    let Value::Object(mut args) = parse(arguments) else {
+        return arguments.to_string();
+    };
+    let keys = if is_directions_tool(name) {
+        FROM_KEYS
+    } else {
+        NEAR_KEYS
+    };
+    let question = question.to_lowercase();
+    let mut dropped = false;
+    for k in keys {
+        let Some(v) = args.get(*k).and_then(Value::as_str) else {
+            continue;
+        };
+        let v = v.trim();
+        let head = v.split(',').next().unwrap_or(v).trim().to_lowercase();
+        if is_me(v) || head.is_empty() || !question.contains(&head) {
+            args.remove(*k);
+            dropped = true;
+        }
+    }
+    if dropped {
+        Value::Object(args).to_string()
+    } else {
+        arguments.to_string()
+    }
 }
 
 fn arg(args: &Value, keys: &[&str]) -> Option<String> {
@@ -569,5 +606,44 @@ fn trunc(s: &str) -> String {
         format!("{t}…")
     } else {
         t
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_the_user_never_named_is_dropped() {
+        let q = "How do I get to the nearest hospital? I'm driving.";
+        let a = drop_unasked_start(
+            "get_directions",
+            r#"{"to":"hospital","from":"Buncombe County, NC"}"#,
+            q,
+        );
+        assert_eq!(parse(&a), json!({ "to": "hospital" }));
+        let a = drop_unasked_start(
+            "find_place",
+            r#"{"query":"hospital","near":"Buncombe County, NC"}"#,
+            q,
+        );
+        assert_eq!(parse(&a), json!({ "query": "hospital" }));
+        // Named in the question: kept, whatever the case or a state after a comma.
+        let named = r#"{"to":"hospital","from":"Weaverville, NC"}"#;
+        assert_eq!(
+            drop_unasked_start(
+                "get_directions",
+                named,
+                "Route from weaverville to a hospital?"
+            ),
+            named
+        );
+        // "me" means the spot.
+        let a = drop_unasked_start("get_directions", r#"{"to":"shelter","from":"me"}"#, q);
+        assert_eq!(parse(&a), json!({ "to": "shelter" }));
+        // Nothing to drop, or not JSON: unchanged.
+        let plain = r#"{"query":"x"}"#;
+        assert_eq!(drop_unasked_start("find_place", plain, q), plain);
+        assert_eq!(drop_unasked_start("find_place", "hospital", q), "hospital");
     }
 }

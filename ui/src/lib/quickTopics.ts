@@ -43,3 +43,25 @@ export function topicTarget(
   }
   return { kind: 'search', q: t.query };
 }
+
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+
+/**
+ * Quick topics for the text in the library search box. A topic matches when every
+ * typed word starts a word in its label, query or categories; label matches come
+ * first. Empty text shows every topic; one letter shows none.
+ */
+export function matchTopics(text: string, topics: QuickTopic[] = QUICK_TOPICS): QuickTopic[] {
+  const terms = words(text);
+  if (terms.length === 0) return topics;
+  if (terms.join('').length < 2) return [];
+  const has = (pool: string[]) => terms.every((t) => pool.some((w) => w.startsWith(t)));
+  const byLabel: QuickTopic[] = [];
+  const byTerms: QuickTopic[] = [];
+  for (const t of topics) {
+    const label = words(t.label);
+    if (has(label)) byLabel.push(t);
+    else if (has([...label, ...words(t.query), ...(t.categories ?? []).flatMap(words)])) byTerms.push(t);
+  }
+  return [...byLabel, ...byTerms];
+}

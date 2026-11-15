@@ -51,11 +51,9 @@
     </p>
   {/if}
 
-  <LibrarySearch bind:query bind:noResults autofocus={!q} />
-
-  {#if trimmed === ''}
-    <QuickTopics />
-  {/if}
+  <LibrarySearch bind:query bind:noResults autofocus={!q}>
+    <QuickTopics filter={trimmed} />
+  </LibrarySearch>
   {#if showBrowse}
     <BrowsePanels />
   {/if}

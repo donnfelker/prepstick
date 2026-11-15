@@ -1,15 +1,16 @@
 <script lang="ts">
   // Big buttons for common needs. The list lives in lib/quickTopics.ts.
+  // `filter` is the library search text: only the topics that match it show.
   import { categoryLookup } from '../lib/browse';
   import { library } from '../lib/library.svelte';
   import { browseHref, searchHref } from '../lib/links';
-  import { QUICK_TOPICS, topicTarget } from '../lib/quickTopics';
+  import { matchTopics, topicTarget } from '../lib/quickTopics';
 
-  let { onsearch }: { onsearch?: (q: string) => void } = $props();
+  let { onsearch, filter = '' }: { onsearch?: (q: string) => void; filter?: string } = $props();
 
   const cats = $derived(categoryLookup(library.index));
   const items = $derived(
-    QUICK_TOPICS.map((t) => {
+    matchTopics(filter).map((t) => {
       const target = topicTarget(t, cats);
       return {
         label: t.label,
@@ -27,14 +28,16 @@
   }
 </script>
 
-<section class="quick" aria-labelledby="quick-title">
-  <h2 id="quick-title">Quick topics</h2>
-  <ul>
-    {#each items as it (it.label)}
-      <li><a class="topic" href={it.href} onclick={(e) => click(e, it)}>{it.label}</a></li>
-    {/each}
-  </ul>
-</section>
+{#if items.length > 0}
+  <section class="quick" aria-labelledby="quick-title">
+    <h2 id="quick-title">Quick topics</h2>
+    <ul>
+      {#each items as it (it.label)}
+        <li><a class="topic" href={it.href} onclick={(e) => click(e, it)}>{it.label}</a></li>
+      {/each}
+    </ul>
+  </section>
+{/if}
 
 <style>
   .quick {

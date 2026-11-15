@@ -8,6 +8,7 @@
   import { navigate } from '../lib/app.svelte';
   import { readerHref, searchHref } from '../lib/links';
   import type { SearchHit } from '../lib/types';
+  import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
 
   const DEBOUNCE_MS = 160;
@@ -17,7 +18,8 @@
     query = $bindable(''),
     noResults = $bindable(false),
     autofocus = false,
-  }: { query?: string; noResults?: boolean; autofocus?: boolean } = $props();
+    children,
+  }: { query?: string; noResults?: boolean; autofocus?: boolean; children?: Snippet } = $props();
 
   let hits = $state<SearchHit[]>([]);
   let searched = $state('');
@@ -150,6 +152,9 @@
   {/if}
 </div>
 <p id="lib-q-help" class="visually-hidden">Results update as you type. Press Enter to open the first result, or the down arrow to move through them.</p>
+
+<!-- Between the box and the results: the quick topics that match. -->
+{@render children?.()}
 
 <div aria-live="polite" class="status">
   {#if error}

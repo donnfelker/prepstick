@@ -1,135 +1,129 @@
-# Stick updater: spec and plan
+# Stick updates: spec and plan
 
-Plan created: 2026-11-15
-Status: proposed. Needs Donn's answers to "Decisions for Donn" before work starts.
-Answers two open items in `docs/plans/2026-11-05-prep-stick-v1.md` Phase 0: "Decide the update delivery" (this spec) and "Decide the update model" (still open, see D3).
+Plan created: 2026-11-15. Revised 2026-11-15: update files read by the launcher replace the online updater.
+Decision record: `docs/decisions/2026-11-15-offline-update-files.md`
+Status: accepted design. D1 to D4 decided 2026-11-15.
+Answers two Phase 0 items in `docs/plans/2026-11-05-prep-stick-v1.md`: the update delivery (this spec) and the update model (free, for now).
 
 ## Goal
 
-The user plugs in their Prep Stick, runs **Update Prep Stick**, and the stick is brought to the newest release: launcher binaries, engines, models, library, maps and licenses. Chats, notes, settings and pins in `data/` are kept. Only changed files are downloaded. An update that stops halfway (stick pulled, laptop asleep, network lost) never leaves a stick that won't start.
+A stick left in a drawer for a year, or five, can be brought to the newest release in one step, whether one release or a hundred came out in between. The user downloads an update file however they like, puts it where the launcher finds it, and starts Prep Stick. Chats, notes, settings, pins, photos and added documents are kept. A stick that is pulled out mid-update never ends up unable to start.
 
 ## Non-goals
 
-- The app never checks for updates. Prep Stick's promise is "the app makes no outbound connections", and that stays true: the updater is a separate program the user runs on purpose.
-- No telemetry, accounts, device IDs or crash reports. A request says which release it wants and nothing else.
-- No live or background updates. No auto-start.
-- No binary diffs (bsdiff and the like) in the first version. Unchanged files are skipped; a changed file is downloaded whole.
+- Prep Stick never goes online, not even to check for updates. The user fetches the file.
+- No updater app, no accounts, no license keys, no telemetry. Updates are free for now (see the decision record).
+- No chains of updates. Every update file is complete on its own (see "Any version to the newest").
+- The update file is not a program and does nothing on its own (see "The update file").
 
-## How the user runs it
+## How the user updates
 
-1. Connect the computer to the internet. Plug in the stick.
-2. Double-click the update launcher on the stick:
-   - Windows: `Update Prep Stick.exe`
-   - macOS: `Update Prep Stick.app`
-   - Linux: `update-linux.sh`
-3. A page opens in the browser (loopback only, Field Kit look, same as the app). It shows the stick's version, the newest version, what changes, the download size, the space needed and the stick's free space. One orange button: **Update**. If space is short, the screen leads with that instead (see "Space").
-4. Progress shows per file and overall. When it ends: "Prep Stick is up to date (1.3.0). You can remove the stick, or start Prep Stick."
+1. On any computer, go to the download page (`https://updates.prepstick.ai`, printed on the quick-start card and in `README.txt`) and download **Prep Stick update** (`PrepStick-1.7.0.prepstick-update`). It is one file.
+2. Plug in the stick. Leave the file in the computer's Downloads folder, or copy it onto the stick.
+3. Start Prep Stick as usual (double-click the launcher).
+4. The launcher finds the file, checks it, and opens the browser on an **Update** screen: this stick's version and date, the update's version and date, what changes, the space it needs and the stick's free space. One orange button: **Update**. A secondary button: **Not now** (starts Prep Stick as it is; the file is left alone).
+5. Progress shows per step. When done: "Prep Stick is up to date (1.7.0)." The update file is deleted from the stick if it was there (one left in Downloads stays; the screen says so). Prep Stick then starts.
 
-Prep Stick must not be running during an update. The updater checks the stick's run lock and asks the user to quit Prep Stick first.
+### How the user knows an update may exist
 
-**Offline update (update from file).** The same updater accepts a folder or `.zip` downloaded on another computer: "Update from a file on this computer". It contains the same signed release manifest plus the files, and goes through the same checks. This covers people who won't put the stick in an online computer.
+Prep Stick is offline, so it can't know. It can tell the stick is old:
 
-## Versions
+- About shows the version and build date, and the download page address.
+- When the computer's clock is more than 6 months past the stick's build date, the home screen shows a quiet one-line notice: "This Prep Stick is from November 2026. Newer versions may be at updates.prepstick.ai." It can be dismissed for 6 months. Nothing is fetched.
 
-- One version for the whole stick: `MAJOR.MINOR.PATCH` (the workspace version in `Cargo.toml`). The stick records it in `VERSION` at the root, next to `SHA256SUMS`.
-  - PATCH: fixes, library or map data refresh.
-  - MINOR: new features, new or replaced model.
-  - MAJOR: a change the updater can't do in place (new partition layout, stick too small). The updater says to get a new stick and does not try.
-- Each file has its own SHA-256. The version says which set of files belongs together; the hashes say which files differ.
-- Channels: `stable` only at launch. `beta` later for testers, same format.
+## The update file
 
-## Remote layout
+One file, `<name>.prepstick-update`. Unzipping, renaming or double-clicking it does nothing useful: it is encrypted, and only a launcher on a Prep Stick can open it.
 
-A public, read-only bucket behind a custom domain, for example `https://updates.prepstick.<tld>/`:
+### Layout
 
 ```
-channels/stable.json               small, signed pointer to the newest release
-releases/1.3.0/release.json        the release manifest (signed)
-releases/1.3.0/release.json.sig    Ed25519 signature
-releases/1.3.0/notes.md            plain release notes shown in the updater
-objects/sha256/<hh>/<sha256>       every file, named by its hash
+magic "PSUPDATE" + format version (u16)          frozen forever
+header (JSON, signed, not encrypted):
+  version, released, kind (full | addon), components, sizes,
+  min_stick_bytes, signing key ids, recipients
+signatures: Ed25519 over (header + body hash), one per signing key
+recipients: the content key, wrapped once per launcher key (key id → wrapped key)
+body: XChaCha20-Poly1305 encrypted chunks (1 MiB each, own nonce and tag)
+      holding a tar of the release files plus release.json
 ```
 
-Files are stored by hash, so a model or map region shared by ten releases is stored once, and the updater never asks for anything by name. Old releases stay so a stick several versions behind can still update straight to the newest.
+- **Signed.** The launcher carries the Ed25519 public keys. A file whose signature doesn't verify is refused before anything is decrypted: "This file isn't a Prep Stick update, or it's damaged. Download it again."
+- **Encrypted.** Each update has a random content key. That key is wrapped (encrypted) once for every launcher key in use, and each launcher carries its own launcher key. A launcher finds its key id in the recipient list and unwraps the content key. The cipher is the same XChaCha20-Poly1305 the passphrase lock uses.
+- **Chunked.** 1 MiB chunks are checked one at a time, so a 5 GB file never sits in memory and a damaged chunk is found at its position.
+- **The header is readable without the key** (version, sizes, components) so the launcher can show the Update screen and the space numbers before decrypting anything. It holds nothing sensitive.
 
-### `channels/stable.json`
+### What protection this gives
 
-```json
-{
-  "channel": "stable",
-  "version": "1.3.0",
-  "released": "2026-12-01",
-  "manifest": "releases/1.3.0/release.json",
-  "manifest_sha256": "…",
-  "min_updater": "1.0.0"
-}
-```
+- Someone who downloads the file without a stick gets nothing they can run.
+- Every stick holds a launcher key. A technical owner could pull it out of the binary and decrypt update files. That's accepted (Donn, 2026-11-15): when a key leaks, new launchers get a new key (see "Keys across many versions").
+- The models (Apache 2.0) and the library (public domain and Creative Commons) are free to share anyway. What the encryption guards is the packaged app.
 
-Signed with the same key (`stable.json.sig`). `min_updater`: if the updater on the stick is older, it first updates only itself (see "Updating the updater").
+## Any version to the newest
 
-### `release.json`
+The main rule: **every update file brings a stick from any earlier version to its version.** Nothing has to be applied in between.
 
-```json
-{
-  "format": 1,
-  "version": "1.3.0",
-  "min_from": "1.0.0",
-  "stick_bytes_min": 64000000000,
-  "components": [
-    { "id": "core",               "required": true },
-    { "id": "model-standard",     "required": true },
-    { "id": "model-large",        "required": false },
-    { "id": "library-essentials", "required": true },
-    { "id": "library-wikipedia-full", "required": false },
-    { "id": "maps-us-northeast",  "required": false }
-  ],
-  "files": [
-    { "path": "Start Prep Stick.exe", "sha256": "…", "size": 41234567, "component": "core", "platform": "windows" },
-    { "path": "models/Qwen3.5-4B-Q4_K_M.gguf", "sha256": "00fe79…", "size": 2740937888, "component": "model-standard" }
-  ],
-  "remove": ["models/Qwen3-4B-Q4_K_M.gguf"],
-  "model_replacements": { "qwen3.5-4b-q4_k_m": "qwen3.8-4b-q4_k_m" },
-  "gates": { "safety_eval": "passed 2026-11-30", "vision": "off" }
-}
-```
+### Full files, not changes
 
-- `files` lists every file the stick should hold for each component, including `models/manifest.json`, `library/index/*`, `SHA256SUMS` and `VERSION`. `data/` is never listed and never touched.
-- `component` lets a stick keep only what it has: the updater updates the components already on the stick and offers the optional ones that are missing, with their sizes. A map region the user never had is never downloaded.
-- `model_replacements` maps an old model id to the new one, so the user's chosen model in `data/settings.json` still points to a model that exists. The new app does that mapping on first start (it owns `data/`); the updater only writes the release files.
-- `remove` lists files from older releases to delete after the update succeeds.
+- A **full** update file holds every file of every required component: the launchers and engines for all three OSes, the Standard model and its projector, the embedding and speech models, the essentials library, licenses, `README.txt`. It does not depend on what is on the stick.
+- When applying, the launcher skips files whose SHA-256 already matches, so a small update writes little to the stick even though the file is large.
+- Optional components ship as **add-on** files: `PrepStick-addon-large-model-1.7.0`, `PrepStick-addon-wikipedia-full-2026-12`, `PrepStick-addon-map-<region>-2026-12`. The full file lists which add-on versions it works with. After a full update, the Update screen lists the add-ons on the stick that are out of date, with their download names, and says whether the old ones keep working until replaced or must be replaced (when their format changed).
 
-## Trust
+Rough sizes (Standard model and essentials only, with the index split per pack): the full file is about 4 to 6 GB. The Large model add-on is about 6.6 GB; Full Wikipedia is about 23 GB.
 
-- **Signatures, not TLS, decide what is trusted.** An Ed25519 public key is built into the updater. `stable.json` and `release.json` must carry a valid signature from it; every downloaded file must match the SHA-256 in `release.json`. A bad file is deleted and downloaded again (twice), then the update stops with a clear message and the stick is left as it was.
-- The private key lives offline (hardware key or an encrypted file Donn holds), not in CI. Signing is a manual release step. A second key is printed and stored away; the updater carries both public keys so a lost key can be rotated with one release.
-- macOS and Windows code signing still apply to the binaries in the release, as today in `release.yml`. Files written by our updater don't get the browser's quarantine flag or Mark of the Web, so Gatekeeper and SmartScreen act as they do for the stick's own files.
-- HTTPS is used for the downloads so the network can't see which files a stick fetches.
+### The installer comes from the new file
 
-## The network exception
+An old launcher can't know about changes made after it was built: new file layouts, new data migrations, new space rules. So the old launcher does only the part that never changes, and hands over:
 
-The app rules say nothing makes outbound calls and no TLS crate is in the dependency tree. The updater breaks both, on purpose. The proposal keeps the break small:
+1. **Old launcher (the frozen part):** read the magic and format version, verify the signature, unwrap the content key, decrypt the body's first entry, which is the new launcher for this OS. Copy it to the computer's temp folder and run it with `--apply <file>`.
+2. **New launcher (everything else):** reads `release.json`, checks space, backs up `data/`, writes the files with the journal, cleans up. It knows the newest layout because it is the newest code.
 
-- A separate crate and binary, `crates/updater` (`prepstick-update`). The app (`prepstick`, `crates/server`, `crates/launcher`) never links it and stays TLS-free; `cargo-deny` keeps banning TLS crates for everything except `prepstick-update` (a per-crate ban exception, checked in CI).
-- It talks only to the one update host, built into the binary. It never sends anything about the user: requests are plain GETs of the paths above, with no cookies, no query strings and a generic User-Agent `PrepStickUpdate/1.0`.
-- It runs only when the user starts it, and exits when the update ends.
-- The bucket's access logs are off, or kept 7 days at most.
+The frozen part is small (a few hundred lines) and has its own tests that must pass for every release: an update file built by today's code is opened by the launcher binary from 1.0.0, kept as a test fixture for each OS. A change to the envelope means a new format version that new launchers read alongside the old one, and update files keep using the old format until every supported launcher reads the new one.
 
-This needs a decision record that amends the "Nothing makes outbound network calls" rule in `AGENTS.md` (see D1).
+### User data across many versions
 
-## Updating safely
+The new app owns `data/` and migrates it on its first start, as it does today:
 
-The stick is exFAT, which has no transactions, and people pull sticks out. The update is a journal plus renames:
+- SQLite: `MIGRATIONS` in `crates/server/src/db.rs` runs every step from the database's `user_version` to the newest, in order. Rule: never remove or edit a released migration; only add. Test: a fixture database from every released version is migrated to the newest in CI.
+- `data/settings.json`: read with defaults for missing fields (as today). Settings that change meaning get a numbered migration like the database.
+- Models: `release.json` carries `model_replacements`, a complete map from every model id ever shipped to its current replacement, so a setting from five versions ago still lands on a model that exists.
+- Pins, notes and photos keep their formats, or get a migration.
+- The passphrase lock: migrations of sealed fields run after unlock, so a locked stick updates its files at once and migrates its data the first time the user unlocks.
 
-1. **Check.** Read `VERSION`, `SHA256SUMS` and `models/manifest.json`. Find which components are on the stick. Hash only the files whose size or mtime differs from `SHA256SUMS` (hashing the whole 50 GB stick on USB takes too long); "Check the whole stick" is a button for a full check.
-2. **Plan.** Compare with `release.json`: the files to download, the files to delete, the space needed. See "Space" below for how the space is measured and what happens when there isn't enough.
-3. **Download.** Into `.update/staging/<sha256>` on the stick. HTTP range requests, so a stopped download resumes where it ended. 2 files at a time; models one at a time. Each file is hashed as it arrives.
-4. **Back up user data.** Copy `data/` to `backups/pre-update-<from>-<to>/` (the `backups/` folder exists). Chats and notes are small; photos can be large (see D5).
-5. **Commit.** Write `.update/journal.json` with the list of moves, then rename each staged file into place: models, library and maps first, then engines, then the launchers, then `models/manifest.json`, `SHA256SUMS` and last `VERSION`. Each step is marked done in the journal.
-6. **Clean up.** Delete the files in `remove`, the staging folder and the journal.
+### Keys across many versions
 
-The launcher checks for `.update/journal.json` at start. If it's there, it refuses to start the app and says "An update did not finish. Run Update Prep Stick to finish it." Running the updater again resumes from the journal: the staged files are already checked, so it only finishes the renames. Because every new file is complete and checked before the first rename, an interrupted update always moves forward; it never needs to roll back.
+- **Launcher keys (decryption).** Every launcher key ever shipped stays in the recipient list of new update files; one more wrapped key costs 72 bytes. So a stick from 2026 opens a 2031 update. A leaked key is not removed: whoever has it can open files either way, and removing it would strand honest old sticks. New launchers get a new key so later leaks don't widen.
+- **Signing keys (trust).** Update files are signed with the current signing key and every older one that is still trusted, so an old launcher always finds a signature it can check. A signing key is dropped only if it is compromised; then old sticks need one manual step (a download that replaces the launcher by hand), which the download page explains.
+- The private keys live offline with Donn (D1), never in git or CI.
 
-The app's existing first-run check (model SHA-256 against `models/manifest.json`) still runs after an update.
+### Version rules
+
+- Newer than the stick: offered as an update.
+- Same version: offered as **Repair** (rewrites any file whose hash doesn't match; fixes a damaged stick).
+- Older than the stick: refused: "This stick is newer (1.7.0) than this update (1.5.0)."
+- Format newer than this launcher can read: "This update needs a newer Prep Stick launcher. Download the bridge update from the download page." An escape hatch; the goal is to never need it.
+
+## Where the launcher looks for update files
+
+At start, before the app opens:
+
+1. The stick's root and `updates/` folder.
+2. The computer's Downloads folder, files named `*.prepstick-update` only. Read only, never moved.
+
+It reads only the headers (a few KB) and picks the newest full file and any add-ons. With nothing found, start-up is unchanged. Reading from Downloads matters for space: the stick then only needs room for the new files, not for the update file too.
+
+## Applying safely
+
+exFAT has no transactions and people pull sticks out. Applying is a journal plus renames:
+
+1. **Check.** Read `VERSION`, `SHA256SUMS` and `models/manifest.json`. Hash only files whose size or mtime differs from `SHA256SUMS`; **Repair** hashes everything.
+2. **Plan.** Compare with `release.json`: the files to write, the files to delete, the space needed (see "Space").
+3. **Back up `data/`** to `backups/pre-update-<from>-<to>/`.
+4. **Extract** each changed file to `.update/staging/`, checking its SHA-256 as it is written.
+5. **Commit.** Write `.update/journal.json`, then rename each staged file into place: models, library and maps first, then engines, then launchers, then `models/manifest.json`, `SHA256SUMS`, and last `VERSION`. Each step is marked done.
+6. **Clean up.** Delete the files in `remove`, staging and the journal, and the update file if it was on the stick.
+
+If `.update/journal.json` exists at start, the launcher does not start the app. It finishes the commit from the staged files (already checked), which needs neither the update file nor the internet. If staging was incomplete, it asks for the update file again.
 
 ## Space
 
@@ -152,103 +146,83 @@ A 64 GB stick formats to about 59.6 GiB. The largest single file is the library 
 
 ### Measuring
 
-- **Download size** and **space needed** are separate numbers, shown separately. They are worked out from `release.json` before anything is downloaded; the sizes there are the truth, and a server `Content-Length` that disagrees is an error.
-- **Free space** comes from the OS for the stick's volume (`sysinfo` Disks, already a dependency: `available_space`, `total_space`, `file_system`).
-- **Cluster rounding.** exFAT stores every file in whole clusters (128 KB on a 64 GB stick). Each file's size is rounded up to the cluster size from the volume; this matters for the many small engine and license files.
-- **Space needed** = the new files (rounded) + `.update/` (journal, about 1 MB) + the `data/` backup + a margin of 512 MB or 1% of the stick, whichever is larger. The margin is there because a full exFAT stick is slow and fragile, and the app writes chats after the update.
-- **Space freed** = the files the update replaces or removes. Freed space only counts after the new files are in place, except in "Update in steps" below.
-- Free space is checked again before each file is written, because other programs can write to the stick during a long download. A write that fails with "disk full" stops the update cleanly (see "Out of space mid-update").
+- **Space needed** comes from the update file's header and `release.json`, never from guessing. It is the changed files (each rounded up to the volume's cluster size, 128 KB on a 64 GB exFAT stick) + the `data/` backup + `.update/` (about 1 MB) + a margin of 512 MB or 1% of the stick, whichever is larger. The margin is there because a full exFAT stick is slow and the app writes chats after the update.
+- **Free space** and the filesystem type come from the OS for the stick's volume (`sysinfo` Disks, already a dependency).
+- **The update file itself** counts against the stick only when it is on the stick; the screen suggests leaving it in Downloads when space is tight.
+- **Space freed** is the files the update replaces or removes. It counts only after the new files are in place, except in case 2.
+- Free space is checked again before each file, since other programs can write to the stick during a long update.
 
 ### The four cases
 
-The updater works out which case applies and shows it before the user presses anything.
+The launcher works out which applies and shows it on the Update screen before the user presses anything.
 
-**1. Enough space.** Free space ≥ space needed. The normal update: download to `.update/staging/` on the stick, check, commit. The stick works at every moment until the commit, and an interrupted commit resumes.
+**1. Enough space.** Normal apply. The stick works at every moment until the commit, and an interrupted commit resumes.
 
-**2. Enough only after old files are deleted.** Free space < space needed, but free space + space freed ≥ space needed. Most likely when a large file changes: a new model, or a library index refresh on a stick with Full Wikipedia (22.9 GB old + 22.9 GB new). Two ways, in this order:
+**2. Enough only after old files are deleted.** Most likely when a large file changes (a new model; a library refresh with Full Wikipedia, 22.9 GB old plus 22.9 GB new). The launcher replaces one component at a time: delete the old file, extract the new one, check, commit. The screen says: "Prep Stick won't start until this finishes. Keep the update file until it's done." The user ticks a box to agree. If the stick is pulled, the next start resumes from the file it was on, which needs the update file (still in Downloads or on the stick).
 
-- **a. Stage on this computer (recommended, shown first).** If the computer's own disk has room for the new files, download there (the OS temp folder, `prepstick-update/<version>/`), check every file, then copy to the stick one component at a time: delete the old file, copy the new one, mark it in the journal. If the stick is pulled mid-copy, the checked files are still on the computer and the next run finishes without the internet. The updater shows the computer's free space too and deletes its temp folder when done.
-- **b. Update in steps.** No room on the computer either: for each component, delete the old file, download the new one straight to the stick, check, commit, then go on. The screen says plainly: "Prep Stick won't start until this update finishes, and finishing it needs the internet." The user has to tick a box to agree. The journal records each step; a pulled stick resumes from the file it was on.
+**3. Not enough even after deleting old files.** The screen shows what takes room and lets the user choose:
 
-**3. Not enough even after deleting old files.** Free space + space freed < space needed. The updater shows what takes room and lets the user choose:
+- **Leave out an optional component.** A list with sizes: Full Wikipedia, the Large model, each map region. Leaving one out deletes it; its add-on can be applied later when there's room. Required components can't be left out.
+- **Other files on the stick.** Files Prep Stick didn't put there (not in `release.json`, `SHA256SUMS` or `data/`) are summed and listed by folder, largest first, with **Open the stick**. Never deleted by Prep Stick.
+- **The update file**, if it's on the stick: "Move it to this computer's Downloads folder to free 4.8 GB."
+- **Old backups** (`backups/pre-update-*`), with sizes, can be deleted here; the newest is kept unless the user says otherwise.
+- **Photos and added documents** in `data/` are listed with their size; the user removes them in Prep Stick. Never deleted by the update.
 
-- **Leave out an optional component.** A list with sizes: Full Wikipedia, the Large model, each map region, optional library packs. Leaving one out deletes it and frees its space; it can be added back later if room appears. Required components (core, Standard model, essentials library) can't be left out.
-- **Other files on the stick.** Files Prep Stick didn't put there (anything not in `release.json`, `SHA256SUMS` or `data/`) are summed and listed by folder, largest first, with "Open the stick" so the user can move them off. The updater never deletes them.
-- **Old backups.** `backups/pre-update-*` folders from earlier updates are listed with sizes and can be deleted from here (the newest is kept unless the user says otherwise).
-- **Photos and added documents in `data/`** are listed with their size, but the updater never deletes them. The user moves them in Prep Stick.
+The numbers update as the user picks. **Update** stays disabled until there is room and says how much is still missing.
 
-The space numbers update as the user picks. **Update** stays disabled until there is room, and says how much is still missing.
-
-**4. The release doesn't fit this stick.** The required components alone need more than the stick's total size (`stick_bytes_min` in `release.json` is larger than `total_space`). No update is offered: "This version needs a stick of at least 128 GB. Your stick keeps working as it is." The stick stays on its version. A release that drops support for a stick size is a MAJOR version.
+**4. The release doesn't fit this stick.** The required components alone need more than the stick holds (`min_stick_bytes` in the header is larger than the volume's total size). No update is offered: "This version needs a stick of at least 128 GB. Your stick keeps working as it is." Dropping a stick size is a MAJOR release.
 
 ### The `data/` backup
 
-The backup needs space too. If it doesn't fit after the choices above, the updater offers to save the backup on this computer instead (a folder the user picks), or to skip it after a warning: "If the update fails, your chats could be lost." It never skips silently. (D5 decides whether large photos go in the backup.)
+If the backup doesn't fit after the choices above, the launcher offers to save it on this computer (a folder the user picks), or to skip it after a warning: "If the update fails, your chats could be lost." It never skips without asking. The backup holds all of `data/`, photos and added documents included (D3).
 
 ### Out of space mid-update
 
-If a write fails with "disk full" (another program filled the stick, or the size rounding was off):
-
-- During download: stop, keep everything already checked in staging, show the new space numbers and the choices from case 3. Pressing **Update** again continues from where it stopped.
-- During commit (renames): renames don't use new space on exFAT, so this should not happen; if it does, the journal stays, the launcher refuses to start, and the updater on its next run treats it as case 2b for the remaining files.
+If a write fails with "disk full": stop, keep what's already staged and checked, show the new numbers and the case 3 choices. **Update** continues from where it stopped. Renames don't need new space on exFAT, so a commit should never hit this; if it does, the journal stays and the next start continues as case 2.
 
 ### Filesystem check
 
-The updater reads the stick's filesystem type. On FAT32 (someone reformatted the stick), files over 4 GiB can't be written: the 9B model (5.68 GB) and the library index. The updater says which components can't be stored, offers to leave out the optional ones, and stops if a required one is affected, with a note that the stick needs exFAT. NTFS and APFS sticks work but are reported, since other computers may not read them.
+On FAT32 (a reformatted stick), files over 4 GiB can't be written: the 9B model and the library index. The screen names the components that can't be stored, offers to leave out the optional ones, and stops if a required one is affected, with a note that the stick needs exFAT. NTFS and APFS work but are noted, since other computers may not read them.
 
-### Making updates smaller (recommended change to the library)
+### Making updates smaller (recommended library change)
 
-The one-file library index is the main space problem: any change to any pack (an essentials fix, a new FEMA guide) replaces all 22.9 GB on a stick with Full Wikipedia, and needs that much free space. Splitting it into one index file per pack (`library/index/<pack>.sqlite`, opened together with SQLite `ATTACH`) would turn an essentials refresh into a download of a few hundred MB and make case 2 rare. This is a change to `crates/library` and `tools/library-build` and needs its own decision record (D6). It should land before the first sticks ship, since changing it later is itself a 23 GB update.
+With one index file, any change to any pack replaces all 22.9 GB on a stick with Full Wikipedia. One index per pack (`library/index/<pack>.sqlite`, opened together with SQLite `ATTACH`) makes Full Wikipedia its own add-on and keeps the full update file small. This changes `crates/library` and `tools/library-build`, and lands before the first sticks ship, since changing it later is itself a 23 GB update. Decided (D2): `docs/decisions/2026-11-15-library-index-per-pack.md`.
 
-## Updating the updater
+## Changing the model
 
-A running program can't replace itself on Windows, and the stick's updater may be too old to read a newer `release.json`.
-
-- The update launcher copies `prepstick-update` to the computer's temp folder and runs it from there (the Linux launcher already copies the app to `~/.cache/prepstick/`). It can then replace its own files on the stick like any other file.
-- If `stable.json` says `min_updater` is newer than this updater, it downloads the newer updater for this OS first (listed in `release.json` as component `updater`), checks it, and hands over to it.
-
-## Where the first updater comes from
-
-Sticks sold before the updater exists can't run it. **The updater has to ship on the first sticks sold**, even if no update exists yet. Until then, "Update Prep Stick" says "This stick is up to date." Sticks already made without it can get it as a manual download (copy one folder onto the stick).
-
-## Changing the model (for example Qwen3.5 to a newer one)
-
-A new model is a MINOR release and goes through the same gates as v1:
+A new model is a MINOR release and goes through the same gates as v1 (`docs/decisions/2026-11-15-stay-on-qwen35.md`):
 
 1. Add it to `packaging/models/manifest.json` and `sources.txt` with its SHA-256 and license.
-2. Run the safety eval and the retrieval benchmark; record the result in `evals/gate.json`. The release script refuses to publish a release whose model has no passing gate (as `make-stick.sh` does today).
-3. Add `model_replacements` so settings follow, and put the old file in `remove`.
-4. A decision record says why the model changed.
+2. Pass the safety eval, the retrieval benchmark and `evals/gate.json`. The build refuses an update file whose model has no passing gate.
+3. Add it to `model_replacements` and put the old file in `remove`.
+4. A decision record says why.
 
-## Release pipeline
+## Building and publishing
 
-`scripts/publish-release.sh VERSION` (run by Donn on a trusted machine, not in CI):
+`scripts/make-update.sh VERSION` (Donn, on a trusted machine; never in CI, which has no keys):
 
-1. Build the stick image with `make-stick.sh --require-all` (already signs and notarizes).
-2. Write `release.json` from the image: walk the files, map each to its component, hash it.
-3. Upload every object not already in `objects/` (skip by hash).
-4. Sign `release.json` and `stable.json` with the offline key, then upload them. `stable.json` goes last, so nothing points at a release before its files exist.
-5. Check: run the updater against the bucket from an old test stick, then `scripts/stick-sums.sh --check` on it.
+1. Build the stick image with `make-stick.sh --require-all` (signs and notarizes the binaries, as today).
+2. Write `release.json` from the image: each file, its component, SHA-256 and size; `remove`; `model_replacements`; compatible add-on versions.
+3. Pack the full file and each add-on that changed: tar, encrypt in chunks with a new content key, wrap it for every launcher key, sign the header with every trusted signing key.
+4. Test before publishing: apply the new file to a fixture stick of every released version (1.0.0 onward) on each OS, then `scripts/stick-sums.sh --check` and start the app.
+5. Upload to the download page.
 
 ## Hosting
 
-Recommended: **Cloudflare R2** behind a custom domain. A full update moves 3 to 10 GB per stick; R2 doesn't charge for downloads, where S3 egress would cost about $0.09 per GB (around $0.50 per stick update for a 6 GB model). Storage of a few hundred GB costs a few dollars a month. Backblaze B2 behind Cloudflare is the fallback.
+Files and the download page live at `updates.prepstick.ai` (D4). Any static file host works, since nothing on the page is secret. Cloudflare R2 behind that domain is the pick: no download fees on 5 to 23 GB files, where S3 charges about $0.09 per GB. Keep the last few versions available for repair.
 
 ## Phases
 
-- [ ] **U0. Decisions.** D1 to D6 answered and recorded.
-- [ ] **U0b. Library index split per pack** (if D6 is yes), before the first sticks ship.
-- [ ] **U1. Ship-ready base (must land before the first sticks ship).** `VERSION` on the stick, the run lock, the journal check in the launcher, the `prepstick-update` crate with the check, plan, download, commit and resume steps, the loopback UI, the three update launchers, Ed25519 verification, cargo-deny scoped exception. Space: the four cases, staging on the computer, update in steps, FAT32 check. Tests: interrupted commit at each step, bad hash, bad signature, each space case (with a small test volume: a disk image on macOS and Linux, a VHD on Windows), disk full mid-download, resume after pull.
-- [ ] **U2. Release pipeline.** `publish-release.sh`, the bucket and domain, the signing keys and the key-rotation runbook.
-- [ ] **U3. Update from a file.** Offline bundle format and the "Update from a file" path.
-- [ ] **U4. Optional components.** Add or remove map regions and library packs from the updater.
-- [ ] **Gate.** An old test stick at 1.0.0 updates to a release with a new model on Windows, macOS and Linux; pulling the stick at five random points mid-update and running the updater again ends in a working stick with its chats intact.
+- [x] **U0. Decisions.** D1 to D4 recorded 2026-11-15.
+- [ ] **U0b. Library index split per pack** (D2), before the first sticks ship.
+- [ ] **U1. Before the first sticks ship.** The launcher keys and signing keys made; the frozen envelope reader in the launcher; `VERSION` on the stick; the journal check at start; the stale-stick notice; the 1.0.0 launcher saved as a test fixture. A stick that ships without the envelope reader can never read an update file.
+- [ ] **U2. Applying.** `--apply`: check, plan, backup, extract, commit, resume, the four space cases, FAT32 check, Repair, version rules, the Update screen (Field Kit). Tests: interrupt at every step, bad signature, unknown key, damaged chunk, each space case on a small test volume (a disk image on macOS and Linux, a VHD on Windows), disk full mid-extract, migration from every fixture database.
+- [ ] **U3. Building.** `make-update.sh`, add-on files, the key-rotation runbook, the download page.
+- [ ] **Gate.** A 1.0.0 stick, and a stick from each later release, update straight to the newest on Windows, macOS and Linux with chats intact; pulling the stick at five random points and starting again ends in a working stick.
 
 ## Decisions for Donn
 
-- **D1. Network exception.** Allow a separate updater binary to reach one update host, under the limits in "The network exception"? (Recommended: yes.)
-- **D2. Host.** Cloudflare R2 with a custom domain? Which domain?
-- **D3. Who gets updates.** Free for everyone, paid, or a subscription (still open in the v1 plan). If paid, the bucket needs a license key and the "no account, nothing about the user" promise gets harder. Recommended: free for everyone. Any time limit (such as 12 months of updates) needs a license key on the stick.
-- **D4. Signing key custody.** Who holds the offline Ed25519 key and the backup key.
-- **D5. Data backup size.** Back up all of `data/` before each update, or skip photos when they are large.
-- **D6. Split the library index per pack.** One index file per pack so a library refresh downloads only the pack that changed (see "Making updates smaller"). Recommended: yes, before the first sticks ship.
+- **D1. Key custody.** Decided: Donn holds the private signing keys and launcher keys in his password manager, with a second copy offline (an encrypted USB drive or paper, stored away from the computer). Update files are built and signed on Donn's own computer only.
+- **D2. Split the library index per pack.** Decided: yes, before the first sticks ship.
+- **D3. Data backup size.** Decided: back up all of `data/`, photos included.
+- **D4. Download page domain.** Decided: `updates.prepstick.ai`, files on Cloudflare R2 behind it.

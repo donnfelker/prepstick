@@ -67,8 +67,8 @@ These came up while reading the spec. Each one needs an answer before the phase 
 - [ ] Choose the first buyer: consumers or a B2B segment (law firms, clinics, schools, field teams).
 - [ ] Choose the lead differentiator: trust, experience, cited answers, or B2B. Spec says pick one.
 - [ ] Set the target price point, with Docket Survival (~$92, 64 GB) and $30 to $65 sticks as reference.
-- [ ] Decide the update model: free, paid, or subscription.
-- [ ] Decide the update delivery: download page plus "update from file" button, or mail-in replacement sticks.
+- [x] Decide the update model: free, paid, or subscription. Free for now (`docs/decisions/2026-11-15-offline-update-files.md`).
+- [x] Decide the update delivery: download page plus "update from file" button, or mail-in replacement sticks. Encrypted, signed update files from a download page, applied by the launcher (`docs/plans/2026-11-15-stick-updater.md`).
 - [ ] Decide whether "built in Rust" is a marketing claim. If yes, budget the mistral.rs swap; if no, llama-server sidecar is final for v1.
 - [ ] Choose the selling entity (Agilevent or a new one).
 

@@ -52,6 +52,10 @@ export interface Status {
   models: ModelEntry[];
   library: { packs: PackInfo[]; available?: boolean; error?: string | null };
   profile_warning: string | null;
+  /** This stick's version and build date (`VERSION`). Older servers omit it. */
+  stick?: { version: string; built: string | null };
+  /** Update files the launcher found at start. Older servers omit it. */
+  updates_found?: UpdateFound[];
   maps?: { available: boolean; regions: { id: string; name: string; layers: string[]; places: boolean; size_bytes: number }[]; error: string | null };
   /** Phone access. Older servers omit it. */
   lan?: LanBrief;
@@ -62,6 +66,17 @@ export interface Status {
     available: boolean;
     engine?: { state: 'stopped' | 'starting' | 'ready' } | { state: 'failed'; message: string };
   };
+}
+
+/** `status.updates_found[]`: one `*.prepstick-update` file found at start. */
+export interface UpdateFound {
+  file: string;
+  location: 'stick' | 'stick_updates' | 'downloads';
+  version: string | null;
+  released: string | null;
+  kind: 'full' | 'addon' | 'unknown' | null;
+  action: string;
+  message: string | null;
 }
 
 /** `POST /api/transcribe`. */

@@ -115,6 +115,9 @@ export function createMockState(env: NodeJS.ProcessEnv = process.env) {
       active_model: activeModel(),
       models: runnable,
       library: { packs },
+      // PREPSTICK_MOCK_STALE=1 shows the stale-stick notice on the home screen.
+      stick: { version: '0.1.0-mock', built: env.PREPSTICK_MOCK_STALE === '1' ? '2025-11-15' : '2026-11-15' },
+      updates_found: [],
       profile_warning:
         env.PREPSTICK_MOCK_WARNING === '1'
           ? 'The stick is read-only or full, so Prep Stick is using a temporary profile. Chats will not be saved.'

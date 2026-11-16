@@ -8,6 +8,7 @@
   import EngineStatus from '../components/EngineStatus.svelte';
   import ArticleView from '../components/ArticleView.svelte';
   import Icon from '../components/Icon.svelte';
+  import StaleStickNotice from '../components/StaleStickNotice.svelte';
   import { readerHref } from '../lib/links';
 
   let { chatId = null }: { chatId?: string | null } = $props();
@@ -112,6 +113,7 @@
               </li>
             {/each}
           </ul>
+          <StaleStickNotice built={app.status?.stick?.built} />
           {#if error}<p class="error-box" role="alert">{error}</p>{/if}
         </div>
         <div class="bottom">

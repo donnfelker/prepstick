@@ -3,6 +3,7 @@
   import { app } from '../lib/app.svelte';
   import type { About } from '../lib/types';
   import Markdown from '../components/Markdown.svelte';
+  import { UPDATES_HOST } from '../lib/staleStick';
 
   let about = $state<About | null>(null);
   let error = $state<string | null>(null);
@@ -16,7 +17,17 @@
 
 <div class="page">
   <h1>{s?.product ?? 'Prep Stick'}</h1>
-  <p class="muted">Version {s?.version ?? 'unknown'}</p>
+  <p class="label stick-line">
+    Version {s?.stick?.version ?? s?.version ?? 'unknown'}{#if s?.stick?.built}&nbsp;·&nbsp;Built {s.stick.built}{/if}
+  </p>
+
+  <section class="card">
+    <h2>Updates</h2>
+    <p>
+      Prep Stick never goes online, so it can't check for updates. Newer versions may be at
+      <span class="mono">{UPDATES_HOST}</span>.
+    </p>
+  </section>
 
   <section class="card">
     <h2>About</h2>
@@ -92,5 +103,11 @@
   }
   .small {
     font-size: 0.88rem;
+  }
+  .stick-line {
+    margin: 0 0 1rem;
+  }
+  .mono {
+    font-family: var(--mono);
   }
 </style>

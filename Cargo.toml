@@ -6,6 +6,7 @@ members = [
     "crates/server",
     "crates/library",
     "crates/maps",
+    "crates/update",
     "tools/library-build",
     "tools/map-build",
     "tools/eval",
@@ -25,6 +26,7 @@ prepstick-common = { path = "crates/common" }
 prepstick-library = { path = "crates/library" }
 prepstick-server = { path = "crates/server" }
 prepstick-maps = { path = "crates/maps" }
+prepstick-update = { path = "crates/update" }
 anyhow = "1.0.104"
 thiserror = "2.0.21"
 serde = { version = "1.0.229", features = ["derive"] }

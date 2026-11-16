@@ -1,0 +1,33 @@
+[package]
+name = "prepstick-update"
+description = "Reads Prep Stick update files: the frozen envelope (format 1), key handling, finding update files, the hand-off to the new launcher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[features]
+# Test-only update file builder. Never enabled in the launcher that ships on the stick;
+# real update files are built by scripts/make-update.sh (U3) on Donn's own computer.
+builder = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+hex.workspace = true
+rand.workspace = true
+base64.workspace = true
+zeroize.workspace = true
+tracing.workspace = true
+chacha20poly1305.workspace = true
+# Update file signatures. Pure Rust (BSD-3-Clause), no network.
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
+# The update body is a plain tar stream. No xattr feature: nothing reads extended attributes.
+tar = { version = "0.4.46", default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true

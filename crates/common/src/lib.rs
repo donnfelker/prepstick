@@ -9,6 +9,7 @@ pub mod manifest;
 pub mod paths;
 pub mod settings;
 pub mod speech;
+pub mod stick;
 pub mod tier;
 
 pub use engine::{ControlEvent, EngineBackend, EngineState};
@@ -16,6 +17,7 @@ pub use host::{CpuFeatures, GpuInfo, HostInfo};
 pub use manifest::{EmbeddingEntry, Manifest, ModelEntry, ProjectorEntry, SpeechEntry};
 pub use paths::{DataPaths, StickPaths};
 pub use settings::{Settings, Theme};
+pub use stick::{StickInfo, StickStatus, UpdateFound};
 pub use tier::Tier;
 
 /// Product name shown to users.

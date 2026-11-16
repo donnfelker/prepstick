@@ -125,6 +125,18 @@ impl StickPaths {
     pub fn licenses(&self) -> PathBuf {
         self.root.join("licenses")
     }
+    /// `VERSION`: the stick version and build date (`crate::stick`).
+    pub fn version_file(&self) -> PathBuf {
+        self.root.join("VERSION")
+    }
+    /// `updates/`: one place the launcher looks for `*.prepstick-update` files.
+    pub fn updates(&self) -> PathBuf {
+        self.root.join("updates")
+    }
+    /// `.update/journal.json`: present while an update is being committed.
+    pub fn update_journal(&self) -> PathBuf {
+        self.root.join(".update").join("journal.json")
+    }
     /// `bin/<platform>/`.
     pub fn bin(&self) -> PathBuf {
         self.root.join("bin").join(PLATFORM_DIR)

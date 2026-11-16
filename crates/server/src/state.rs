@@ -21,6 +21,7 @@ pub struct AppState {
     pub paths: StickPaths,
     pub data: DataPaths,
     pub profile_warning: Option<String>,
+    pub stick: prepstick_common::StickStatus,
     pub host: HostInfo,
     pub host_tier: Tier,
     pub manifest: Option<Manifest>,

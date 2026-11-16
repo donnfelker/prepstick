@@ -7,13 +7,45 @@
 //! is precompiled and committed (`packaging/icons/make-icons.sh` regenerates it); both
 //! `link.exe` and `lld-link` (cargo-xwin) accept a `.res` as a linker input. It holds no
 //! manifest, so it does not clash with the linker's. On macOS and Linux targets this
-//! script does nothing.
+//! script only sets `PREPSTICK_BUILD_DATE` (all targets get it).
 
 use std::env;
 use std::path::PathBuf;
 
+/// Days since 1970-01-01 to (year, month, day), proleptic Gregorian (H. Hinnant's
+/// `civil_from_days`).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// `PREPSTICK_BUILD_DATE` (UTC `YYYY-MM-DD`): the stick's build date when the stick has
+/// no `VERSION` file (dev runs). `SOURCE_DATE_EPOCH` wins for reproducible builds. The
+/// date is set when this script runs, so an incremental dev build can carry an older one.
+fn emit_build_date() {
+    println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
+    let secs = env::var("SOURCE_DATE_EPOCH")
+        .ok()
+        .and_then(|s| s.trim().parse::<i64>().ok())
+        .unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as i64)
+        });
+    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
+    println!("cargo:rustc-env=PREPSTICK_BUILD_DATE={y:04}-{m:02}-{d:02}");
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    emit_build_date();
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if os != "windows" {

@@ -55,6 +55,8 @@ pub struct AppConfig {
     pub data_dir: PathBuf,
     /// Shown in the UI when `data_dir` is a temporary profile.
     pub profile_warning: Option<String>,
+    /// The stick's version and build date, and update files found at start.
+    pub stick: prepstick_common::StickStatus,
     /// Random per-session token. Required on every request (see docs/api.md).
     pub session_token: String,
     pub host: HostInfo,
@@ -280,6 +282,7 @@ pub async fn start_with(
         paths: config.paths,
         data: data.clone(),
         profile_warning: config.profile_warning,
+        stick: config.stick,
         host: config.host,
         host_tier: config.host_tier,
         manifest: config.manifest,

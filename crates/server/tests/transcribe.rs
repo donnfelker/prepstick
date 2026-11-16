@@ -56,6 +56,7 @@ impl H {
             paths: StickPaths::new(dir.path().join("stick")),
             data_dir: dir.path().join("data"),
             profile_warning: None,
+            stick: Default::default(),
             session_token: TOKEN.into(),
             host: HostInfo::default(),
             host_tier: Tier::Standard,

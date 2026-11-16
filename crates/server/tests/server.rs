@@ -506,6 +506,7 @@ impl H {
             paths: StickPaths::new(dir.path().join("stick")),
             data_dir: dir.path().join("data"),
             profile_warning: None,
+            stick: Default::default(),
             session_token: TOKEN.into(),
             host: HostInfo::default(),
             host_tier: Tier::Standard,
@@ -1292,6 +1293,10 @@ async fn status_settings_library_about() {
     assert_eq!(st["active_model"]["id"], "test-model");
     assert_eq!(st["models"].as_array().unwrap().len(), 1);
     assert_eq!(st["library"]["packs"][0]["id"], "essentials");
+    // The launcher fills these from VERSION and the update scan; the harness has none.
+    assert_eq!(st["stick"]["version"], "0.0.0");
+    assert!(st["stick"]["built"].is_null());
+    assert_eq!(st["updates_found"], json!([]));
 
     let (s, saved) = h
         .json(

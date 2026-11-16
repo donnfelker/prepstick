@@ -7,6 +7,7 @@
 #   Prep Stick.app/             macOS bundle (launcher + engine-metal inside Contents/MacOS)
 #   start-linux.sh              Linux launcher (copies to ~/.cache/prepstick/, then runs)
 #   README.txt
+#   VERSION                     stick version, then the build date (YYYY-MM-DD, UTC)
 #   bin/windows-x64/engine-*/   llama-server.exe + DLLs + VC++ runtime DLLs (app-local)
 #                               engine-speech/: whisper-server.exe (voice input) + VCOMP140.DLL
 #   bin/linux-x64/              prepstick, VERSION, Prep_Stick.AppImage, engine-*/ (+ libgomp)
@@ -197,6 +198,9 @@ copy_library() {
 
 # ---- common files ----
 "${CP[@]}" "$PKG/README.txt" "$OUT/README.txt"
+# VERSION: line 1 the stick version, line 2 the build date (UTC). The launcher reads it
+# for About and the stale-stick notice (docs/decisions/2026-11-15-stick-version-file.md).
+printf '%s\n%s\n' "$VERSION" "$(date -u +%Y-%m-%d)" > "$OUT/VERSION"
 copy_dir "$PKG/licenses" "$OUT/licenses"
 mkdir -p "$OUT/data"
 # Ask macOS not to index the stick with Spotlight or log file events on it: both write to

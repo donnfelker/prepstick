@@ -20,6 +20,7 @@ mod procguard;
 mod profile;
 mod selection;
 mod speech;
+mod updates;
 
 use std::process::ExitCode;
 
@@ -27,6 +28,11 @@ use clap::Parser;
 
 fn main() -> ExitCode {
     let cli = cli::Cli::parse();
+    if cli.apply.is_some() {
+        // The flag exists so the hand-off contract is fixed; applying comes in U2.
+        eprintln!("prepstick: {}", updates::MSG_APPLY_NOT_BUILT);
+        return ExitCode::from(2);
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

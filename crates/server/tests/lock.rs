@@ -77,6 +77,7 @@ impl H {
             paths: StickPaths::new(dir.join("stick")),
             data_dir: data.clone(),
             profile_warning: None,
+            stick: Default::default(),
             session_token: TOKEN.into(),
             host: HostInfo::default(),
             host_tier: Tier::Standard,

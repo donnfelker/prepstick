@@ -1966,6 +1966,7 @@ dependencies = [
  "open",
  "prepstick-common",
  "prepstick-server",
+ "prepstick-update",
  "rand",
  "reqwest",
  "serde",

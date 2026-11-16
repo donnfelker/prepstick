@@ -27,6 +27,7 @@ use crate::procguard;
 use crate::profile;
 use crate::selection;
 use crate::speech;
+use crate::updates;
 
 pub const MSG_CHECKING: &str = "Checking model files";
 pub const MSG_COPYING: &str = "Copying the model to this computer";
@@ -478,6 +479,49 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         log = ?log_path,
         "Prep Stick starting"
     );
+    // An update that stopped mid-commit leaves the stick part old, part new: do not
+    // start on it. The new launcher (U2) finishes it; this one says what to do.
+    if updates::journal_present(&paths) {
+        tracing::error!(
+            journal = %paths.update_journal().display(),
+            "{}",
+            updates::MSG_JOURNAL
+        );
+        if !cli.no_browser {
+            match updates::write_journal_page(&std::env::temp_dir()) {
+                Ok(page) => open_browser(&page.display().to_string()),
+                Err(e) => tracing::warn!("could not write the notice page: {e}"),
+            }
+        }
+        anyhow::bail!(updates::MSG_JOURNAL);
+    }
+    let stick_info = updates::stick_info(&paths);
+    tracing::info!(
+        version = stick_info.version,
+        built = ?stick_info.built,
+        source = stick_info.source,
+        "stick version"
+    );
+    let updates_found = {
+        let (paths, info) = (paths.clone(), stick_info.clone());
+        let task = tokio::task::spawn_blocking(move || {
+            let scan = updates::scan(&paths, &info, updates::downloads_dir().as_deref());
+            updates::log_scan(&scan);
+            updates::rows(&scan)
+        });
+        match tokio::time::timeout(updates::SCAN_TIMEOUT, task).await {
+            Ok(Ok(rows)) => rows,
+            Ok(Err(e)) => {
+                tracing::warn!("update scan failed: {e}");
+                Vec::new()
+            }
+            Err(_) => {
+                tracing::warn!("update scan took too long; starting without it");
+                Vec::new()
+            }
+        }
+    };
+
     if let Some(w) = &profile.warning {
         tracing::warn!("{w}");
     } else if profile
@@ -617,6 +661,10 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         paths: paths.clone(),
         data_dir: profile.data.dir.clone(),
         profile_warning: profile.warning.clone(),
+        stick: prepstick_common::StickStatus {
+            info: stick_info,
+            updates_found,
+        },
         session_token: token.clone(),
         host: host.clone(),
         host_tier,

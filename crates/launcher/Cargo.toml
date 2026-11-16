@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 prepstick-common.workspace = true
 prepstick-server.workspace = true
+prepstick-update.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

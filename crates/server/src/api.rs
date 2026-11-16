@@ -85,6 +85,11 @@ pub async fn status(State(state): S, Extension(client): Extension<Client>) -> Js
             "search": crate::hybrid::status(&state),
         },
         "profile_warning": state.profile_warning,
+        "stick": {
+            "version": state.stick.info.version,
+            "built": state.stick.info.built,
+        },
+        "updates_found": state.stick.updates_found,
         "maps": crate::maps_api::status(&state),
         "lan": crate::lan_api::status_brief(&state, &client),
         "lock": crate::lock_api::status_brief(&state),

@@ -32,6 +32,12 @@ pub struct Cli {
     /// Log filter, e.g. `info`, `debug`, or `prepstick=debug,info`.
     #[arg(long, default_value = "info")]
     pub log_level: String,
+
+    /// Apply an update file to the stick. An older launcher runs the new launcher from
+    /// the update file with `--apply <file> --stick-root <root>`; every future launcher
+    /// must accept these two flags. Not built yet (phase U2).
+    #[arg(long, value_name = "FILE")]
+    pub apply: Option<PathBuf>,
 }
 
 pub const ALL_BACKENDS: [EngineBackend; 5] = [
@@ -84,6 +90,25 @@ mod tests {
         assert_eq!(cli.port, 0);
         assert!(!cli.no_browser);
         assert!(cli.backend.is_none());
+        assert!(cli.apply.is_none());
         assert!(Cli::try_parse_from(["prepstick", "--backend", "opencl"]).is_err());
+    }
+
+    #[test]
+    fn parses_the_hand_off_contract() {
+        // The exact flags prepstick_update::hand_off passes to the new launcher.
+        let cli = Cli::try_parse_from([
+            "prepstick",
+            "--apply",
+            "/Users/me/Downloads/PrepStick-1.7.0.prepstick-update",
+            "--stick-root",
+            "/Volumes/PREPSTICK",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.apply.unwrap(),
+            PathBuf::from("/Users/me/Downloads/PrepStick-1.7.0.prepstick-update")
+        );
+        assert_eq!(cli.stick_root.unwrap(), PathBuf::from("/Volumes/PREPSTICK"));
     }
 }

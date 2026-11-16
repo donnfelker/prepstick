@@ -214,7 +214,7 @@ Files and the download page live at `updates.prepstick.ai` (D4). Any static file
 ## Phases
 
 - [x] **U0. Decisions.** D1 to D4 recorded 2026-11-15.
-- [ ] **U0b. Library index split per pack** (D2), before the first sticks ship.
+- [x] **U0b. Library index split per pack** (D2), before the first sticks ship. _One `<pack>.sqlite` and `<pack>.vectors.bin` per pack, each on its own connection (`docs/decisions/2026-11-15-library-index-connections.md`); Essentials-only ranking unchanged. Commit hash to be added._
 - [ ] **U1. Before the first sticks ship.** The launcher keys and signing keys made; the frozen envelope reader in the launcher; `VERSION` on the stick; the journal check at start; the stale-stick notice; the 1.0.0 launcher saved as a test fixture. A stick that ships without the envelope reader can never read an update file.
 - [ ] **U2. Applying.** `--apply`: check, plan, backup, extract, commit, resume, the four space cases, FAT32 check, Repair, version rules, the Update screen (Field Kit). Tests: interrupt at every step, bad signature, unknown key, damaged chunk, each space case on a small test volume (a disk image on macOS and Linux, a VHD on Windows), disk full mid-extract, migration from every fixture database.
 - [ ] **U3. Building.** `make-update.sh`, add-on files, the key-rotation runbook, the download page.

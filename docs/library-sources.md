@@ -23,10 +23,12 @@ $B fetch medlineplus --out $M --pack medlineplus --pack-name MedlinePlus
 $B build --out dev-stick/library $E $M
 # Evals use Essentials only: MedlinePlus text must never be used in evals.
 $B build --out <eval stick>/library $E
-$B search --index dev-stick/library/index/library.sqlite "water purification" "hypothermia"
+$B search --index dev-stick/library/index "water purification" "hypothermia"
 ```
 
-After a rebuild, `library-build embed ... --reuse <old index/vectors.bin> --reuse-index <old index/library.sqlite>` keeps the vector of every passage whose text did not change and embeds only the rest (2026-11-14 rebuild: 478,776 reused, 575 embedded in 9 s on the CPU, instead of about 40 minutes). `make-stick.sh` does this on its own when it rebuilds the index.
+`build` writes one index file per pack, `library/index/<pack>.sqlite` (`docs/decisions/2026-11-15-library-index-per-pack.md`); other packs' files already in the folder are kept, and an article id that one of them has is refused. `library-build embed --index library/index/<pack>.sqlite` writes that pack's `<pack>.vectors.bin`. `library-build split --index <old library.sqlite> --vectors <old vectors.bin> --out library/index` turns an older single index into per-pack files without the sources (10.5 minutes for the 22.87 GB index of all three packs). `library-build licenses --out <library> <pack folders>` writes `LICENSES.md` for some packs only (`make-stick.sh` uses it). The app still reads an older single `library/index/library.sqlite` and `vectors.bin`, read-only, when the folder has no per-pack file.
+
+After a rebuild, `library-build embed ... --reuse <old <pack>.vectors.bin> --reuse-index <old <pack>.sqlite>` keeps the vector of every passage whose text did not change and embeds only the rest (2026-11-14 rebuild: 478,776 reused, 575 embedded in 9 s on the CPU, instead of about 40 minutes). `make-stick.sh` does this on its own when a pack's vectors do not match its index.
 
 Fetching is polite: one request at a time with a 0.6 second pause, a User-Agent naming the project, curl retries with a 5 second delay on transient errors, and every response cached under `tools/library-build/out/cache/`, so a re-run does not hit the servers again. Each source writes only its own `<source>-*.md` files, so one source can be re-fetched alone.
 
@@ -37,7 +39,7 @@ Fetching is polite: one request at a time with a 0.6 second pause, a User-Agent 
 | Essentials (`essentials-2026-11-05`) | 65,799 (65,828 before the 2026-11-05 manual removals) | 474,498 | 463 MB | 605 MB |
 | MedlinePlus (`medlineplus-2026-11-05`) | 1,320 | 4,740 | 4.3 MB | 7.9 MB |
 
-Built index `library/index/library.sqlite`: **902 MB** (passages table 549 MB, FTS5 data 253 MB, articles and browse indexes 35 MB). `library/LICENSES.md`: 17.9 MB (one row per article). Whole `library/` folder: **1.56 GB**, well under the plan's 3 to 4 GB estimate for Essentials. The build took 30 seconds and 670 MB of RAM on an M-series Mac.
+Built index (then one `library/index/library.sqlite`): **902 MB** (passages table 549 MB, FTS5 data 253 MB, articles and browse indexes 35 MB). `library/LICENSES.md`: 17.9 MB (one row per article). Whole `library/` folder: **1.56 GB**, well under the plan's 3 to 4 GB estimate for Essentials. The build took 30 seconds and 670 MB of RAM on an M-series Mac.
 
 ### Originals and pictures (2026-11-14)
 
@@ -191,7 +193,7 @@ Skipped:
 
 ## Search quality check (rerun 2026-11-06)
 
-`library-build search --index dev-stick/library/index/library.sqlite -n 6 <query>` on the current Essentials + MedlinePlus index (after the safety fixes: current manuals only, CDC first aid pages, synonyms), warm cache, M3 Max SSD. Top results:
+`library-build search --index dev-stick/library/index -n 6 <query>` on the current Essentials + MedlinePlus index (after the safety fixes: current manuals only, CDC first aid pages, synonyms), warm cache, M3 Max SSD. Top results:
 
 | Query | Time | Top results |
 |---|---:|---|
@@ -261,6 +263,17 @@ $B build --out <library> <essentials pack> <medlineplus pack> tools/library-buil
 | `packs/wikipedia-full-2026-11-14/` in the dev library (markdown copies, input for stick rebuilds) | 13 GB; on a stick only `pack.toml` (`make-stick.sh` leaves the markdown out) |
 
 The Full pack adds about 22 GB of index to a stick (index text plus FTS5 data for 11.2 million passages).
+
+Per-pack files (2026-11-15, `library-build split` of the index above; `docs/decisions/2026-11-15-library-index-connections.md`):
+
+| File | Size |
+|---|---:|
+| `index/essentials.sqlite` | 893.1 MB |
+| `index/essentials.vectors.bin` | 186.0 MB |
+| `index/medlineplus.sqlite` | 8.8 MB |
+| `index/medlineplus.vectors.bin` | 1.9 MB |
+| `index/wikipedia-full.sqlite` | 21.97 GB |
+| `index/wikipedia-full.vectors.bin` | 380.9 MB |
 
 ### Vectors (lead passages only)
 

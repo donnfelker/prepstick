@@ -1,7 +1,7 @@
 # Split the library index into one file per pack
 
 - Date: 2026-11-15
-- Status: accepted (Donn, 2026-11-15)
+- Status: accepted (Donn, 2026-11-15); the files are opened on separate connections instead of with `ATTACH`: `2026-11-15-library-index-connections.md`
 
 ## Decision
 

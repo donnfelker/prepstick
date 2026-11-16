@@ -38,6 +38,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 - `crates/server`: axum app server (library crate).
 - `crates/library`: FTS5 and hybrid search over the bundled library and user documents, model tools, citations.
 - `crates/maps`: map packs, gazetteer, pins, road graph and routing, map chat tools.
+- `crates/update`: the frozen update file reader (`prepstick-update`): envelope format 1, keys, the scan for update files, the hand-off to the new launcher. Format: `docs/update-file-format.md`.
 - `tools/library-build`: builds library packs, the prebuilt index, and the vector file.
 - `tools/map-build`: builds a map region (PMTiles, gazetteer, overlays, road graph) from OpenStreetMap and public data.
 - `tools/eval`: safety eval, vision eval, and the retrieval benchmark (`eval retrieval`).
@@ -62,6 +63,7 @@ Every decision goes in a dated decision record: one file per decision in `docs/d
 - Shared dependency versions live in the root `Cargo.toml` `[workspace.dependencies]`. Crate-only deps go in that crate's `Cargo.toml`.
 - Nothing makes outbound network calls. Servers bind `127.0.0.1` only, with one exception: the opt-in phone access listener on one private LAN address, under the limits in `docs/decisions/2026-11-14-phone-access-lan-exception.md` (off at every launch, pairing required, allow list, plain HTTP). Engines and sidecars stay on loopback. No TLS crates (rustls, native-tls, openssl) in the dependency tree.
 - Every `/api/*` response is `Cache-Control: no-store`; user data never goes into the host browser's cache.
+- The update file reader (`crates/update`, format 1 in `docs/update-file-format.md`) is frozen: every launcher ever sold must read files built later. A change to the envelope needs a new format version, read alongside format 1, and a decision record. Never commit production keys; test keys have `test-` ids and live only in `crates/update/src/test_keys.rs`.
 - Keep writes to the stick small: SQLite WAL, debounced saves, atomic renames.
 - User-facing strings and docs: no em or en dashes mid-sentence, plain words.
 - UI work follows `docs/design-system.md` (Field Kit): its tokens, fonts, components and rules. Read it before touching `ui/`. A change to the design system needs a decision record.

@@ -28,7 +28,7 @@ A stick left in a drawer for a year, or five, can be brought to the newest relea
 
 Prep Stick is offline, so it can't know. It can tell the stick is old:
 
-- About shows the version and build date, and the download page address.
+- About shows the version and build date, and the download page address. Both come from `VERSION` at the stick root: line 1 the version, line 2 the build date (`YYYY-MM-DD`, UTC), written by `make-stick.sh`.
 - When the computer's clock is more than 6 months past the stick's build date, the home screen shows a quiet one-line notice: "This Prep Stick is from November 2026. Newer versions may be at updates.prepstick.ai." It can be dismissed for 6 months. Nothing is fetched.
 
 ## The update file
@@ -216,6 +216,14 @@ Files and the download page live at `updates.prepstick.ai` (D4). Any static file
 - [x] **U0. Decisions.** D1 to D4 recorded 2026-11-15.
 - [ ] **U0b. Library index split per pack** (D2), before the first sticks ship.
 - [ ] **U1. Before the first sticks ship.** The launcher keys and signing keys made; the frozen envelope reader in the launcher; `VERSION` on the stick; the journal check at start; the stale-stick notice; the 1.0.0 launcher saved as a test fixture. A stick that ships without the envelope reader can never read an update file.
+  - [x] Frozen envelope reader: `crates/update` (`prepstick-update`), format 1 in `docs/update-file-format.md` (`docs/decisions/2026-11-15-update-envelope-v1.md`). Signature check, content key unwrap, streaming chunk reader with the signed body hash, version rules, the scan of the stick root, `updates/` and Downloads, and `hand_off` (decrypts the new launcher for this OS and CPU to the temp folder and returns `--apply <file> --stick-root <root>`). Tests: round trip, tampered header, signature and chunk, reordered chunks, truncated file, wrong body hash, unknown signing key, no recipient, old and new keys together, a 5 MiB body in 4 KiB and 1 MiB chunks, newer format, the scan.
+  - [x] Key slots: release builds embed keys from `PREPSTICK_SIGNING_PUBKEYS` and `PREPSTICK_LAUNCHER_KEYS`; `build.rs` refuses `test-` ids; `PREPSTICK_REQUIRE_UPDATE_KEYS=1` makes missing keys fail the build (`docs/decisions/2026-11-15-update-keys-at-build-time.md`). Test keys only in `crates/update/src/test_keys.rs`.
+  - [ ] The production launcher keys and signing keys made (Donn, D1), and given to the release build.
+  - [x] `VERSION` on the stick: two lines, version then build date (`docs/decisions/2026-11-15-stick-version-file.md`); the launcher reads it, falls back to its own version and build date, and reports `stick` and `updates_found` in `/api/status`.
+  - [x] Journal check at start: with `.update/journal.json` present the launcher does not start; it opens a Field Kit notice page, "An update did not finish. Run it again to finish it.", and exits (`docs/decisions/2026-11-15-update-journal-notice-and-handoff-u1.md`).
+  - [x] Stale-stick notice on the chat home screen, and the version, build date and download page on About.
+  - [ ] The 1.0.0 launcher saved as a test fixture for each OS, with a test that it opens an update file built by today's code. This can only be done once 1.0.0 is built; the fixture and its test land then.
+  - Not run yet, by choice: the launcher finds, checks and lists update files, and logs the one it would offer, but does not run the hand-off. `--apply` does not exist until U2, and `prepstick --apply <file>` prints "Applying updates is not built yet (U2)." and exits with code 2. Running the hand-off at start (behind the Update screen) lands with U2 and must ship on the first sticks: a launcher that only lists files can never update itself.
 - [ ] **U2. Applying.** `--apply`: check, plan, backup, extract, commit, resume, the four space cases, FAT32 check, Repair, version rules, the Update screen (Field Kit). Tests: interrupt at every step, bad signature, unknown key, damaged chunk, each space case on a small test volume (a disk image on macOS and Linux, a VHD on Windows), disk full mid-extract, migration from every fixture database.
 - [ ] **U3. Building.** `make-update.sh`, add-on files, the key-rotation runbook, the download page.
 - [ ] **Gate.** A 1.0.0 stick, and a stick from each later release, update straight to the newest on Windows, macOS and Linux with chats intact; pulling the stick at five random points and starting again ends in a working stick.

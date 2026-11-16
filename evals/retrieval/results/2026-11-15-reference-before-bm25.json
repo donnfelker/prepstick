@@ -1,0 +1,356 @@
+{
+  "created": "2026-11-16T04:10:33.307722+00:00",
+  "hybrid": null,
+  "name": "ref-before-bm25",
+  "results": [
+    {
+      "first_rank": 3,
+      "found10": 1,
+      "found5": 1,
+      "id": "r-gettysburg-address",
+      "query": "gettysburg address lincoln",
+      "relevant": [
+        "wikipedia-gettysburg-address"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-george-washington#46",
+        "wikimed-smallpox-in-society-and-culture#6",
+        "wikipedia-gettysburg-address#42",
+        "wikipedia-presidency-of-abraham-lincoln#37",
+        "wikipedia-lincoln-at-gettysburg#0",
+        "wikipedia-gettysburg-address#39",
+        "wikipedia-abraham-lincoln-bicentennial-commission#4",
+        "wikipedia-gettysburg-pennsylvania#14",
+        "wikipedia-presidents-of-the-united-states-on-u-s-postage-stamps#62",
+        "wikipedia-gettysburg-national-military-park#5"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-battle-gettysburg",
+      "query": "battle of gettysburg",
+      "relevant": [
+        "wikipedia-battle-of-gettysburg"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-daniel-sickles-s-leg#0",
+        "wikimed-daniel-sickles-s-leg#1",
+        "wikimed-medicine-in-the-american-civil-war#19",
+        "wikimed-list-of-individual-body-parts#25",
+        "wikipedia-gettysburg-pennsylvania#14",
+        "wikipedia-gettysburg-battlefield#7",
+        "wikipedia-gettysburg-pennsylvania#11",
+        "wikipedia-gettysburg-battlefield#0",
+        "wikipedia-gettysburg-electric-railway#0",
+        "wikipedia-gettysburg-national-military-park#0"
+      ]
+    },
+    {
+      "first_rank": 6,
+      "found10": 1,
+      "found5": 0,
+      "id": "r-eiffel",
+      "query": "how tall is the eiffel tower",
+      "relevant": [
+        "wikipedia-eiffel-tower"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-objectophilia#3",
+        "wikimed-objectophilia#5",
+        "wikimed-covid-19-pandemic-in-france#42",
+        "wikipedia-pet-in-lookout-tower#2",
+        "wikimed-suicide#58",
+        "wikipedia-eiffel-tower#2",
+        "wikipedia-paris-texas#3",
+        "wikimed-suicide-by-jumping-from-height#1",
+        "wikipedia-eiffel-tower-replicas-and-derivatives#14",
+        "wikipedia-list-of-the-72-names-on-the-eiffel-tower#0"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-ww1-start",
+      "query": "what started world war one",
+      "relevant": [
+        "wikipedia-world-war-i"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "cdc-tb-stories-nicole#3",
+        "dailymed-levonorgestrel-and-ethinyl-estradiol-rx#4",
+        "dailymed-mometasone-furoate-otc#2",
+        "cdc-campylobacter-signs-symptoms-guillain-barre-syndrome#1",
+        "cdc-hurricanes-about#0",
+        "dailymed-ketoconazole-rx#2",
+        "dailymed-carbidopa-and-levodopa-rx#2",
+        "dailymed-fluticasone-propionate-otc#2",
+        "dailymed-dicyclomine-hydrochloride-rx#1",
+        "dailymed-naproxen-rx#6"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-everest",
+      "query": "mount everest height first climbed",
+      "relevant": [
+        "wikipedia-mount-everest"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-responses-to-the-covid-19-pandemic-in-july-2020#130",
+        "wikimed-high-altitude-breathing-apparatus#27",
+        "wikimed-high-altitude-breathing-apparatus#22",
+        "wikimed-list-of-health-related-charity-fundraisers#3",
+        "wikimed-oxygen-mask#11",
+        "wikimed-covid-19-pandemic-in-nepal#20",
+        "wikipedia-premlata-agrawal#1",
+        "wikipedia-1922-british-mount-everest-expedition#0",
+        "wikimed-xenon#35",
+        "wikimed-frostbite#18"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-einstein",
+      "query": "albert einstein relativity",
+      "relevant": [
+        "wikipedia-albert-einstein"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-prediction#8",
+        "wikimed-albert-einstein-college-of-medicine#0",
+        "wikimed-albert-einstein-college-of-medicine#14",
+        "wikimed-brandeis-university#4",
+        "wikimed-operculum-brain#1",
+        "wikimed-late-talker#16",
+        "wikimed-list-of-individual-body-parts#9",
+        "wikimed-national-university-of-san-marcos#6",
+        "wikimed-glia#14",
+        "wikimed-geroscience#5"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-french-revolution",
+      "query": "causes of the french revolution",
+      "relevant": [
+        "wikipedia-french-revolution"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-john-adams#83",
+        "wikimed-history-of-medicine-in-france#0",
+        "wikimed-healthcare-in-venezuela#3",
+        "wikimed-history-of-medicine-in-france#10",
+        "wikimed-john-adams#46",
+        "wikimed-healthcare-in-denmark#1",
+        "wikimed-apothecaries-system#28",
+        "wikimed-ftsk#3",
+        "wikimed-abortion-rights-movement#3",
+        "wikimed-astigmatism-optical-systems#6"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-moon-landing",
+      "query": "apollo moon landing 1969",
+      "relevant": [
+        "wikipedia-moon-landing"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-richard-nixon#67",
+        "wikimed-richard-nixon#2",
+        "wikimed-lunar-regolith#4",
+        "wikimed-quarantine#44",
+        "wikimed-lunar-regolith#15",
+        "wikimed-streptococcus-mitis#2",
+        "wikimed-acute-haemorrhagic-conjunctivitis-in-ghana#0",
+        "wikimed-interplanetary-contamination#9",
+        "wikimed-united-states-air-force-school-of-aerospace-medicine#26",
+        "wikimed-hong-kong-flu#31"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-great-wall",
+      "query": "great wall of china length",
+      "relevant": [
+        "wikipedia-great-wall-of-china"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "cdc-food-safety-foods-raw-milk#0",
+        "epa-carbon-monoxides-impact-indoor-air-quality#1",
+        "army-atp-3-50-21-06-chapter-5-fire#28",
+        "wikimed-acidithiobacillus-caldus#2",
+        "wikimed-amoebozoa#2",
+        "wikimed-aesthetic-anterior-composite-restoration#0",
+        "wikimed-anatomical-terms-of-muscle#11",
+        "wikimed-aging-movement-control#5",
+        "wikimed-alternating-hemiplegia-of-childhood#2",
+        "wikimed-abiotrophia-defectiva#2"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-mitochondria",
+      "query": "what do mitochondria do in a cell",
+      "relevant": [
+        "wikipedia-mitochondrion"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "medlineplus-mitochondrialdiseases#0",
+        "wikimed-mitochondria-associated-membranes#0",
+        "wikimed-oocyte-abnormalities#5",
+        "wikimed-mitochondria#52",
+        "wikimed-mitochondria#64",
+        "wikimed-cellular-extensions#9",
+        "wikimed-mitochondria-associated-membranes#4",
+        "wikimed-retrograde-signaling#3",
+        "wikimed-cellular-extensions#8",
+        "wikimed-node-of-ranvier#14"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 1,
+      "found5": 1,
+      "id": "r-pythagoras",
+      "query": "pythagorean theorem right triangle",
+      "relevant": [
+        "wikipedia-pythagorean-theorem"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikipedia-pythagorean-theorem#33",
+        "wikipedia-pythagorean-theorem#42",
+        "wikipedia-pythagorean-triple#11",
+        "wikipedia-fermat-s-right-triangle-theorem#6",
+        "wikipedia-pythagorean-prime#0",
+        "wikipedia-geometric-mean-theorem#3",
+        "wikipedia-pythagorean-trigonometric-identity#0",
+        "wikipedia-outline-of-geometry#8",
+        "wikipedia-kepler-triangle#3",
+        "wikipedia-fermat-s-right-triangle-theorem#3"
+      ]
+    },
+    {
+      "first_rank": 7,
+      "found10": 1,
+      "found5": 0,
+      "id": "r-jupiter",
+      "query": "largest planet jupiter moons",
+      "relevant": [
+        "wikipedia-jupiter"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-water#58",
+        "wikimed-water#56",
+        "wikimed-organ-biology#9",
+        "wikipedia-extraterrestrial-sky#20",
+        "wikipedia-moons-of-jupiter#15",
+        "wikipedia-moons-of-jupiter#1",
+        "wikipedia-jupiter#3",
+        "wikipedia-galilean-moons#0",
+        "wikipedia-jupiter-in-fiction#0",
+        "wikipedia-planetary-mass-moon#1"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-volcano",
+      "query": "how do volcanoes erupt magma",
+      "relevant": [
+        "wikipedia-volcano"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "medlineplus-volcanoes#0",
+        "ready-gov-volcanoes#0",
+        "ready-gov-volcanoes#2",
+        "wikipedia-volcano-tectonic-earthquake#2",
+        "wikipedia-parinacota-volcano#28",
+        "wikimed-effects-of-climate-change#14",
+        "wikimed-skeletal-fluorosis#2",
+        "wikipedia-lateral-eruption#0",
+        "wikimed-smog#12",
+        "wikimed-thermosphaera#0"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-bald-eagle",
+      "query": "bald eagle national bird",
+      "relevant": [
+        "wikipedia-bald-eagle"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-ddt#2",
+        "wikimed-haematosiphon-inodorus#1",
+        "wikimed-list-of-plasmodium-species-infecting-birds#4",
+        "wikimed-carbofuran#4",
+        "wikimed-rabies-in-animals#19",
+        "wikimed-ddt#23",
+        "wikimed-sarcocystis-host-parasite-relations#13",
+        "wikimed-cyanotoxin#16",
+        "wikimed-biomagnification#5",
+        "wikimed-cedar-hills-regional-landfill#2"
+      ]
+    }
+  ],
+  "schema": 1,
+  "search_ms_p50": 95.4,
+  "search_ms_p90": 251.3,
+  "summary": {
+    "reference": {
+      "hit@10": 0.286,
+      "hit@5": 0.143,
+      "mrr@10": 0.117,
+      "queries": 14,
+      "recall@10": 0.286,
+      "recall@5": 0.143
+    }
+  }
+}

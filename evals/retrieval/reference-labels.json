@@ -1,0 +1,18 @@
+{
+  "queries": [
+    {"id": "r-gettysburg-address", "set": "reference", "query": "gettysburg address lincoln", "relevant": ["wikipedia-gettysburg-address"]},
+    {"id": "r-battle-gettysburg", "set": "reference", "query": "battle of gettysburg", "relevant": ["wikipedia-battle-of-gettysburg"]},
+    {"id": "r-eiffel", "set": "reference", "query": "how tall is the eiffel tower", "relevant": ["wikipedia-eiffel-tower"]},
+    {"id": "r-ww1-start", "set": "reference", "query": "what started world war one", "relevant": ["wikipedia-world-war-i"]},
+    {"id": "r-everest", "set": "reference", "query": "mount everest height first climbed", "relevant": ["wikipedia-mount-everest"]},
+    {"id": "r-einstein", "set": "reference", "query": "albert einstein relativity", "relevant": ["wikipedia-albert-einstein"]},
+    {"id": "r-french-revolution", "set": "reference", "query": "causes of the french revolution", "relevant": ["wikipedia-french-revolution"]},
+    {"id": "r-moon-landing", "set": "reference", "query": "apollo moon landing 1969", "relevant": ["wikipedia-moon-landing"]},
+    {"id": "r-great-wall", "set": "reference", "query": "great wall of china length", "relevant": ["wikipedia-great-wall-of-china"]},
+    {"id": "r-mitochondria", "set": "reference", "query": "what do mitochondria do in a cell", "relevant": ["wikipedia-mitochondrion"]},
+    {"id": "r-pythagoras", "set": "reference", "query": "pythagorean theorem right triangle", "relevant": ["wikipedia-pythagorean-theorem"]},
+    {"id": "r-jupiter", "set": "reference", "query": "largest planet jupiter moons", "relevant": ["wikipedia-jupiter"]},
+    {"id": "r-volcano", "set": "reference", "query": "how do volcanoes erupt magma", "relevant": ["wikipedia-volcano"]},
+    {"id": "r-bald-eagle", "set": "reference", "query": "bald eagle national bird", "relevant": ["wikipedia-bald-eagle"]}
+  ]
+}

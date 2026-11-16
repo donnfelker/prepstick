@@ -92,7 +92,9 @@ impl Keys {
             Err(e) => {
                 // build.rs checks the same lists, so this only happens with an invalid
                 // Ed25519 point, which build.rs cannot check.
-                tracing::error!("the embedded update keys are invalid ({e}); update files can't be read");
+                tracing::error!(
+                    "the embedded update keys are invalid ({e}); update files can't be read"
+                );
                 Self::default()
             }
         }
@@ -126,8 +128,11 @@ mod tests {
         let e = Keys::from_lists("", &format!("test-launcher-1:{HEX_A}")).unwrap_err();
         assert!(e.contains("test key"), "{e}");
         // The same keys under a production-style id are accepted.
-        let k = Keys::from_lists(&format!("sign-2026a:{pk}"), &format!("launch-2026a:{HEX_A}"))
-            .unwrap();
+        let k = Keys::from_lists(
+            &format!("sign-2026a:{pk}"),
+            &format!("launch-2026a:{HEX_A}"),
+        )
+        .unwrap();
         assert!(!k.is_empty());
         assert!(!k.has_test_keys());
     }

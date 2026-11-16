@@ -193,11 +193,9 @@ pub fn find_updates(
             }
             Action::Addon => {
                 let comps = f.header.as_ref().map(|h| h.components.clone());
-                match scan
-                    .addons
-                    .iter()
-                    .position(|&j| scan.found[j].header.as_ref().map(|h| h.components.clone()) == comps)
-                {
+                match scan.addons.iter().position(|&j| {
+                    scan.found[j].header.as_ref().map(|h| h.components.clone()) == comps
+                }) {
                     Some(k) if f.version() > scan.found[scan.addons[k]].version() => {
                         scan.addons[k] = i;
                     }

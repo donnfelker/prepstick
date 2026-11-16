@@ -43,7 +43,12 @@ impl Fixture {
             },
             LauncherSource {
                 platform: this_platform(),
-                name: if cfg!(windows) { "prepstick.exe" } else { "prepstick" }.into(),
+                name: if cfg!(windows) {
+                    "prepstick.exe"
+                } else {
+                    "prepstick"
+                }
+                .into(),
                 source: self.dir.path().join("launcher-bin"),
             },
         ];
@@ -119,7 +124,10 @@ fn header_opens_without_keys() {
     let f = UpdateFile::open(&file).unwrap();
     assert_eq!(f.version(), "1.1.0".parse::<Version>().unwrap());
     // A dev build (no keys) can show the version but never opens the file.
-    assert!(matches!(f.verify(&crate::Keys::default()), Err(UpdateError::NoKeys)));
+    assert!(matches!(
+        f.verify(&crate::Keys::default()),
+        Err(UpdateError::NoKeys)
+    ));
 }
 
 #[test]
@@ -326,7 +334,9 @@ fn several_mib_stream_in_small_chunks() {
         let file = fx.build(&format!("big-{chunk}.prepstick-update"), &o);
         let k = keys(&[1], &[1]);
         let v = UpdateFile::open(&file).unwrap().verify(&k).unwrap();
-        let chunks = crate::format::Layout::from_header(v.header()).unwrap().chunk_count;
+        let chunks = crate::format::Layout::from_header(v.header())
+            .unwrap()
+            .chunk_count;
         if chunk == 4096 {
             assert!(chunks > 1200, "{chunks}");
         }
@@ -367,9 +377,15 @@ fn newer_format_and_other_files() {
     );
     let other = fx.dir.path().join("x.prepstick-update");
     std::fs::write(&other, b"PK\x03\x04 a zip, renamed").unwrap();
-    assert!(matches!(UpdateFile::open(&other), Err(UpdateError::NotAnUpdate)));
+    assert!(matches!(
+        UpdateFile::open(&other),
+        Err(UpdateError::NotAnUpdate)
+    ));
     std::fs::write(&other, b"").unwrap();
-    assert!(matches!(UpdateFile::open(&other), Err(UpdateError::NotAnUpdate)));
+    assert!(matches!(
+        UpdateFile::open(&other),
+        Err(UpdateError::NotAnUpdate)
+    ));
 }
 
 #[test]
@@ -432,7 +448,13 @@ fn hand_off_refusals() {
     let mut o = fx.opts("1.1.0");
     o.launcher_sha256_override = Some("ab".repeat(32));
     let file = fx.build("b.prepstick-update", &o);
-    let why = damaged(hand_off(&file, &stick, &keys(&[1], &[1]), &this_platform(), &temp));
+    let why = damaged(hand_off(
+        &file,
+        &stick,
+        &keys(&[1], &[1]),
+        &this_platform(),
+        &temp,
+    ));
     assert!(why.contains("signed hash"), "{why}");
     assert_eq!(std::fs::read_dir(&temp).unwrap().count(), 0);
 }
@@ -448,20 +470,44 @@ fn finds_updates_in_three_places() {
         let f = fx.build(name, o);
         std::fs::rename(&f, dir.join(name)).unwrap();
     };
-    put("PrepStick-1.1.0.prepstick-update", &stick, &fx.opts("1.1.0"));
-    put("PrepStick-1.2.0.prepstick-update", &stick.join("updates"), &fx.opts("1.2.0"));
-    put("PrepStick-0.9.0.prepstick-update", &downloads, &fx.opts("0.9.0"));
-    put("PrepStick-1.0.0 (1).PREPSTICK-UPDATE", &downloads, &fx.opts("1.0.0"));
+    put(
+        "PrepStick-1.1.0.prepstick-update",
+        &stick,
+        &fx.opts("1.1.0"),
+    );
+    put(
+        "PrepStick-1.2.0.prepstick-update",
+        &stick.join("updates"),
+        &fx.opts("1.2.0"),
+    );
+    put(
+        "PrepStick-0.9.0.prepstick-update",
+        &downloads,
+        &fx.opts("0.9.0"),
+    );
+    put(
+        "PrepStick-1.0.0 (1).PREPSTICK-UPDATE",
+        &downloads,
+        &fx.opts("1.0.0"),
+    );
     let mut addon = fx.opts("1.2.0");
     addon.kind = Kind::Addon;
     addon.components = vec!["wikipedia-full".into()];
     addon.launchers.clear();
-    put("PrepStick-addon-wikipedia-full-2026-12.prepstick-update", &downloads, &addon);
+    put(
+        "PrepStick-addon-wikipedia-full-2026-12.prepstick-update",
+        &downloads,
+        &addon,
+    );
     let mut v2 = fx.opts("2.0.0");
     v2.format_version = 2;
     put("PrepStick-2.0.0.prepstick-update", &downloads, &v2);
     std::fs::write(downloads.join("broken.prepstick-update"), b"nope").unwrap();
-    std::fs::write(downloads.join("._PrepStick-1.1.0.prepstick-update"), b"apple double").unwrap();
+    std::fs::write(
+        downloads.join("._PrepStick-1.1.0.prepstick-update"),
+        b"apple double",
+    )
+    .unwrap();
     std::fs::write(downloads.join("PrepStick-1.3.0.zip"), b"not ours").unwrap();
     std::fs::create_dir(downloads.join("folder.prepstick-update")).unwrap();
 
@@ -478,8 +524,14 @@ fn finds_updates_in_three_places() {
     assert_eq!(full.file_name(), "PrepStick-1.2.0.prepstick-update");
     assert_eq!(full.location, Location::StickUpdates);
     assert_eq!(full.action, Action::Update);
-    assert_eq!(row("PrepStick-1.1.0.prepstick-update").action, Action::Update);
-    assert_eq!(row("PrepStick-1.0.0 (1).PREPSTICK-UPDATE").action, Action::Repair);
+    assert_eq!(
+        row("PrepStick-1.1.0.prepstick-update").action,
+        Action::Update
+    );
+    assert_eq!(
+        row("PrepStick-1.0.0 (1).PREPSTICK-UPDATE").action,
+        Action::Repair
+    );
     let older = row("PrepStick-0.9.0.prepstick-update");
     assert_eq!(older.action.code(), "older");
     assert_eq!(
@@ -487,7 +539,10 @@ fn finds_updates_in_three_places() {
         Some("This stick is newer (1.0.0) than this update (0.9.0).")
     );
     assert_eq!(older.location, Location::Downloads);
-    assert_eq!(row("PrepStick-2.0.0.prepstick-update").action.code(), "needs_newer_launcher");
+    assert_eq!(
+        row("PrepStick-2.0.0.prepstick-update").action.code(),
+        "needs_newer_launcher"
+    );
     assert!(row("PrepStick-2.0.0.prepstick-update").header.is_none());
     assert_eq!(row("broken.prepstick-update").action.code(), "damaged");
     assert_eq!(scan.addons.len(), 1);
@@ -497,9 +552,17 @@ fn finds_updates_in_three_places() {
     );
 
     // A dev build (no keys) still lists the files but offers nothing.
-    let scan = find_updates(&stick, Some(&downloads), &stick_version, &crate::Keys::default());
+    let scan = find_updates(
+        &stick,
+        Some(&downloads),
+        &stick_version,
+        &crate::Keys::default(),
+    );
     assert!(scan.full.is_none());
-    assert_eq!(row_code(&scan, "PrepStick-1.2.0.prepstick-update"), "no_keys");
+    assert_eq!(
+        row_code(&scan, "PrepStick-1.2.0.prepstick-update"),
+        "no_keys"
+    );
 
     // Nothing anywhere: an empty scan, start-up unchanged.
     let empty = fx.dir.path().join("empty");

@@ -141,7 +141,9 @@ mod tests {
         assert!(v("1.0.0-beta") > v("1.0.0-alpha.9"));
         assert!(v("1.0.0-alpha.1") > v("1.0.0-alpha"));
         assert_eq!(v("1.0.0+a").cmp(&v("1.0.0+b")), Ordering::Equal);
-        for bad in ["", "1", "1.2", "1.2.3.4", "1.x.3", "v1.2.3", "1.2.3-", "1..3", " 1.2.3"] {
+        for bad in [
+            "", "1", "1.2", "1.2.3.4", "1.x.3", "v1.2.3", "1.2.3-", "1..3", " 1.2.3",
+        ] {
             assert!(bad.parse::<Version>().is_err(), "{bad}");
         }
     }

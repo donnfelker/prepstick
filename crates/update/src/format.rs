@@ -191,9 +191,7 @@ fn hex_n<const N: usize>(s: &str, what: &str) -> Result<[u8; N], UpdateError> {
 }
 
 fn check_header(h: &Header) -> Result<(), UpdateError> {
-    h.version
-        .parse::<Version>()
-        .map_err(UpdateError::damaged)?;
+    h.version.parse::<Version>().map_err(UpdateError::damaged)?;
     Layout::from_header(h)?;
     hex_n::<NONCE_PREFIX_LEN>(&h.nonce_prefix, "nonce_prefix")?;
     hex_n::<32>(&h.body_sha256, "body_sha256")?;
@@ -413,13 +411,8 @@ impl VerifiedUpdate {
             let nonce: [u8; NONCE_LEN] = nonce.try_into().expect("split at NONCE_LEN");
             let cipher = XChaCha20Poly1305::new_from_slice(k.bytes()).expect("32-byte key");
             let aad = wrap_aad(&r.key_id);
-            if let Ok(plain) = cipher.decrypt(
-                &XNonce::from(nonce),
-                Payload {
-                    msg: ct,
-                    aad: &aad,
-                },
-            ) {
+            if let Ok(plain) = cipher.decrypt(&XNonce::from(nonce), Payload { msg: ct, aad: &aad })
+            {
                 let plain = Zeroizing::new(plain);
                 let mut key = Zeroizing::new([0u8; KEY_LEN]);
                 key.copy_from_slice(&plain);
@@ -427,7 +420,9 @@ impl VerifiedUpdate {
             }
         }
         if held {
-            Err(UpdateError::damaged("the wrapped content key does not open"))
+            Err(UpdateError::damaged(
+                "the wrapped content key does not open",
+            ))
         } else {
             Err(UpdateError::NotForThisLauncher)
         }

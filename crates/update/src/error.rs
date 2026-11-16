@@ -5,7 +5,8 @@ pub const MSG_DAMAGED: &str =
     "This file isn't a Prep Stick update, or it's damaged. Download it again.";
 pub const MSG_NEWER_LAUNCHER: &str = "This update needs a newer Prep Stick launcher. Download the bridge update from the download page.";
 pub const MSG_NO_KEYS: &str = "This Prep Stick build can't read update files.";
-pub const MSG_NOT_FOR_THIS_LAUNCHER: &str = "This Prep Stick can't open this update. Download the bridge update from the download page.";
+pub const MSG_NOT_FOR_THIS_LAUNCHER: &str =
+    "This Prep Stick can't open this update. Download the bridge update from the download page.";
 pub const MSG_NO_LAUNCHER: &str = "This update has no Prep Stick launcher for this computer.";
 
 #[derive(Debug, thiserror::Error)]

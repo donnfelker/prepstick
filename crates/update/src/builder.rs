@@ -20,8 +20,8 @@ use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
 
 use crate::format::{
-    DEFAULT_CHUNK_SIZE, FORMAT_VERSION, Header, KEY_LEN, Kind, LauncherEntry, MAGIC,
-    NONCE_LEN, NONCE_PREFIX_LEN, Recipient, chunk_aad, chunk_nonce, wrap_aad,
+    DEFAULT_CHUNK_SIZE, FORMAT_VERSION, Header, KEY_LEN, Kind, LauncherEntry, MAGIC, NONCE_LEN,
+    NONCE_PREFIX_LEN, Recipient, chunk_aad, chunk_nonce, wrap_aad,
 };
 
 /// A launcher to put at the start of the body.

@@ -3,8 +3,8 @@
 use std::fs::File;
 use std::io::{self, Read};
 
-use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::XChaCha20Poly1305;
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use sha2::{Digest, Sha256};
 
 use crate::error::UpdateError;

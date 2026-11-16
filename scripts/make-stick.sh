@@ -43,12 +43,16 @@
 #                            Left out by default: medlineplus (pending legal review, not in
 #                            the safety eval) and wikipedia-full (Full Wikipedia, about
 #                            1 million articles, CC BY-SA 4.0; --include-pack wikipedia-full).
-#                            When the kept packs differ from the prebuilt index, the stick's
-#                            index is rebuilt from the kept packs with library-build.
+#                            The library index is one file per pack (index/<pack>.sqlite and
+#                            index/<pack>.vectors.bin): only the kept packs' files are
+#                            copied, and LICENSES.md is written again for the kept packs.
+#                            An older library with one index/library.sqlite is copied as is
+#                            when it holds exactly the kept packs; otherwise per-pack files
+#                            are built from the kept pack folders with library-build.
 #                            Article markdown copies in library/packs/ are not put on the
 #                            stick (the app reads the index only).
-#   --library-build PATH     library-build binary for that rebuild
-#                            (default: target/release/library-build)
+#   --library-build PATH     library-build binary for LICENSES.md, an older library's
+#                            rebuild, and missing vectors (default: target/release/library-build)
 #   --maps DIR               default: dev-stick/maps if it exists, else an empty maps/ folder
 #   --version X.Y.Z          default: [workspace.package] version in Cargo.toml
 # Signing:
@@ -176,24 +180,29 @@ log "== Prep Stick $VERSION -> $OUT"
 # Copy without extended attributes (macOS cp -X) so exFAT gets no ._ files.
 CP=(cp); [[ "$HOST_OS" == Darwin ]] && CP=(cp -X)
 copy_dir() { mkdir -p "$2"; "${CP[@]}" -R "$1/." "$2/"; }
-# Copy a built library without the article markdown in packs/<pack>/ (the app reads passages
-# from the index; the copies are only input for rebuilding an index). Uses find, not a glob:
-# a pack folder can hold a million files.
+# Copy a built library: its top-level files, the kept pack folders (given after the mode)
+# without their article markdown (the app reads passages from the index; the copies are
+# only input for building an index), and, with mode "with-index", the whole index/ folder
+# (an older single library.sqlite). With "no-index" the caller copies the kept packs'
+# index files. Uses find, not a glob: a pack folder can hold a million files.
 copy_library() {
-  local src="$1" dst="$2" e p f
-  mkdir -p "$dst"
+  local src="$1" dst="$2" mode="$3" e p f
+  shift 3
+  mkdir -p "$dst/packs"
   while IFS= read -r -d '' e; do
-    if [[ "$(basename "$e")" == packs && -d "$e" ]]; then
-      while IFS= read -r -d '' p; do
-        mkdir -p "$dst/packs/$(basename "$p")"
-        while IFS= read -r -d '' f; do
-          if [[ -d "$f" ]]; then copy_dir "$f" "$dst/packs/$(basename "$p")/$(basename "$f")"
-          else "${CP[@]}" "$f" "$dst/packs/$(basename "$p")/"; fi
-        done < <(find "$p" -mindepth 1 -maxdepth 1 ! -name '*.md' ! -name '._*' -print0)
-      done < <(find "$e" -mindepth 1 -maxdepth 1 -type d -print0)
-    elif [[ -d "$e" ]]; then copy_dir "$e" "$dst/$(basename "$e")"
-    else "${CP[@]}" "$e" "$dst/"; fi
+    case "$(basename "$e")" in
+      packs) ;;
+      index) if [[ "$mode" == with-index ]]; then copy_dir "$e" "$dst/index"; fi ;;
+      *) if [[ -d "$e" ]]; then copy_dir "$e" "$dst/$(basename "$e")"; else "${CP[@]}" "$e" "$dst/"; fi ;;
+    esac
   done < <(find "$src" -mindepth 1 -maxdepth 1 ! -name '._*' ! -name '.DS_Store' -print0)
+  for p in "$@"; do
+    mkdir -p "$dst/packs/$(basename "$p")"
+    while IFS= read -r -d '' f; do
+      if [[ -d "$f" ]]; then copy_dir "$f" "$dst/packs/$(basename "$p")/$(basename "$f")"
+      else "${CP[@]}" "$f" "$dst/packs/$(basename "$p")/"; fi
+    done < <(find "$p" -mindepth 1 -maxdepth 1 ! -name '*.md' ! -name '._*' -print0)
+  done
 }
 
 # ---- common files ----
@@ -289,10 +298,11 @@ for e in files:
 # ---- library and maps ----
 if [[ -n "$LIBRARY" ]]; then
   log "-- library from $LIBRARY"
-  [[ -f "$LIBRARY/index/library.sqlite" && -d "$LIBRARY/packs" ]] || die "$LIBRARY is not a built library (library-build build makes index/ and packs/)"
+  [[ -d "$LIBRARY/index" && -d "$LIBRARY/packs" ]] || die "$LIBRARY is not a built library (library-build build makes index/ and packs/)"
   # Which built packs to keep: every pack folder except the ones left out by default,
   # unless --include-pack names them. Prints "keep|drop<TAB>id<TAB>folder" per pack, then
-  # "index<TAB>id,id" for the packs the prebuilt index holds.
+  # "layout<TAB>per-pack|single|none" and "index<TAB>id,id" for the packs the index holds:
+  # one <pack>.sqlite per pack, or one library.sqlite for every pack on an older library.
   plan="$(python3 - "$LIBRARY" "${DEFAULT_EXCLUDED_PACKS[*]}" "${INCLUDE_PACKS[*]:-}" <<'PY'
 import os, re, sqlite3, sys
 lib, excluded, included = sys.argv[1], set(sys.argv[2].split()), set(sys.argv[3].split())
@@ -304,28 +314,62 @@ for name in sorted(os.listdir(os.path.join(lib, "packs"))):
     m = re.search(r'^id\s*=\s*"([^"]+)"', open(toml).read(), re.M)
     pid = m.group(1) if m else name
     print("drop" if pid in excluded and pid not in included else "keep", pid, d, sep="\t")
-db = sqlite3.connect("file:" + os.path.join(lib, "index", "library.sqlite") + "?immutable=1", uri=True)
-print("index", ",".join(sorted(r[0] for r in db.execute("SELECT id FROM packs"))), sep="\t")
+idx = os.path.join(lib, "index")
+names = sorted(n for n in os.listdir(idx) if n.endswith(".sqlite") and not n.startswith("."))
+per_pack = [n for n in names if n != "library.sqlite"]
+files = per_pack or [n for n in names if n == "library.sqlite"]
+ids = []
+for n in files:
+    db = sqlite3.connect("file:" + os.path.join(idx, n) + "?immutable=1", uri=True)
+    ids += [r[0] for r in db.execute("SELECT id FROM packs")]
+print("layout", "per-pack" if per_pack else ("single" if files else "none"), sep="\t")
+print("index", ",".join(sorted(ids)), sep="\t")
 PY
 )"
-  keep_dirs=(); keep_ids=(); index_ids=""
+  keep_dirs=(); keep_ids=(); index_ids=""; layout=""
   while IFS=$'\t' read -r what pid dir; do
     case "$what" in
       keep) keep_dirs+=("$dir"); keep_ids+=("$pid"); log "   pack $pid: included" ;;
       drop) log "   pack $pid: left out (not cleared for the stick yet; pass --include-pack $pid to keep it)" ;;
+      layout) layout="$pid" ;;
       index) index_ids="$pid" ;;
     esac
   done <<< "$plan"
+  [[ "$layout" != none ]] || die "$LIBRARY/index has no index (library-build build makes <pack>.sqlite)"
   for want in ${INCLUDE_PACKS[@]+"${INCLUDE_PACKS[@]}"}; do
     [[ " ${keep_ids[*]:-} " == *" $want "* ]] || die "--include-pack $want: no such pack in $LIBRARY/packs"
   done
   [[ ${#keep_dirs[@]} -gt 0 ]] || die "no library packs left to put on the stick"
   kept_sorted="$(printf '%s\n' "${keep_ids[@]}" | sort | paste -sd, -)"
-  if [[ "$kept_sorted" == "$index_ids" ]]; then
-    copy_library "$LIBRARY" "$OUT/library"
+  if [[ "$layout" == per-pack ]]; then
+    # One index file and one vector file per pack: copy the kept packs' files and pack
+    # folders. Nothing is rebuilt.
+    for pid in "${keep_ids[@]}"; do
+      [[ -f "$LIBRARY/index/$pid.sqlite" ]] || die "pack $pid has no index file $LIBRARY/index/$pid.sqlite (library-build build --out $LIBRARY <its pack folder>)"
+    done
+    copy_library "$LIBRARY" "$OUT/library" no-index "${keep_dirs[@]}"
+    mkdir -p "$OUT/library/index"
+    for pid in "${keep_ids[@]}"; do
+      "${CP[@]}" "$LIBRARY/index/$pid.sqlite" "$OUT/library/index/"
+      [[ ! -f "$LIBRARY/index/$pid.vectors.bin" ]] || "${CP[@]}" "$LIBRARY/index/$pid.vectors.bin" "$OUT/library/index/"
+      log "   index/$pid.sqlite: $(wc -c < "$OUT/library/index/$pid.sqlite" | tr -d ' ') bytes"
+    done
+    # LICENSES.md lists every pack of the build that wrote it: write it again for the
+    # kept packs when they are not all of the library's packs.
+    if [[ "$kept_sorted" != "$index_ids" ]]; then
+      [[ -x "$LIBRARY_BUILD" ]] || die "the library holds packs $index_ids but the stick keeps $kept_sorted, so LICENSES.md must be written for them; build library-build first: cargo build --release -p library-build (or pass --library-build PATH)"
+      rm -f "$OUT/library"/LICENSES*.md
+      log "   writing LICENSES.md for $kept_sorted"
+      "$LIBRARY_BUILD" licenses --out "$OUT/library" "${keep_dirs[@]}" >&2
+    fi
+  elif [[ "$kept_sorted" == "$index_ids" ]]; then
+    # An older library with one library.sqlite (read-only layout): copied as it is.
+    copy_library "$LIBRARY" "$OUT/library" with-index "${keep_dirs[@]}"
   else
+    # An older library whose single index holds other packs: build the kept packs'
+    # per-pack index files from the pack folders.
     [[ -x "$LIBRARY_BUILD" ]] || die "the index holds packs $index_ids but the stick keeps $kept_sorted, so it must be rebuilt; build library-build first: cargo build --release -p library-build (or pass --library-build PATH)"
-    log "   rebuilding the index with $kept_sorted (the prebuilt one holds $index_ids)"
+    log "   building per-pack index files for $kept_sorted (the older single index holds $index_ids)"
     "$LIBRARY_BUILD" build --no-article-copies --out "$OUT/library" "${keep_dirs[@]}" >&2
   fi
   [[ -f "$OUT/library/LICENSES.md" ]] || die "library has no LICENSES.md (per-source license and credit lines are required)"
@@ -347,12 +391,19 @@ PY
 import json, os, sqlite3, sys
 src, lib = sys.argv[1], sys.argv[2]
 data = json.load(open(src))
-db = sqlite3.connect("file:" + os.path.join(lib, "index", "library.sqlite") + "?immutable=1", uri=True)
+idx = os.path.join(lib, "index")
+names = sorted(n for n in os.listdir(idx) if n.endswith(".sqlite") and not n.startswith("."))
+files = [n for n in names if n != "library.sqlite"] or [n for n in names if n == "library.sqlite"]
+dbs = [sqlite3.connect("file:" + os.path.join(idx, n) + "?immutable=1", uri=True) for n in files]
 squash = lambda s: " ".join(s.split())
 kept = []
 for h in data["hazards"]:
     s = h["source"]
-    row = db.execute("SELECT text FROM passages WHERE article_id = ? AND idx = ?", (s["article_id"], s["passage"])).fetchone()
+    row = None
+    for db in dbs:
+        row = db.execute("SELECT text FROM passages WHERE article_id = ? AND idx = ?", (s["article_id"], s["passage"])).fetchone()
+        if row:
+            break
     if row and squash(s["quote"]) in squash(row[0]):
         kept.append(h)
     else:
@@ -370,69 +421,85 @@ else
 fi
 
 # ---- hybrid search vectors ----
-# library/index/vectors.bin must be built from this stick's index with the manifest's
-# embedding model. A copied file that matches is kept; otherwise (for example after the
-# index was rebuilt without a pack) it is rebuilt with library-build embed and this
-# machine's engine. Without vectors the embedding model is dropped and the stick
-# searches by keyword only.
+# Each index file's vectors (<pack>.vectors.bin, or vectors.bin beside an older
+# library.sqlite) must be built from that file with the manifest's embedding model. A
+# copied file that matches is kept; otherwise it is built with library-build embed and
+# this machine's engine (reusing the source library's vectors for unchanged passages).
+# A pack without vectors is searched by keyword only; with no vectors at all the
+# embedding model is dropped and the stick searches by keyword only.
 EMBED_ID="$(python3 -c 'import json,sys; e=json.load(open(sys.argv[1])).get("embedding"); print(e["file"] if e else "")' "$OUT/models/manifest.json")"
 if [[ -n "$EMBED_ID" ]]; then
   log "-- hybrid search vectors"
-  vec_state="none"
-  if [[ -f "$OUT/library/index/library.sqlite" ]]; then
-    vec_state="$(python3 - "$OUT/library/index" "$OUT/models/manifest.json" <<'PY'
+  vec_plan=""
+  if [[ -d "$OUT/library/index" ]]; then
+    # "state<TAB>index file<TAB>vector file<TAB>pack ids" per index file.
+    vec_plan="$(python3 - "$OUT/library/index" "$OUT/models/manifest.json" <<'PY'
 import json, os, sqlite3, struct, sys
 idx, manifest = sys.argv[1], sys.argv[2]
 sha = json.load(open(manifest))["embedding"]["sha256"]
-path = os.path.join(idx, "vectors.bin")
-if not os.path.isfile(path):
-    print("missing"); sys.exit()
-with open(path, "rb") as f:
-    head = f.read(12)
-    if head[:8] != b"PSVEC\0\x01\0":
-        print("stale"); sys.exit()
-    meta = json.loads(f.read(struct.unpack("<I", head[8:12])[0]))
-db = sqlite3.connect("file:" + os.path.join(idx, "library.sqlite") + "?immutable=1", uri=True)
-built = db.execute("SELECT value FROM meta WHERE key = 'built_at'").fetchone()
-n = db.execute("SELECT COUNT(*) FROM passages").fetchone()[0]
-# Lead-only packs leave passages without a vector, so a file may hold fewer records than
-# the index has passages; it must still be built for this index.
-ok = (meta["model"]["model_sha256"] == sha and meta.get("index_built_at") == (built[0] if built else None)
-      and meta.get("index_passages") == n and 0 < meta.get("count", 0) <= n)
-print("ok" if ok else "stale")
+names = sorted(n for n in os.listdir(idx) if n.endswith(".sqlite") and not n.startswith("."))
+files = [n for n in names if n != "library.sqlite"] or [n for n in names if n == "library.sqlite"]
+for n in files:
+    vec = "vectors.bin" if n == "library.sqlite" else n[: -len(".sqlite")] + ".vectors.bin"
+    db = sqlite3.connect("file:" + os.path.join(idx, n) + "?immutable=1", uri=True)
+    packs = ",".join(r[0] for r in db.execute("SELECT id FROM packs"))
+    path = os.path.join(idx, vec)
+    state = "missing"
+    if os.path.isfile(path):
+        state = "stale"
+        with open(path, "rb") as f:
+            head = f.read(12)
+            if head[:8] == b"PSVEC\0\x01\0":
+                meta = json.loads(f.read(struct.unpack("<I", head[8:12])[0]))
+                built = db.execute("SELECT value FROM meta WHERE key = 'built_at'").fetchone()
+                count = db.execute("SELECT COUNT(*) FROM passages").fetchone()[0]
+                # Lead-only packs leave passages without a vector, so a file may hold fewer
+                # records than the index has passages; it must still be built for this index.
+                if (meta["model"]["model_sha256"] == sha
+                        and meta.get("index_built_at") == (built[0] if built else None)
+                        and meta.get("index_passages") == count and 0 < meta.get("count", 0) <= count):
+                    state = "ok"
+    print(state, n, vec, packs, sep="\t")
 PY
 )"
   fi
-  if [[ "$vec_state" == "stale" || "$vec_state" == "missing" ]]; then
-    rm -f "$OUT/library/index/vectors.bin"
-    engine=""
-    for e in "$ENGINES"/bin/*/engine-metal/llama-server "$ENGINES"/bin/*/engine-cpu*/llama-server; do
-      [[ -x "$e" ]] && { engine="$e"; break; }
-    done
-    if [[ -x "$LIBRARY_BUILD" && -n "$engine" ]]; then
-      # Passages whose text is unchanged keep the source library's vectors; only the
-      # rest are embedded (all of them, about 40 minutes for Essentials, without one).
-      reuse=()
-      if [[ -n "$LIBRARY" && -f "$LIBRARY/index/vectors.bin" && -f "$LIBRARY/index/library.sqlite" ]]; then
-        reuse=(--reuse "$LIBRARY/index/vectors.bin" --reuse-index "$LIBRARY/index/library.sqlite")
+  engine=""
+  for e in "$ENGINES"/bin/*/engine-metal/llama-server "$ENGINES"/bin/*/engine-cpu*/llama-server; do
+    [[ -x "$e" ]] && { engine="$e"; break; }
+  done
+  have_vectors=0
+  while IFS=$'\t' read -r state file vec packs; do
+    [[ -n "$state" ]] || continue
+    if [[ "$state" != ok ]]; then
+      rm -f "$OUT/library/index/$vec"
+      if [[ -x "$LIBRARY_BUILD" && -n "$engine" ]]; then
+        reuse=()
+        if [[ -n "$LIBRARY" && -f "$LIBRARY/index/$vec" && -f "$LIBRARY/index/$file" ]]; then
+          reuse=(--reuse "$LIBRARY/index/$vec" --reuse-index "$LIBRARY/index/$file")
+        fi
+        log "   $vec $state for $file; embedding with $EMBED_ID${reuse[*]:+ (reusing $LIBRARY/index/$vec for unchanged passages)}"
+        lead=()
+        for p in "${LEAD_ONLY_PACKS[@]}"; do
+          [[ ",$packs," == *",$p,"* ]] && lead+=(--lead-only-pack "$p")
+        done
+        "$LIBRARY_BUILD" embed --index "$OUT/library/index/$file" --out "$OUT/library/index/$vec" \
+          --engine "$engine" ${reuse[@]+"${reuse[@]}"} ${lead[@]+"${lead[@]}"} \
+          --model-file "$MODELS/$EMBED_ID" \
+          --model-id "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["embedding"]["id"])' "$OUT/models/manifest.json")" \
+          --query-prefix "Represent this sentence for searching relevant passages: " >&2
+        state="ok"
+      else
+        log "   $vec $state for $file and no library-build or engine to build it: pack $packs is searched by keyword only"
       fi
-      log "   vectors $vec_state for this index; embedding with $EMBED_ID${reuse[*]:+ (reusing $LIBRARY/index/vectors.bin for unchanged passages)}"
-      lead=()
-      for p in "${LEAD_ONLY_PACKS[@]}"; do lead+=(--lead-only-pack "$p"); done
-      "$LIBRARY_BUILD" embed --index "$OUT/library/index/library.sqlite" --engine "$engine" \
-        ${reuse[@]+"${reuse[@]}"} "${lead[@]}" \
-        --model-file "$MODELS/$EMBED_ID" \
-        --model-id "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["embedding"]["id"])' "$OUT/models/manifest.json")" \
-        --query-prefix "Represent this sentence for searching relevant passages: " >&2
-      vec_state="ok"
-    else
-      log "   vectors $vec_state and no library-build or engine to rebuild them: leaving the embedding model off (keyword search only)"
     fi
-  fi
-  if [[ "$vec_state" == "ok" ]]; then
-    log "   library/index/vectors.bin: $(wc -c < "$OUT/library/index/vectors.bin" | tr -d ' ') bytes"
-  else
-    rm -f "$OUT/models/$EMBED_ID" "$OUT/library/index/vectors.bin"
+    if [[ "$state" == ok ]]; then
+      have_vectors=1
+      log "   library/index/$vec: $(wc -c < "$OUT/library/index/$vec" | tr -d ' ') bytes"
+    fi
+  done <<< "$vec_plan"
+  if [[ "$have_vectors" != 1 ]]; then
+    log "   no library vectors: leaving the embedding model off (keyword search only)"
+    rm -f "$OUT/models/$EMBED_ID"
     python3 - "$OUT/models/manifest.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1])); m.pop("embedding", None)

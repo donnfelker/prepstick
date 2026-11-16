@@ -82,8 +82,9 @@ fn build_writes_index_packs_and_licenses() {
     let pack = make_pack(tmp.path());
     let out = tmp.path().join("lib");
     build::build_library(&[pack], &out).unwrap();
-    assert!(out.join("index/library.sqlite").is_file());
-    assert!(!out.join("index/library.sqlite.tmp").exists());
+    assert!(out.join("index/mini.sqlite").is_file());
+    assert!(!out.join("index/mini.sqlite.tmp").exists());
+    assert!(!out.join("index/library.sqlite").exists());
     assert!(out.join("packs/mini-2026-11-01/water.md").is_file());
     assert!(out.join("packs/mini-2026-11-01/pack.toml").is_file());
     let lic = std::fs::read_to_string(out.join("LICENSES.md")).unwrap();
@@ -117,8 +118,8 @@ fn build_without_article_copies_and_with_a_separate_license_list() {
         )
         .unwrap()
     };
-    assert_eq!(count(&report.index), count(&full.index));
-    let stored: String = rusqlite::Connection::open(&report.index)
+    assert_eq!(count(&report.index_files[0]), count(&full.index_files[0]));
+    let stored: String = rusqlite::Connection::open(&report.index_files[0])
         .unwrap()
         .query_row(
             "SELECT value FROM meta WHERE key = 'passage_count'",
@@ -126,7 +127,7 @@ fn build_without_article_copies_and_with_a_separate_license_list() {
             |r| r.get(0),
         )
         .unwrap();
-    assert_eq!(stored, count(&report.index).0.to_string());
+    assert_eq!(stored, count(&report.index_files[0]).0.to_string());
     assert!(out.join("packs/mini-2026-11-01/pack.toml").is_file());
     assert!(!out.join("packs/mini-2026-11-01/water.md").exists());
     let lic = std::fs::read_to_string(out.join("LICENSES.md")).unwrap();
@@ -151,7 +152,7 @@ fn build_refuses_excluded_sources() {
     );
     let err = build::build_library(&[pack], &tmp.path().join("out")).unwrap_err();
     assert!(format!("{err:#}").contains("excluded"), "{err:#}");
-    assert!(!tmp.path().join("out/index/library.sqlite").exists());
+    assert!(!tmp.path().join("out/index/mini.sqlite").exists());
 }
 
 #[test]
@@ -178,7 +179,7 @@ fn bundled_index_is_not_written() {
         .unwrap()
         .map(|d| d.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(names, vec!["library.sqlite"]);
+    assert_eq!(names, vec!["mini.sqlite"]);
 }
 
 #[test]

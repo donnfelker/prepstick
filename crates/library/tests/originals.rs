@@ -171,7 +171,7 @@ fn version_2_index_still_reads() {
     let out = tmp.path().join("stick/library");
     let report = build::build_library(&[src], &out).unwrap();
     {
-        let c = rusqlite::Connection::open(&report.index).unwrap();
+        let c = rusqlite::Connection::open(&report.index_files[0]).unwrap();
         c.execute_batch(
             "DROP TABLE passage_images;
              ALTER TABLE articles DROP COLUMN original;
@@ -198,7 +198,7 @@ fn newer_index_is_refused_with_a_clear_message() {
     let src = pack(tmp.path());
     let report = build::build_library(&[src], &tmp.path().join("lib")).unwrap();
     {
-        let c = rusqlite::Connection::open(&report.index).unwrap();
+        let c = rusqlite::Connection::open(&report.index_files[0]).unwrap();
         c.execute(
             "UPDATE meta SET value = '9' WHERE key = 'schema_version'",
             [],

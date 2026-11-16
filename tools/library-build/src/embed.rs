@@ -2,9 +2,10 @@
 //!
 //! Starts llama-server with `--embedding` on 127.0.0.1 (random port, random API key),
 //! or uses one that is already running (`--engine-url`), sends passages in batches
-//! from a few threads, and writes `index/vectors.bin` (see
-//! `prepstick_library::vectors`). Progress goes to `vectors.bin.partial` as it runs,
-//! so an interrupted run resumes where it stopped.
+//! from a few threads, and writes the index file's vector file (`<pack>.vectors.bin`
+//! beside `<pack>.sqlite`, or `vectors.bin` beside an older `library.sqlite`; see
+//! `prepstick_library::vectors`). Progress goes to a `.partial` file as it runs, so an
+//! interrupted run resumes where it stopped.
 //!
 //! `--reuse <old vectors.bin> --reuse-index <old library.sqlite>` copies the stored
 //! vector of every passage whose embedded text (title and passage) is the same in the
@@ -33,7 +34,7 @@ use sha2::{Digest, Sha256};
 
 #[derive(Debug, Args)]
 pub struct EmbedArgs {
-    /// Built index (`library/index/library.sqlite`).
+    /// Built index file (`library/index/<pack>.sqlite`).
     #[arg(long)]
     pub index: PathBuf,
     /// Embedding model (GGUF).
@@ -60,7 +61,7 @@ pub struct EmbedArgs {
     /// API key for --engine-url.
     #[arg(long)]
     pub api_key: Option<String>,
-    /// Output file (default: vectors.bin beside the index).
+    /// Output file (default: `<pack>.vectors.bin` beside `<pack>.sqlite`).
     #[arg(long)]
     pub out: Option<PathBuf>,
     /// int8 (shipped) or f32 (only to measure what int8 costs).
@@ -367,12 +368,10 @@ pub fn embed(args: EmbedArgs) -> Result<()> {
         "f32" => Quant::F32,
         q => bail!("--quant must be int8 or f32, got {q}"),
     };
-    let out = args.out.clone().unwrap_or_else(|| {
-        args.index
-            .parent()
-            .unwrap_or(Path::new("."))
-            .join(vectors::FILE_NAME)
-    });
+    let out = args
+        .out
+        .clone()
+        .unwrap_or_else(|| prepstick_library::bundled::vectors_file_for(&args.index));
     let partial = out.with_extension("bin.partial");
     eprintln!("hashing {}", args.model_file.display());
     let sha = sha256_file(&args.model_file)?;
@@ -385,6 +384,19 @@ pub fn embed(args: EmbedArgs) -> Result<()> {
         })
         .ok();
     let index_passages: i64 = conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?;
+    let stored: Option<i64> = conn
+        .query_row(
+            "SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'passage_count'",
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    if stored.is_some_and(|n| n != index_passages) {
+        bail!(
+            "{} says it has {stored:?} passages but holds {index_passages}",
+            args.index.display()
+        );
+    }
 
     let engine = start_engine(&args)?;
     let dims = engine.embedder.embed(&["dimension probe".to_string()])?[0].len();

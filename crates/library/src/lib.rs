@@ -3,21 +3,22 @@
 //! CONTRACT (owned by the library agent; the server builds against these signatures):
 //! - `Library` is `Send + Sync` (connections behind a mutex). Methods block; async
 //!   callers use `tokio::task::spawn_blocking` with an `Arc<Library>`.
-//! - Two SQLite FTS5 databases: the bundled index (`library/index/library.sqlite`,
-//!   opened read-only, may be missing) and the user's documents index
+//! - SQLite FTS5 databases: the bundled index, one file per pack
+//!   (`library/index/<pack>.sqlite`, or `library.sqlite` on older sticks; opened
+//!   read-only, may be missing; see [`bundled`]), and the user's documents index
 //!   (`data/documents.sqlite`, read-write).
 //! - Article ids are URL-safe (`[a-z0-9-]`). Library articles and user documents share
 //!   one id space; user documents are prefixed `doc-`.
 //!
 //! Schema: see [`schema`]. Chunking: see [`chunk`]. Query handling: see [`query`].
 //!
-//! The bundled index is opened with `SQLITE_OPEN_READ_ONLY` through a
+//! Bundled index files are opened with `SQLITE_OPEN_READ_ONLY` through a
 //! `file:...?immutable=1` URI, so SQLite takes no locks and writes no `-wal` or
-//! `-shm` files next to it (the stick may be exFAT or write-protected). The index must
+//! `-shm` files next to them (the stick may be exFAT or write-protected). They must
 //! not change while the app runs. A missing bundled index means zero packs, not an
 //! error. The documents index is read-write in WAL mode.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::UNIX_EPOCH;
@@ -28,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub mod build;
+pub mod bundled;
 pub mod chunk;
 pub mod citations;
 pub mod embed;
@@ -36,9 +38,11 @@ pub mod hazards;
 pub mod hybrid;
 pub mod query;
 pub mod schema;
+pub mod split;
 pub mod tools;
 pub mod vectors;
 
+use bundled::PassageKey;
 pub use embed::{EmbedSpec, Embedder};
 pub use hybrid::HybridConfig;
 
@@ -201,17 +205,9 @@ pub enum HitText {
 }
 
 pub struct Library {
-    bundled: Option<Mutex<Connection>>,
-    /// The bundled index has the schema v2 browse columns and `browse_counts`.
-    bundled_browse: bool,
-    /// The bundled index has the schema v3 originals, pages, and pictures.
-    bundled_originals: bool,
-    /// `meta.built_at` and passage count of the bundled index (vector files must match).
-    bundled_identity: Option<(Option<String>, u64)>,
-    /// In a bundled index with a reference pack ([`hybrid::REFERENCE_PACKS`]) whose
-    /// passages all come after the other packs': the last passage id of the other
-    /// packs. Keyword search then ranks the two groups apart ([`Library::bundled_bm25`]).
-    reference_from: Option<i64>,
+    /// Bundled index files: one per pack, or one for every pack on an older stick
+    /// (see [`bundled`]). Emergency packs first, reference packs last.
+    bundled: Vec<bundled::Bundled>,
     documents: Mutex<Connection>,
     /// Hybrid search state (see [`hybrid`]).
     hybrid: RwLock<HybridState>,
@@ -219,17 +215,6 @@ pub struct Library {
     doc_vectors: Mutex<Option<Arc<DocVectors>>>,
     /// The last query and its embedding (search_library often runs the same query twice).
     last_query: Mutex<Option<(String, Vec<f32>)>>,
-    /// Passage counts of MATCH parts in the bundled index, which never changes while
-    /// the app runs (see [`Library::bundled_part_count`]).
-    part_counts: Mutex<std::collections::HashMap<String, PartCount>>,
-}
-
-/// A cached passage count of one MATCH part.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PartCount {
-    Exact(u64),
-    /// Counting stopped here: the part is in at least this many passages.
-    AtLeast(u64),
 }
 
 /// A bundled index with at least this many passages leaves very common words out of
@@ -242,8 +227,6 @@ pub const COMMON_PRUNE_MIN_PASSAGES: u64 = 2_000_000;
 /// first matches instead of the best ([`Candidates::First`]). The words still count in
 /// the ranking ([`query::Query::coverage`]).
 pub const COMMON_PART_SHARE: f64 = 0.01;
-/// Cached part counts before the cache is cleared.
-const PART_COUNT_CACHE_MAX: usize = 100_000;
 
 /// User document vectors: (passage rowid, unit vector).
 type DocVectors = Vec<(i64, Vec<f32>)>;
@@ -251,8 +234,8 @@ type DocVectors = Vec<(i64, Vec<f32>)>;
 #[derive(Default)]
 struct HybridState {
     config: HybridConfig,
-    /// Vectors for the bundled library.
-    vectors: Option<Arc<vectors::VectorIndex>>,
+    /// Vectors for the bundled library: (index file, its vectors), by index file.
+    vectors: Vec<(usize, Arc<vectors::VectorIndex>)>,
     /// The running embedding engine and its model.
     embedder: Option<(EmbedSpec, Arc<dyn Embedder>)>,
 }
@@ -271,6 +254,16 @@ pub struct HybridStatus {
     pub config: HybridConfig,
 }
 
+/// The bundled library's vectors after [`Library::attach_vectors`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttachedVectors {
+    pub model: EmbedSpec,
+    pub quant: vectors::Quant,
+    /// Vectors in every attached file.
+    pub count: u64,
+    pub files: Vec<PathBuf>,
+}
+
 /// Prefix of user document ids.
 pub const DOC_PREFIX: &str = "doc-";
 
@@ -282,44 +275,30 @@ pub fn document_id(file_name: &str) -> String {
 }
 
 impl Library {
+    /// Open the bundled library at `library_index` and the user's documents index.
+    ///
+    /// `library_index` is the index folder (`library/index/`: every `<pack>.sqlite`
+    /// in it, or its `library.sqlite` when there is none) or one index file. A
+    /// missing path means zero packs.
     pub fn open(library_index: &Path, documents_index: &Path) -> anyhow::Result<Self> {
-        let (bundled, bundled_browse, bundled_originals, bundled_identity, reference_from) =
-            if library_index.is_file() {
-                let conn = open_read_only(library_index)?;
-                schema::check_version(&conn, "the library index")?;
-                let browse = schema::has_browse_columns(&conn)?;
-                let originals = schema::has_original_columns(&conn)?;
-                let built_at: Option<String> = conn
-                    .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
-                        r.get(0)
-                    })
-                    .optional()?;
-                // Written by the builder since 2026-11-14; older indexes are counted.
-                let stored: Option<i64> = conn
-                    .query_row(
-                        "SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'passage_count'",
-                        [],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                let passages: i64 = match stored {
-                    Some(n) => n,
-                    None => conn.query_row("SELECT COUNT(*) FROM passages", [], |r| r.get(0))?,
-                };
-                let reference = reference_boundary(&conn).unwrap_or_else(|e| {
-                    tracing::warn!("reading the library's pack ranges failed: {e:#}");
-                    None
-                });
-                (
-                    Some(Mutex::new(conn)),
-                    browse,
-                    originals,
-                    Some((built_at, passages.max(0) as u64)),
-                    reference,
-                )
-            } else {
-                (None, false, false, None, None)
-            };
+        let mut bundled: Vec<bundled::Bundled> = Vec::new();
+        for f in bundled::index_files(library_index)? {
+            let b = bundled::Bundled::open(&f)?;
+            if let Some(p) = b
+                .packs
+                .iter()
+                .find(|p| bundled.iter().any(|o| o.has_pack(p)))
+            {
+                tracing::warn!(
+                    "{} holds pack {p}, which another index file already has; leaving it out",
+                    f.display()
+                );
+                continue;
+            }
+            bundled.push(b);
+        }
+        // Emergency packs first: `Candidates::First` and ties follow this order.
+        bundled.sort_by_key(|b| b.reference);
 
         if let Some(parent) = documents_index.parent()
             && !parent.as_os_str().is_empty()
@@ -342,182 +321,229 @@ impl Library {
         }
         Ok(Self {
             bundled,
-            bundled_browse,
-            bundled_originals,
-            bundled_identity,
-            reference_from,
             documents: Mutex::new(conn),
             hybrid: RwLock::new(HybridState::default()),
             doc_vectors: Mutex::new(None),
             last_query: Mutex::new(None),
-            part_counts: Mutex::new(std::collections::HashMap::new()),
         })
     }
 
-    /// Passages of the bundled index matching one MATCH part, cached.
-    fn bundled_part_count(&self, conn: &Connection, part: &str) -> u64 {
-        match self.bundled_part_count_upto(conn, part, None) {
-            PartCount::Exact(n) | PartCount::AtLeast(n) => n,
-        }
+    /// The bundled index files in search order.
+    pub fn index_files(&self) -> Vec<PathBuf> {
+        self.bundled.iter().map(|b| b.path.clone()).collect()
     }
 
-    /// [`Library::bundled_part_count`] that may stop counting after `cap` passages
-    /// (a part over the pruning limit needs no exact count).
-    fn bundled_part_count_upto(
-        &self,
-        conn: &Connection,
-        part: &str,
-        cap: Option<u64>,
-    ) -> PartCount {
-        match lock_any(&self.part_counts).get(part) {
-            Some(PartCount::Exact(n)) => return PartCount::Exact(*n),
-            Some(PartCount::AtLeast(n)) if cap.is_some_and(|c| *n >= c) => {
-                return PartCount::AtLeast(*n);
-            }
-            _ => {}
-        }
-        let n = match cap {
-            Some(c) => conn
-                .prepare_cached(
-                    "SELECT COUNT(*) FROM (SELECT 1 FROM passages_fts WHERE passages_fts MATCH ?1 LIMIT ?2)",
-                )
-                .and_then(|mut s| s.query_row(params![part, c as i64], |r| r.get::<_, i64>(0))),
-            None => conn
-                .prepare_cached("SELECT COUNT(*) FROM passages_fts WHERE passages_fts MATCH ?1")
-                .and_then(|mut s| s.query_row([part], |r| r.get::<_, i64>(0))),
-        }
-        .unwrap_or(0)
-        .max(0) as u64;
-        let found = match cap {
-            Some(c) if n >= c => PartCount::AtLeast(n),
-            _ => PartCount::Exact(n),
-        };
-        let mut cache = lock_any(&self.part_counts);
-        if cache.len() >= PART_COUNT_CACHE_MAX {
-            cache.clear();
-        }
-        cache.insert(part.to_string(), found);
-        found
-    }
-
-    /// The MATCH expression for the bundled index: every part, or in a large index
-    /// ([`COMMON_PRUNE_MIN_PASSAGES`]) the parts that are not very common. Scoring
-    /// BM25 over every passage with a word like "use" (2.3 million in the Full
-    /// Wikipedia index) took seconds; counting a word's passages takes milliseconds.
-    /// When every part is common ("the", "is it"), the second value is
-    /// [`Candidates::First`]: the candidates are the first matches, not the best.
-    fn bundled_expression(&self, conn: &Connection, parts: &[String]) -> (String, Candidates) {
-        let total = self.bundled_identity.as_ref().map_or(0, |(_, n)| *n);
-        if total < COMMON_PRUNE_MIN_PASSAGES {
-            return (parts.join(" OR "), Candidates::Best);
-        }
-        let cap = (total as f64 * COMMON_PART_SHARE) as u64 + 1;
-        let mut counts: Vec<u64> = Vec::with_capacity(parts.len());
-        for (i, p) in parts.iter().enumerate() {
-            // A prefix form matches every passage its word does: when the word is
-            // already common, so is the prefix, and FTS5 would merge the doclists of
-            // every word with that prefix just to count them (0.7 s for "ones"*).
-            let base = p.strip_suffix('*');
-            let common_base = base.and_then(|b| {
-                parts[..i]
-                    .iter()
-                    .position(|q| q == b)
-                    .filter(|&j| counts[j] >= cap)
-            });
-            counts.push(match common_base {
-                Some(j) => counts[j],
-                None => match self.bundled_part_count_upto(conn, p, Some(cap)) {
-                    PartCount::Exact(n) | PartCount::AtLeast(n) => n,
-                },
-            });
-        }
-        match kept_parts(&counts, total) {
-            Some(kept) => (
-                kept.into_iter()
-                    .map(|i| parts[i].as_str())
-                    .collect::<Vec<_>>()
-                    .join(" OR "),
-                Candidates::Best,
-            ),
-            // One part: an OR of several huge doclists costs more to merge (0.43 s
-            // for "the of and" against 0.16 s for "the"). The longest word is
-            // the likeliest to be the rarest; the others still count in the ranking.
-            None => (
-                parts
-                    .iter()
-                    .filter(|p| !p.ends_with('*'))
-                    .max_by_key(|p| p.chars().count())
-                    .unwrap_or(&parts[0])
-                    .clone(),
-                Candidates::First,
-            ),
-        }
-    }
-
-    /// BM25 hits from the bundled index. With a reference pack after the other packs
-    /// ([`Library::reference_from`]), each group of rows gets its own candidate search
-    /// (same expression, [`Library::bundled_expression`]), so Wikipedia passages never
-    /// fill the emergency packs' candidate places. Both lists come back together;
-    /// `hybrid::fuse` and the pack weight rank them apart. Every part in the emergency
-    /// rows was tried too: FTS5 still reads a common word's whole doclist for its
-    /// BM25 statistics, so it was no faster than the large index (p50 358 ms).
+    /// BM25 hits from every bundled index file. Each file is searched on its own
+    /// (its own BM25 statistics and its own large-index rules,
+    /// [`bundled::Bundled::expression`]), on its own thread when there are several,
+    /// so a reference pack's file never fills the emergency packs' candidate places.
+    /// When every query part is common in a reference file ([`Candidates::First`])
+    /// and there are emergency packs, that file is skipped: its first matches are
+    /// arbitrary articles (in the older single file they were the emergency packs').
+    /// An older single file with a reference pack after the other packs
+    /// ([`bundled::Bundled::reference_from`]) gets one candidate search per group of
+    /// rows, as before. Every part in the emergency rows was tried there too: FTS5
+    /// still reads a common word's whole doclist for its BM25 statistics, so it was
+    /// no faster than the large index (p50 358 ms).
+    ///
+    /// With several emergency pack files, each file's BM25 is scaled to the
+    /// statistics of those files together ([`idf_scales`],
+    /// [`HybridConfig::bm25_idf_scale`]), as they were in one index before.
     fn bundled_bm25(
         &self,
-        conn: &Connection,
         parts: &[String],
         terms: &query::Query,
         limit: usize,
         text: HitText,
+        cfg: &HybridConfig,
     ) -> Result<Vec<RawHit>> {
-        let (expr, pick) = self.bundled_expression(conn, parts);
-        // The first matches are the emergency packs' anyway (index order), and each
-        // search reads a common word's whole doclist for BM25 (0.16 s for "the").
-        let (Some(b), Candidates::Best) = (self.reference_from, pick) else {
-            return search_db(conn, &expr, terms, limit, text, pick, Rows::All);
+        let others = self.bundled.iter().any(|b| !b.reference);
+        // Emergency packs in separate files: their BM25 is put on shared statistics
+        // ([`idf_scales`]), which needs each file's passage count of every part.
+        let scale = cfg.bm25_idf_scale && self.bundled.iter().filter(|b| !b.reference).count() > 1;
+        let one = |db: usize| -> Result<FileHits> {
+            let b = &self.bundled[db];
+            let conn = lock(&b.conn);
+            let (expr, pick) = b.expression(&conn, parts);
+            if b.reference && others && pick == Candidates::First {
+                return Ok((Vec::new(), None));
+            }
+            // Hits come back keyed to database 0; they belong to file `db`.
+            let search = |rows| {
+                search_db(&conn, &expr, terms, limit, text, pick, rows).map(|mut hits| {
+                    for h in &mut hits {
+                        h.key.0 = db;
+                    }
+                    hits
+                })
+            };
+            let hits = match (b.reference_from, pick) {
+                (Some(n), Candidates::Best) => {
+                    let mut hits = search(Rows::UpTo(n))?;
+                    hits.extend(search(Rows::After(n))?);
+                    hits
+                }
+                _ => search(Rows::All)?,
+            };
+            let counts = (scale && !b.reference && b.reference_from.is_none() && !hits.is_empty())
+                .then(|| parts.iter().map(|p| b.part_count(&conn, p)).collect());
+            Ok((hits, counts))
         };
-        let mut hits = search_db(conn, &expr, terms, limit, text, pick, Rows::UpTo(b))?;
-        hits.extend(search_db(
-            conn,
-            &expr,
-            terms,
-            limit,
-            text,
-            pick,
-            Rows::After(b),
-        )?);
+        let lists: Vec<Result<FileHits>> = if self.bundled.len() <= 1 {
+            (0..self.bundled.len()).map(one).collect()
+        } else {
+            std::thread::scope(|s| {
+                let handles: Vec<_> = (0..self.bundled.len())
+                    .map(|db| s.spawn(move || one(db)))
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| {
+                        h.join()
+                            .unwrap_or_else(|_| Err(anyhow::anyhow!("a library search stopped")))
+                    })
+                    .collect()
+            })
+        };
+        let mut per_file: Vec<(usize, Vec<RawHit>, Option<Vec<u64>>)> = Vec::new();
+        for (db, l) in lists.into_iter().enumerate() {
+            let (hits, counts) = l?;
+            per_file.push((db, hits, counts));
+        }
+        let counted: Vec<(usize, u64, &[u64])> = per_file
+            .iter()
+            .filter_map(|(db, _, c)| c.as_deref().map(|c| (*db, self.bundled[*db].passages(), c)))
+            .collect();
+        let scales = idf_scales(&counted);
+        let mut hits = Vec::new();
+        for (db, mut h, _) in per_file {
+            if let Some(f) = scales.get(&db) {
+                for x in &mut h {
+                    x.relevance *= f;
+                }
+            }
+            hits.extend(h);
+        }
         Ok(hits)
     }
 
-    /// Load the bundled library's vector file. It must have been built from this
-    /// index (same `built_at` and passage count); anything else is refused, since its
-    /// passage ids would point at the wrong passages.
-    pub fn attach_vectors(&self, path: &Path) -> anyhow::Result<vectors::VectorMeta> {
-        let Some((built_at, passages)) = &self.bundled_identity else {
+    /// Load the bundled library's vectors. `path` is the index folder (each index
+    /// file's own vector file, [`bundled::vectors_file_for`]) or one vector file (it
+    /// goes with the index file it was built from). A vector file must have been
+    /// built from its index file (same `built_at` and passage count), since its
+    /// passage ids would otherwise point at the wrong passages, and every file must
+    /// use one model. In a folder, a file that fails these checks is refused and
+    /// logged and the others are used; it is an error when none can be used.
+    pub fn attach_vectors(&self, path: &Path) -> anyhow::Result<AttachedVectors> {
+        if self.bundled.is_empty() {
             bail!("there is no bundled library index to attach vectors to");
+        }
+        let embedder_sha = self
+            .hybrid_read()
+            .embedder
+            .as_ref()
+            .map(|(s, _)| s.model_sha256.clone());
+        let check = |db: usize,
+                     file: &Path,
+                     found: &[(usize, Arc<vectors::VectorIndex>)]|
+         -> Result<Arc<vectors::VectorIndex>> {
+            let index = vectors::VectorIndex::open(file)?;
+            let meta = index.meta();
+            let b = &self.bundled[db];
+            let (built_at, passages) = &b.identity;
+            if meta.index_built_at != *built_at || meta.index_passages != Some(*passages) {
+                bail!(
+                    "{} was built for another library index (built {:?} with {:?} passages; {} {:?} with {passages})",
+                    file.display(),
+                    meta.index_built_at,
+                    meta.index_passages,
+                    b.path.display(),
+                    built_at
+                );
+            }
+            if let Some((_, first)) = found.first()
+                && first.meta().model != meta.model
+            {
+                bail!(
+                    "{} was made with {}, but {} with {}",
+                    file.display(),
+                    meta.model.model_id,
+                    first.path().display(),
+                    first.meta().model.model_id
+                );
+            }
+            if let Some(sha) = &embedder_sha
+                && *sha != meta.model.model_sha256
+            {
+                bail!(
+                    "{} was made with {}, but the embedding engine runs another model",
+                    file.display(),
+                    meta.model.model_id
+                );
+            }
+            Ok(Arc::new(index))
         };
-        let index = vectors::VectorIndex::open(path)?;
-        let meta = index.meta().clone();
-        if meta.index_built_at != *built_at || meta.index_passages != Some(*passages) {
-            bail!(
-                "{} was built for another library index (built {:?} with {:?} passages; this one {:?} with {passages})",
-                path.display(),
-                meta.index_built_at,
-                meta.index_passages,
-                built_at
-            );
+        if path.is_dir() {
+            let mut found: Vec<(usize, Arc<vectors::VectorIndex>)> = Vec::new();
+            let mut refused: Vec<String> = Vec::new();
+            for db in 0..self.bundled.len() {
+                let file = bundled::vectors_file_for(&self.bundled[db].path);
+                if !file.is_file() {
+                    continue;
+                }
+                match check(db, &file, &found) {
+                    Ok(v) => found.push((db, v)),
+                    Err(e) => {
+                        tracing::warn!("library vectors not used: {e:#}");
+                        refused.push(format!("{e:#}"));
+                    }
+                }
+            }
+            if found.is_empty() {
+                match refused.first() {
+                    Some(e) => bail!("{e}"),
+                    None => bail!("no vector files in {}", path.display()),
+                }
+            }
+            self.hybrid_write().vectors = found;
+        } else {
+            let meta = vectors::VectorIndex::open(path)?.meta().clone();
+            let db = self
+                .bundled
+                .iter()
+                .position(|b| {
+                    meta.index_built_at == b.identity.0 && meta.index_passages == Some(b.identity.1)
+                })
+                .unwrap_or(0);
+            let mut h = self.hybrid_write();
+            let mut others: Vec<_> = h
+                .vectors
+                .iter()
+                .filter(|(d, _)| *d != db)
+                .cloned()
+                .collect();
+            let v = check(db, path, &others)?;
+            others.push((db, v));
+            others.sort_by_key(|(d, _)| *d);
+            h.vectors = others;
         }
-        if let Some((spec, _)) = &self.hybrid_read().embedder
-            && spec.model_sha256 != meta.model.model_sha256
-        {
-            bail!(
-                "{} was made with {}, but the embedding engine runs {}",
-                path.display(),
-                meta.model.model_id,
-                spec.model_id
-            );
-        }
-        self.hybrid_write().vectors = Some(Arc::new(index));
-        Ok(meta)
+        self.attached_vectors().context("no vectors attached")
+    }
+
+    /// What [`Library::attach_vectors`] loaded.
+    fn attached_vectors(&self) -> Option<AttachedVectors> {
+        let h = self.hybrid_read();
+        let (_, first) = h.vectors.first()?;
+        Some(AttachedVectors {
+            model: first.meta().model.clone(),
+            quant: first.meta().quant,
+            count: h.vectors.iter().map(|(_, v)| v.len() as u64).sum(),
+            files: h
+                .vectors
+                .iter()
+                .map(|(_, v)| v.path().to_path_buf())
+                .collect(),
+        })
     }
 
     /// Use `embedder` (a running engine for `spec`'s model) for hybrid search.
@@ -525,7 +551,7 @@ impl Library {
     /// gives meaningless similarities.
     pub fn set_embedder(&self, spec: EmbedSpec, embedder: Arc<dyn Embedder>) -> anyhow::Result<()> {
         let mut h = self.hybrid_write();
-        if let Some(v) = &h.vectors {
+        for (_, v) in &h.vectors {
             let m = &v.meta().model;
             if m.model_sha256 != spec.model_sha256 || m.dims != spec.dims {
                 bail!(
@@ -563,20 +589,23 @@ impl Library {
         let h = self.hybrid_read();
         HybridStatus {
             enabled: h.config.enabled,
-            library_vectors: h.vectors.as_ref().map(|v| v.meta().model.model_id.clone()),
-            library_vector_count: h.vectors.as_ref().map_or(0, |v| v.len() as u64),
+            library_vectors: h
+                .vectors
+                .first()
+                .map(|(_, v)| v.meta().model.model_id.clone()),
+            library_vector_count: h.vectors.iter().map(|(_, v)| v.len() as u64).sum(),
             embedder: h.embedder.as_ref().map(|(s, _)| s.model_id.clone()),
             active: h.config.enabled && h.embedder.is_some(),
             config: h.config,
         }
     }
 
-    /// The model the library's vector file was made with, if one is loaded.
+    /// The model the library's vector files were made with, if any is loaded.
     pub fn vector_model(&self) -> Option<EmbedSpec> {
         self.hybrid_read()
             .vectors
-            .as_ref()
-            .map(|v| v.meta().model.clone())
+            .first()
+            .map(|(_, v)| v.meta().model.clone())
     }
 
     /// Embed user document passages that have no vector for the current model yet.
@@ -686,29 +715,48 @@ impl Library {
         hybrid::search_doc_vectors(&vecs, q, k)
     }
 
+    /// The `n` bundled passages most similar to `q` across every attached vector
+    /// file, best first. Cosines from one model compare across files, so this is the
+    /// same list one vector file for every pack gave.
+    fn library_vector_hits(
+        vecs: &[(usize, Arc<vectors::VectorIndex>)],
+        q: &[f32],
+        n: usize,
+    ) -> Vec<(PassageKey, f32)> {
+        let mut all: Vec<(PassageKey, f32)> = vecs
+            .iter()
+            .flat_map(|(db, v)| v.search(q, n).into_iter().map(|(pid, s)| ((*db, pid), s)))
+            .collect();
+        all.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        all.truncate(n);
+        all
+    }
+
     /// True when a bundled library index was found.
     pub fn has_bundled_index(&self) -> bool {
-        self.bundled.is_some()
+        !self.bundled.is_empty()
     }
 
     pub fn packs(&self) -> anyhow::Result<Vec<PackInfo>> {
-        let Some(b) = &self.bundled else {
-            return Ok(Vec::new());
-        };
-        let conn = lock(b);
-        let mut stmt =
-            conn.prepare("SELECT id, name, date, article_count FROM packs ORDER BY name, id")?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok(PackInfo {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    date: r.get(2)?,
-                    article_count: r.get::<_, i64>(3)?.max(0) as u64,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+        let mut out = Vec::new();
+        for b in &self.bundled {
+            let conn = lock(&b.conn);
+            let mut stmt =
+                conn.prepare("SELECT id, name, date, article_count FROM packs ORDER BY name, id")?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(PackInfo {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        date: r.get(2)?,
+                        article_count: r.get::<_, i64>(3)?.max(0) as u64,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            out.extend(rows);
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        Ok(out)
     }
 
     /// Search both indexes and merge by score. Hit text is a snippet.
@@ -739,15 +787,8 @@ impl Library {
                 h.embedder.as_ref().map(|(s, _)| s.clone()),
             )
         };
-        let (Some(qv), Some(spec)) = (qv, spec) else {
-            let library = match &self.bundled {
-                Some(b) => {
-                    let conn = lock(b);
-                    self.bundled_bm25(&conn, &parts, &terms, limit, text)?
-                }
-                None => Vec::new(),
-            };
-            let documents = search_db(
+        let doc_bm25 = || {
+            search_db(
                 &lock(&self.documents),
                 &expr,
                 &terms,
@@ -755,50 +796,47 @@ impl Library {
                 text,
                 Candidates::Best,
                 Rows::All,
-            )?;
-            return Ok(merge_hits(library, documents, limit, &cfg));
+            )
+        };
+        let (Some(qv), Some(spec)) = (qv, spec) else {
+            let library = self.bundled_bm25(&parts, &terms, limit, text, &cfg)?;
+            return Ok(merge_hits(library, doc_bm25()?, limit, &cfg));
         };
 
-        // Hybrid: fuse each database's BM25 list with its vector candidates.
+        // Hybrid: fuse the library's BM25 list with its vector candidates, and the
+        // documents' lists apart.
         let k = cfg.vector_candidates.max(limit);
-        let library = match &self.bundled {
-            Some(b) => {
-                // Three times the candidates, so each pack group keeps up to k (`hybrid::fuse`).
-                let vec_hits = lib_vectors
-                    .map(|v| v.search(&qv, k * 3))
-                    .unwrap_or_default();
-                let conn = lock(b);
-                let bm25 = bm25_ranked(self.bundled_bm25(&conn, &parts, &terms, limit, text)?);
-                fuse_db(&conn, bm25, &vec_hits, text, &cfg, k)?
-            }
-            None => Vec::new(),
+        let library = if self.bundled.is_empty() {
+            Vec::new()
+        } else {
+            // Three times the candidates, so each pack group keeps up to k (`hybrid::fuse`).
+            let vec_hits = Self::library_vector_hits(&lib_vectors, &qv, k * 3);
+            // The bundled files' hits are one list, scaled by the best hit of every
+            // file together (BM25 already on shared statistics, `idf_scales`).
+            let bm25 = bm25_ranked(self.bundled_bm25(&parts, &terms, limit, text, &cfg)?);
+            let conns: Vec<&Mutex<Connection>> = self.bundled.iter().map(|b| &b.conn).collect();
+            fuse_db(&conns, bm25, &vec_hits, text, &cfg, k)?
         };
-        let doc_hits = self.doc_vector_hits(&spec.model_id, spec.dims, &qv, k);
+        let doc_hits: Vec<(PassageKey, f32)> = self
+            .doc_vector_hits(&spec.model_id, spec.dims, &qv, k)
+            .into_iter()
+            .map(|(pid, s)| ((0, pid), s))
+            .collect();
         let documents = {
-            let conn = lock(&self.documents);
-            let bm25 = bm25_ranked(search_db(
-                &conn,
-                &expr,
-                &terms,
-                limit,
-                text,
-                Candidates::Best,
-                Rows::All,
-            )?);
-            fuse_db(&conn, bm25, &doc_hits, text, &cfg, k)?
+            let bm25 = bm25_ranked(doc_bm25()?);
+            fuse_db(&[&self.documents], bm25, &doc_hits, text, &cfg, k)?
         };
         Ok(merge_ranked(library, documents, limit))
     }
 
     pub fn read_article(&self, id: &str) -> anyhow::Result<Option<Article>> {
-        let conn = match self.db_for(id) {
-            Some(c) => c,
-            None => return Ok(None),
+        let Some(at) = self.locate(id) else {
+            return Ok(None);
         };
-        let conn = lock(conn);
-        let info = article_info(&conn, id, self.browse_for(id))?;
+        let conn = lock(at.conn);
+        let info = article_info(&conn, id, at.browse)?;
         let Some(info) = info else { return Ok(None) };
-        let originals = self.originals_for(id);
+        let originals = at.originals;
         let sql = if originals {
             "SELECT idx, text, page, pid FROM passages WHERE article_id = ?1 ORDER BY idx"
         } else {
@@ -860,24 +898,18 @@ impl Library {
 
     /// The source file kept on the stick for an article, if any.
     pub fn original(&self, id: &str) -> anyhow::Result<Option<Original>> {
-        if !self.originals_for(id) {
-            return Ok(None);
+        match self.locate(id) {
+            Some(at) if at.originals => original_of(&lock(at.conn), id),
+            _ => Ok(None),
         }
-        let Some(conn) = self.db_for(id) else {
-            return Ok(None);
-        };
-        original_of(&lock(conn), id)
     }
 
     /// The PDF page a passage starts on, when the article has a paged original.
     pub fn passage_page(&self, id: &str, passage: u32) -> anyhow::Result<Option<u32>> {
-        if !self.originals_for(id) {
-            return Ok(None);
-        }
-        let Some(conn) = self.db_for(id) else {
+        let Some(at) = self.locate(id).filter(|at| at.originals) else {
             return Ok(None);
         };
-        let page: Option<Option<i64>> = lock(conn)
+        let page: Option<Option<i64>> = lock(at.conn)
             .query_row(
                 "SELECT page FROM passages WHERE article_id = ?1 AND idx = ?2",
                 params![id, passage as i64],
@@ -895,16 +927,16 @@ impl Library {
         let mut total = 0u64;
         let mut counts = vec![0u64; words.len()];
         let clean = |w: &str| -> String { w.chars().filter(|c| c.is_alphanumeric()).collect() };
-        if let (Some(b), Some((_, n))) = (&self.bundled, &self.bundled_identity) {
+        for b in &self.bundled {
             // The bundled index never changes: its total is known from `open`, and
             // word counts are cached (an 11 million passage index makes each count
             // cost milliseconds, and an answer has dozens of words).
-            let conn = lock(b);
-            total += n;
+            let conn = lock(&b.conn);
+            total += b.passages();
             for (i, w) in words.iter().enumerate() {
                 let c = clean(w);
                 if !c.is_empty() {
-                    counts[i] += self.bundled_part_count(&conn, &format!("\"{c}\""));
+                    counts[i] += b.part_count(&conn, &format!("\"{c}\""));
                 }
             }
         }
@@ -930,8 +962,8 @@ impl Library {
 
     /// Metadata for one article, without its passages.
     pub fn article_info(&self, id: &str) -> anyhow::Result<Option<ArticleInfo>> {
-        match self.db_for(id) {
-            Some(c) => article_info(&lock(c), id, self.browse_for(id)),
+        match self.locate(id) {
+            Some(at) => article_info(&lock(at.conn), id, at.browse),
             None => Ok(None),
         }
     }
@@ -1137,22 +1169,35 @@ impl Library {
                 .query_map([DOCUMENTS_PACK], map)?
                 .collect::<rusqlite::Result<Vec<_>>>()?);
         }
-        let Some(b) = &self.bundled else {
-            return Ok(Vec::new());
-        };
-        let conn = lock(b);
-        let sql = if self.bundled_browse {
-            "SELECT pack, category, SUM(n) FROM browse_counts WHERE (?1 IS NULL OR pack = ?1)
-             GROUP BY pack, category
-             ORDER BY pack, category = 'Other', category COLLATE NOCASE"
-        } else {
-            "SELECT pack, 'Other', COUNT(*) FROM articles WHERE (?1 IS NULL OR pack = ?1)
-             GROUP BY pack ORDER BY pack"
-        };
-        let mut stmt = conn.prepare_cached(sql)?;
-        Ok(stmt
-            .query_map([pack], map)?
-            .collect::<rusqlite::Result<Vec<_>>>()?)
+        let mut out = Vec::new();
+        let dbs = self.bundled_for(pack);
+        for b in &dbs {
+            let conn = lock(&b.conn);
+            let sql = if b.browse {
+                "SELECT pack, category, SUM(n) FROM browse_counts WHERE (?1 IS NULL OR pack = ?1)
+                 GROUP BY pack, category
+                 ORDER BY pack, category = 'Other', category COLLATE NOCASE"
+            } else {
+                "SELECT pack, 'Other', COUNT(*) FROM articles WHERE (?1 IS NULL OR pack = ?1)
+                 GROUP BY pack ORDER BY pack"
+            };
+            let mut stmt = conn.prepare_cached(sql)?;
+            out.extend(
+                stmt.query_map([pack], map)?
+                    .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
+        }
+        if dbs.len() > 1 {
+            // Each file's rows are sorted already; packs differ between files. Same
+            // order as the SQL: pack, "Other" last, then name without ASCII case.
+            out.sort_by(|a, b| {
+                a.pack
+                    .cmp(&b.pack)
+                    .then_with(|| (a.name == "Other").cmp(&(b.name == "Other")))
+                    .then_with(|| nocase(&a.name).cmp(&nocase(&b.name)))
+            });
+        }
+        Ok(out)
     }
 
     /// Article counts per browse letter (`A` to `Z`, `#`), only letters with articles.
@@ -1162,34 +1207,38 @@ impl Library {
         pack: Option<&str>,
         category: Option<&str>,
     ) -> anyhow::Result<BTreeMap<String, u64>> {
-        let rows: Vec<(String, i64)> = if pack == Some(DOCUMENTS_PACK) {
+        let mut rows: Vec<(String, i64)> = Vec::new();
+        if pack == Some(DOCUMENTS_PACK) {
             let conn = lock(&self.documents);
             let mut stmt = conn.prepare_cached(
                 "SELECT letter, COUNT(*) FROM articles WHERE (?1 IS NULL OR category = ?1)
                  GROUP BY letter",
             )?;
-            stmt.query_map([category], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<rusqlite::Result<_>>()?
+            rows = stmt
+                .query_map([category], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
         } else {
-            let Some(b) = &self.bundled else {
-                return Ok(BTreeMap::new());
-            };
-            let conn = lock(b);
-            if self.bundled_browse {
-                let mut stmt = conn.prepare_cached(
-                    "SELECT letter, SUM(n) FROM browse_counts
-                     WHERE (?1 IS NULL OR pack = ?1) AND (?2 IS NULL OR category = ?2)
-                     GROUP BY letter",
-                )?;
-                stmt.query_map(params![pack, category], |r| Ok((r.get(0)?, r.get(1)?)))?
-                    .collect::<rusqlite::Result<_>>()?
-            } else {
-                legacy_rows(&conn, pack, category)?
-                    .into_iter()
-                    .map(|i| (schema::title_letter(&i.title), 1))
-                    .collect()
+            for b in self.bundled_for(pack) {
+                let conn = lock(&b.conn);
+                if b.browse {
+                    let mut stmt = conn.prepare_cached(
+                        "SELECT letter, SUM(n) FROM browse_counts
+                         WHERE (?1 IS NULL OR pack = ?1) AND (?2 IS NULL OR category = ?2)
+                         GROUP BY letter",
+                    )?;
+                    rows.extend(
+                        stmt.query_map(params![pack, category], |r| Ok((r.get(0)?, r.get(1)?)))?
+                            .collect::<rusqlite::Result<Vec<(String, i64)>>>()?,
+                    );
+                } else {
+                    rows.extend(
+                        legacy_rows(&conn, pack, category)?
+                            .into_iter()
+                            .map(|i| (schema::title_letter(&i.title), 1)),
+                    );
+                }
             }
-        };
+        }
         let mut out = BTreeMap::new();
         for (letter, n) in rows {
             if n > 0 {
@@ -1222,88 +1271,159 @@ impl Library {
             }
             letter = Some(pl);
         }
-        let docs = q.pack.as_deref() == Some(DOCUMENTS_PACK);
-        let (db, browse) = if docs {
-            (&self.documents, true)
-        } else {
-            match &self.bundled {
-                Some(b) => (b, self.bundled_browse),
-                None => return Ok(ArticlePage::default()),
+        let filter = BrowseFilter {
+            pack: None,
+            category: q.category.as_deref(),
+            letter: letter.as_deref(),
+            prefix,
+        };
+        if q.pack.as_deref() == Some(DOCUMENTS_PACK) {
+            let conn = lock(&self.documents);
+            return list_in(&conn, true, true, &filter, q.offset, limit);
+        }
+        let filter = BrowseFilter {
+            pack: q.pack.as_deref(),
+            ..filter
+        };
+        match self.bundled_for(filter.pack).as_slice() {
+            [] => Ok(ArticlePage::default()),
+            [b] => list_in(&lock(&b.conn), b.browse, false, &filter, q.offset, limit),
+            many => {
+                // Every file's first offset + limit rows, merged in the same order.
+                let want = q.offset.saturating_add(limit);
+                let mut total = 0;
+                let mut all = Vec::new();
+                for b in many {
+                    let page = list_in(&lock(&b.conn), b.browse, false, &filter, 0, want)?;
+                    total += page.total;
+                    all.extend(page.articles);
+                }
+                all.sort_by_cached_key(|i| (schema::title_letter(&i.title), nocase(&i.title)));
+                let articles = all
+                    .into_iter()
+                    .skip(q.offset.min(usize::MAX as u64) as usize)
+                    .take(limit as usize)
+                    .collect();
+                Ok(ArticlePage { total, articles })
             }
-        };
-        let conn = lock(db);
-        let pack = if docs { None } else { q.pack.as_deref() };
-        let category = q.category.as_deref();
-
-        if !browse {
-            let mut rows: Vec<ArticleInfo> = legacy_rows(&conn, pack, category)?
-                .into_iter()
-                .filter(|i| {
-                    letter
-                        .as_deref()
-                        .is_none_or(|l| schema::title_letter(&i.title) == l)
-                        && prefix
-                            .is_none_or(|p| i.title.to_lowercase().starts_with(&p.to_lowercase()))
-                })
-                .collect();
-            rows.sort_by_cached_key(|i| (schema::title_letter(&i.title), i.title.to_lowercase()));
-            let total = rows.len() as u64;
-            let articles = rows
-                .into_iter()
-                .skip(q.offset.min(usize::MAX as u64) as usize)
-                .take(limit as usize)
-                .collect();
-            return Ok(ArticlePage { total, articles });
         }
-
-        let (where_sql, args) = browse_where(pack, category, letter.as_deref(), prefix);
-        let total: i64 = if prefix.is_none() && !docs {
-            // Precomputed by the builder; no scan even for a 900k article pack.
-            let mut stmt = conn.prepare_cached(
-                "SELECT COALESCE(SUM(n), 0) FROM browse_counts
-                 WHERE (?1 IS NULL OR pack = ?1) AND (?2 IS NULL OR category = ?2)
-                   AND (?3 IS NULL OR letter = ?3)",
-            )?;
-            stmt.query_row(params![pack, category, letter], |r| r.get(0))?
-        } else {
-            let sql = format!("SELECT COUNT(*) FROM articles a {where_sql}");
-            let mut stmt = conn.prepare_cached(&sql)?;
-            stmt.query_row(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?
-        };
-        let sql = browse_select_sql(&where_sql);
-        let mut stmt = conn.prepare_cached(&sql)?;
-        let mut all = args.clone();
-        all.push(rusqlite::types::Value::Integer(limit as i64));
-        all.push(rusqlite::types::Value::Integer(
-            q.offset.min(i64::MAX as u64) as i64,
-        ));
-        let articles = stmt
-            .query_map(rusqlite::params_from_iter(all.iter()), info_from_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(ArticlePage {
-            total: total.max(0) as u64,
-            articles,
-        })
     }
 
-    fn browse_for(&self, id: &str) -> bool {
-        id.starts_with(DOC_PREFIX) || self.bundled_browse
+    /// The bundled index files holding `pack`, or every file for `None`.
+    fn bundled_for(&self, pack: Option<&str>) -> Vec<&bundled::Bundled> {
+        self.bundled
+            .iter()
+            .filter(|b| pack.is_none_or(|p| b.has_pack(p)))
+            .collect()
     }
 
-    /// Does the database holding `id` have the schema v3 originals columns?
-    fn originals_for(&self, id: &str) -> bool {
-        id.starts_with(DOC_PREFIX) || self.bundled_originals
-    }
-
-    fn db_for(&self, id: &str) -> Option<&Mutex<Connection>> {
+    /// The database holding the article `id`: the documents index for `doc-` ids,
+    /// else the bundled file that has it (the only one, without a lookup, when there
+    /// is one file). Article ids are unique across packs (`library-build` checks).
+    fn locate(&self, id: &str) -> Option<Located<'_>> {
         if id.starts_with(DOC_PREFIX) {
-            Some(&self.documents)
-        } else {
-            self.bundled.as_ref()
+            return Some(Located {
+                conn: &self.documents,
+                browse: true,
+                originals: true,
+            });
         }
+        let b = match self.bundled.as_slice() {
+            [] => return None,
+            [b] => b,
+            many => many.iter().find(|b| b.has_article(id))?,
+        };
+        Some(Located {
+            conn: &b.conn,
+            browse: b.browse,
+            originals: b.originals,
+        })
     }
 }
 
+/// Where an article is (see [`Library::locate`]).
+struct Located<'a> {
+    conn: &'a Mutex<Connection>,
+    /// The database has the schema v2 browse columns.
+    browse: bool,
+    /// The database has the schema v3 originals columns.
+    originals: bool,
+}
+
+/// SQLite's `NOCASE`: ASCII letters folded, everything else as is.
+fn nocase(s: &str) -> String {
+    s.to_ascii_lowercase()
+}
+
+/// Browse filters for [`list_in`].
+#[derive(Clone, Copy)]
+struct BrowseFilter<'a> {
+    pack: Option<&'a str>,
+    category: Option<&'a str>,
+    letter: Option<&'a str>,
+    prefix: Option<&'a str>,
+}
+
+/// One page of [`Library::list_articles`] from one database. `docs` is the documents
+/// index (no pack filter, no `browse_counts`).
+fn list_in(
+    conn: &Connection,
+    browse: bool,
+    docs: bool,
+    f: &BrowseFilter<'_>,
+    offset: u64,
+    limit: u64,
+) -> Result<ArticlePage> {
+    let (pack, category, letter, prefix) = (f.pack, f.category, f.letter, f.prefix);
+    if !browse {
+        let mut rows: Vec<ArticleInfo> = legacy_rows(conn, pack, category)?
+            .into_iter()
+            .filter(|i| {
+                letter.is_none_or(|l| schema::title_letter(&i.title) == l)
+                    && prefix.is_none_or(|p| i.title.to_lowercase().starts_with(&p.to_lowercase()))
+            })
+            .collect();
+        rows.sort_by_cached_key(|i| (schema::title_letter(&i.title), i.title.to_lowercase()));
+        let total = rows.len() as u64;
+        let articles = rows
+            .into_iter()
+            .skip(offset.min(usize::MAX as u64) as usize)
+            .take(limit as usize)
+            .collect();
+        return Ok(ArticlePage { total, articles });
+    }
+
+    let (where_sql, args) = browse_where(pack, category, letter, prefix);
+    let total: i64 = if prefix.is_none() && !docs {
+        // Precomputed by the builder; no scan even for a 900k article pack.
+        let mut stmt = conn.prepare_cached(
+            "SELECT COALESCE(SUM(n), 0) FROM browse_counts
+             WHERE (?1 IS NULL OR pack = ?1) AND (?2 IS NULL OR category = ?2)
+               AND (?3 IS NULL OR letter = ?3)",
+        )?;
+        stmt.query_row(params![pack, category, letter], |r| r.get(0))?
+    } else {
+        let sql = format!("SELECT COUNT(*) FROM articles a {where_sql}");
+        let mut stmt = conn.prepare_cached(&sql)?;
+        stmt.query_row(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?
+    };
+    let sql = browse_select_sql(&where_sql);
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut all = args.clone();
+    all.push(rusqlite::types::Value::Integer(
+        limit.min(i64::MAX as u64) as i64
+    ));
+    all.push(rusqlite::types::Value::Integer(
+        offset.min(i64::MAX as u64) as i64
+    ));
+    let articles = stmt
+        .query_map(rusqlite::params_from_iter(all.iter()), info_from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ArticlePage {
+        total: total.max(0) as u64,
+        articles,
+    })
+}
 /// `articles.original` of one article as an [`Original`] (schema v3 databases only).
 fn original_of(conn: &Connection, id: &str) -> Result<Option<Original>> {
     let row: Option<(Option<String>, Option<String>)> = conn
@@ -1338,12 +1458,12 @@ fn clear_documents(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn lock(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+pub(crate) fn lock(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
     // A panic while holding the lock leaves SQLite itself consistent; keep going.
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn lock_any<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock_any<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -1462,18 +1582,13 @@ fn info_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ArticleInfo> {
     })
 }
 
-/// Which MATCH parts a large index searches (indexes into `counts`, in order): those
-/// in at most [`COMMON_PART_SHARE`] of `total` passages. `None` when every part is
-/// over it: ranking any of them would score hundreds of thousands of passages.
-fn kept_parts(counts: &[u64], total: u64) -> Option<Vec<usize>> {
-    let limit = (total as f64 * COMMON_PART_SHARE) as u64;
-    let keep: Vec<usize> = (0..counts.len()).filter(|&i| counts[i] <= limit).collect();
-    (!keep.is_empty()).then_some(keep)
-}
+/// One bundled file's BM25 hits and, when its BM25 is scaled ([`idf_scales`]), the
+/// passage count of each query part in it.
+type FileHits = (Vec<RawHit>, Option<Vec<u64>>);
 
 /// How a database's BM25 candidates are picked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Candidates {
+pub(crate) enum Candidates {
     /// The best matches by BM25 (FTS5 scores every match to sort them).
     Best,
     /// The first matches in index order, then ranked: for a query of only very common
@@ -1486,7 +1601,8 @@ enum Candidates {
 /// One database's hit with its raw BM25 relevance (positive, higher is better) and
 /// source weight, before scores are made comparable across databases.
 struct RawHit {
-    pid: i64,
+    /// Index of the bundled file (0 for the documents index) and passage id.
+    key: PassageKey,
     hit: SearchHit,
     relevance: f64,
     weight: f64,
@@ -1500,34 +1616,6 @@ enum Rows {
     All,
     UpTo(i64),
     After(i64),
-}
-
-/// The last passage id of the non-reference packs, when the index has a reference
-/// pack ([`hybrid::REFERENCE_PACKS`]) and every other pack's passages come first
-/// (ids 1 to n, as `library-build` writes packs in order). `None` otherwise, and the
-/// index is searched as one.
-fn reference_boundary(conn: &Connection) -> Result<Option<i64>> {
-    let packs: Vec<String> = conn
-        .prepare("SELECT id FROM packs")?
-        .query_map([], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    let (refs, others): (Vec<&String>, Vec<&String>) = packs
-        .iter()
-        .partition(|p| hybrid::REFERENCE_PACKS.contains(&p.as_str()));
-    if refs.is_empty() || others.is_empty() {
-        return Ok(None);
-    }
-    let marks = vec!["?"; others.len()].join(",");
-    let (max, count): (Option<i64>, i64) = conn.query_row(
-        &format!(
-            "SELECT max(p.pid), count(*) FROM articles a JOIN passages p ON p.article_id = a.id
-             WHERE a.pack IN ({marks})"
-        ),
-        rusqlite::params_from_iter(others.iter()),
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    // Ids are unique, so `count == max` means ids 1..=max are all these packs.
-    Ok(max.filter(|&m| m == count))
 }
 
 /// Top passages from one database. BM25 picks a candidate set (10x oversampled,
@@ -1579,7 +1667,7 @@ fn search_db(
                 let full: String = r.get(8)?;
                 let coverage = terms.coverage(&title, &full);
                 Ok(RawHit {
-                    pid: r.get(9)?,
+                    key: (0, r.get(9)?),
                     hit: SearchHit {
                         article_id: r.get(0)?,
                         passage: r.get::<_, i64>(1)? as u32,
@@ -1604,15 +1692,17 @@ pub const DOCUMENT_SHARE_DIVISOR: usize = 3;
 
 /// Merge library and document hits into one list of `limit`.
 ///
-/// Raw BM25 values are not comparable across the two databases: IDF depends on each
+/// Raw BM25 values are not comparable across databases: IDF depends on each
 /// database's size, and FTS5 clamps it to 1e-6 when a term is in half the rows, so a
 /// small documents index scores around 1e-6 against about 10 for the library. So
 /// each hit's score is `weight * coverage * (0.5 + 0.5 * relevance / best)`, where
 /// `coverage` is the share of query words the passage contains (comparable across
 /// databases) and `relevance / best` is BM25 scaled so each database's best hit is
-/// 1.0. Matching user documents also keep at least `limit / 3` places (rounded up)
-/// when they have that many hits, so they never drop out behind a large library.
-/// Library hits from a reference pack are scaled by `cfg.reference_pack_weight`.
+/// 1.0 (the bundled files count as one database: [`Library::bundled_bm25`] puts the
+/// emergency pack files on shared statistics). Matching user documents
+/// also keep at least `limit / 3` places (rounded up) when they have that many hits,
+/// so they never drop out behind a large library. Library hits from a reference pack
+/// are scaled by `cfg.reference_pack_weight`.
 fn merge_hits(
     library: Vec<RawHit>,
     documents: Vec<RawHit>,
@@ -1628,43 +1718,88 @@ fn merge_hits(
 /// One database's BM25 hits with comparable scores (see [`merge_hits`]), best first.
 fn bm25_ranked(hits: Vec<RawHit>) -> Vec<hybrid::Ranked> {
     let best = hits.iter().map(|h| h.relevance).fold(0.0_f64, f64::max);
-    let mut out: Vec<hybrid::Ranked> = hits
-        .into_iter()
-        .map(|mut h| {
-            let rel = if best > 0.0 { h.relevance / best } else { 1.0 };
-            h.hit.score = h.weight * h.coverage.max(0.05) * (0.5 + 0.5 * rel);
-            hybrid::Ranked {
-                pid: h.pid,
-                hit: h.hit,
-            }
-        })
-        .collect();
+    let mut out: Vec<hybrid::Ranked> = hits.into_iter().map(|h| ranked_hit(h, best)).collect();
     out.sort_by(|a, b| b.hit.score.total_cmp(&a.hit.score));
     out
 }
 
-/// Fuse one database's BM25 list with its vector candidates (see [`hybrid::fuse`]).
+fn ranked_hit(mut h: RawHit, best: f64) -> hybrid::Ranked {
+    let rel = if best > 0.0 { h.relevance / best } else { 1.0 };
+    h.hit.score = h.weight * h.coverage.max(0.05) * (0.5 + 0.5 * rel);
+    hybrid::Ranked {
+        key: h.key,
+        hit: h.hit,
+    }
+}
+
+/// FTS5's BM25 inverse document frequency of a part in `n` of `total` passages.
+fn fts5_idf(n: u64, total: u64) -> f64 {
+    let (n, total) = (n as f64, total as f64);
+    let idf = ((total - n + 0.5) / (n + 0.5)).ln();
+    if idf <= 0.0 { 1e-6 } else { idf }
+}
+
+/// Factors that put each file's BM25 on the statistics of all `files` together:
+/// (file, its passage count, the passage count of each query part in it). BM25 sums
+/// each part's IDF times a term-frequency part, and IDF depends on the file: a word
+/// common in MedlinePlus (4,740 passages) but rare across the emergency packs weighs
+/// less in MedlinePlus alone. A file's factor is the shared IDF of the parts it has
+/// over its own IDF of them, the same for all its hits; with one file it is 1.
+fn idf_scales(files: &[(usize, u64, &[u64])]) -> HashMap<usize, f64> {
+    let mut out = HashMap::new();
+    if files.len() < 2 {
+        return out;
+    }
+    let total: u64 = files.iter().map(|f| f.1).sum();
+    let parts = files.iter().map(|f| f.2.len()).min().unwrap_or(0);
+    let shared: Vec<u64> = (0..parts)
+        .map(|i| files.iter().map(|f| f.2[i]).sum())
+        .collect();
+    for (db, n, counts) in files {
+        let (mut own, mut all) = (0.0, 0.0);
+        for i in 0..parts {
+            if counts[i] > 0 {
+                own += fts5_idf(counts[i], *n);
+                all += fts5_idf(shared[i], total);
+            }
+        }
+        if own > 0.0 && all > 0.0 {
+            out.insert(*db, all / own);
+        }
+    }
+    out
+}
+
+/// Fuse a BM25 list with its vector candidates (see [`hybrid::fuse`]). `dbs` are the
+/// databases the keys' first value points into; vector candidates that BM25 did not
+/// return are read from them.
 fn fuse_db(
-    conn: &Connection,
+    dbs: &[&Mutex<Connection>],
     bm25: Vec<hybrid::Ranked>,
-    vectors: &[(i64, f32)],
+    vectors: &[(PassageKey, f32)],
     text: HitText,
     cfg: &HybridConfig,
     vector_cap: usize,
 ) -> Result<Vec<SearchHit>> {
-    let known: HashSet<i64> = bm25.iter().map(|r| r.pid).collect();
-    let missing: Vec<i64> = vectors
-        .iter()
-        .map(|v| v.0)
-        .filter(|p| !known.contains(p))
-        .collect();
-    let lookup = hybrid::load_hits(conn, &missing, text)?;
+    let known: HashSet<PassageKey> = bm25.iter().map(|r| r.key).collect();
+    let mut missing: BTreeMap<usize, Vec<i64>> = BTreeMap::new();
+    for (key, _) in vectors {
+        if !known.contains(key) {
+            missing.entry(key.0).or_default().push(key.1);
+        }
+    }
+    let mut lookup: HashMap<PassageKey, SearchHit> = HashMap::new();
+    for (db, pids) in missing {
+        let Some(conn) = dbs.get(db) else { continue };
+        for (pid, hit) in hybrid::load_hits(&lock(conn), &pids, text)? {
+            lookup.insert((db, pid), hit);
+        }
+    }
     Ok(hybrid::fuse(bm25, vectors, lookup, cfg, vector_cap)
         .into_iter()
         .map(|r| r.hit)
         .collect())
 }
-
 /// Merge two databases' ranked hits (comparable scores, best first) into one list of
 /// `limit`: at most [`MAX_PASSAGES_PER_ARTICLE`] per article, and matching user
 /// documents keep at least `limit / 3` places (rounded up) when they have that many.
@@ -1705,7 +1840,7 @@ fn diversify(sorted: Vec<SearchHit>, limit: usize) -> Vec<SearchHit> {
 
 /// Open an index read-only and immutable. Falls back to a plain read-only open if
 /// the URI form fails (for example an unusual path).
-fn open_read_only(path: &Path) -> Result<Connection> {
+pub(crate) fn open_read_only(path: &Path) -> Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
         | OpenFlags::SQLITE_OPEN_URI
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
@@ -1749,20 +1884,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn large_index_leaves_out_common_parts() {
-        // 11.6 million passages: the limit is 116,434.
-        let total = 11_643_405;
-        // "tap", "water", "bleach", "use"
-        assert_eq!(
-            kept_parts(&[17_954, 420_501, 5_067, 2_326_274], total),
-            Some(vec![0, 2])
-        );
-        // One rare part is enough; the common ones are not ranked.
-        assert_eq!(kept_parts(&[17_954, 420_501], total), Some(vec![0]));
-        // Everything common ("the", "is it"): first matches, not the best.
-        assert_eq!(kept_parts(&[2_326_274, 420_501, 840_463], total), None);
-        assert_eq!(kept_parts(&[], total), None);
-        assert_eq!(kept_parts(&[5, 6], total), Some(vec![0, 1]));
+    fn idf_scales_put_files_on_shared_statistics() {
+        // One emergency file: nothing to scale.
+        assert!(idf_scales(&[(0, 474_611, &[5_000, 100][..])]).is_empty());
+        // "dehydration" in 1% of Essentials but 20% of MedlinePlus: MedlinePlus BM25
+        // undervalues it, so its factor is above 1; Essentials stays close to 1.
+        let ess: &[u64] = &[4_746, 900];
+        let med: &[u64] = &[948, 30];
+        let f = idf_scales(&[(0, 474_611, ess), (1, 4_740, med)]);
+        assert!(f[&1] > 1.3, "{f:?}");
+        assert!((f[&0] - 1.0).abs() < 0.05, "{f:?}");
+        // A part a file lacks does not count for that file.
+        let f = idf_scales(&[(0, 1_000, &[10, 0][..]), (1, 1_000, &[10, 500][..])]);
+        assert!((f[&0] - fts5_idf(20, 2_000) / fts5_idf(10, 1_000)).abs() < 1e-12);
+        assert!(fts5_idf(600, 1_000) == 1e-6);
     }
 
     #[test]
@@ -1821,10 +1956,11 @@ mod tests {
         let out = dir.path().join("out");
         build::build_library(&[a, b], &out).unwrap();
         let lib = Library::open(
-            &out.join("index/library.sqlite"),
+            &out.join("index"),
             &dir.path().join("docs/documents.sqlite"),
         )
         .unwrap();
+        assert_eq!(lib.index_files().len(), 2);
         (dir, lib)
     }
 
@@ -1964,7 +2100,7 @@ mod tests {
         let out = dir.path().join("out");
         build::build_library(&[p], &out).unwrap();
         let lib = Library::open(
-            &out.join("index/library.sqlite"),
+            &out.join("index"),
             &dir.path().join("docs/documents.sqlite"),
         )
         .unwrap();
@@ -2127,7 +2263,14 @@ mod tests {
     fn browse_reads_a_v1_bundled_index() {
         let (d, lib) = browse_fixture();
         drop(lib);
-        let idx = d.path().join("out/index/library.sqlite");
+        // An older single index of both packs.
+        let idx = d.path().join("legacy/index/library.sqlite");
+        std::fs::create_dir_all(idx.parent().unwrap()).unwrap();
+        let packs = [
+            build::load_pack(&d.path().join("alpha")).unwrap(),
+            build::load_pack(&d.path().join("beta")).unwrap(),
+        ];
+        build::write_index(&packs, &idx).unwrap();
         {
             let c = Connection::open(&idx).unwrap();
             c.execute_batch(
@@ -2139,8 +2282,13 @@ mod tests {
             )
             .unwrap();
         }
-        let lib = Library::open(&idx, &d.path().join("docs/documents.sqlite")).unwrap();
-        assert!(!lib.bundled_browse);
+        let lib = Library::open(
+            idx.parent().unwrap(),
+            &d.path().join("docs/documents.sqlite"),
+        )
+        .unwrap();
+        assert_eq!(lib.index_files(), vec![idx.clone()]);
+        assert!(!lib.bundled[0].browse);
         let cats = lib.categories(Some("alpha")).unwrap();
         assert_eq!(cats.len(), 1);
         assert_eq!((cats[0].name.as_str(), cats[0].article_count), ("Other", 6));
@@ -2167,7 +2315,7 @@ mod tests {
     #[test]
     fn browse_queries_use_indexes() {
         let (_d, lib) = browse_fixture();
-        let conn = lock(lib.bundled.as_ref().unwrap());
+        let conn = lock(&lib.bundled[0].conn);
         let cases = [
             (Some("alpha"), None, None, None),
             (Some("alpha"), Some("Water"), None, None),

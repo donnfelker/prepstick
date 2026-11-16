@@ -27,13 +27,14 @@ pub struct RetrievalArgs {
     /// Labeled queries.
     #[arg(long, default_value = "evals/retrieval/labels.json")]
     pub labels: Vec<PathBuf>,
-    /// Built library folder (index/library.sqlite).
+    /// Built library folder (its index/ folder: per-pack files, or library.sqlite).
     #[arg(long, default_value = "dev-stick/library")]
     pub library: PathBuf,
     /// Only these sets (tuning, paraphrase, round3). Default: every set.
     #[arg(long)]
     pub set: Vec<String>,
-    /// Hybrid search: vector file to load (default: none, BM25 only).
+    /// Hybrid search: a vector file, or a folder of per-pack vector files (usually
+    /// the library's index/ folder). Default: none, BM25 only.
     #[arg(long)]
     pub vectors: Option<PathBuf>,
     /// Hybrid search: base URL of a llama-server started with --embedding.
@@ -54,6 +55,9 @@ pub struct RetrievalArgs {
     /// Score factor for reference packs (the Full Wikipedia pack).
     #[arg(long)]
     pub reference_weight: Option<f64>,
+    /// Scale emergency pack files' BM25 to shared statistics (`HybridConfig::bm25_idf_scale`).
+    #[arg(long)]
+    pub bm25_idf_scale: Option<bool>,
     /// A label for this run, stored in the output.
     #[arg(long, default_value = "bm25")]
     pub name: String,
@@ -112,7 +116,7 @@ pub fn retrieval(args: RetrievalArgs) -> Result<()> {
         "prepstick-retrieval-documents-{}.sqlite",
         std::process::id()
     ));
-    let library = Library::open(&args.library.join("index").join("library.sqlite"), &docs)?;
+    let library = Library::open(&args.library.join("index"), &docs)?;
     crate::hybrid::configure(&library, &args)?;
 
     let mut rows = Vec::new();
@@ -173,6 +177,8 @@ pub fn retrieval(args: RetrievalArgs) -> Result<()> {
         "created": chrono::Utc::now().to_rfc3339(),
         "name": args.name,
         "hybrid": crate::hybrid::describe(&library),
+        "index_files": library.index_files(),
+        "config": library.hybrid_config(),
         "search_ms_p50": pct(0.5).map(round1),
         "search_ms_p90": pct(0.9).map(round1),
         "summary": summary,

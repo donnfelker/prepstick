@@ -5,12 +5,18 @@
 //! library-build fetch ready-gov --out tools/library-build/out/packs/essentials
 //! library-build build --out dev-stick/library tools/library-build/out/packs/essentials
 //! library-build check fixtures/library/seed
-//! library-build search --index dev-stick/library/index/library.sqlite "water purification"
-//! library-build embed --index dev-stick/library/index/library.sqlite \
+//! library-build search --index dev-stick/library/index "water purification"
+//! library-build embed --index dev-stick/library/index/essentials.sqlite \
 //!     --engine dev-stick/bin/macos/engine-metal/llama-server \
 //!     --model-file dev-stick/models/bge-small-en-v1.5-q8_0.gguf --model-id bge-small-en-v1.5-q8_0 \
 //!     --query-prefix "Represent this sentence for searching relevant passages: "
+//! library-build split --index old/library.sqlite --vectors old/vectors.bin --out dev-stick/library/index
 //! ```
+//!
+//! `build` writes one index file per pack (`<out>/index/<pack>.sqlite`) and `embed`
+//! one vector file per index file (`<pack>.vectors.bin`). `split` turns an older
+//! single `library.sqlite` and its `vectors.bin` into those files without reading
+//! the pack sources again.
 //!
 //! The input format and output layout are documented in `prepstick_library::build`.
 //! Sources are listed in `fetch.rs` and `docs/library-sources.md`.
@@ -46,7 +52,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Build `<out>/index/library.sqlite`, `<out>/packs/<pack>-<date>/`, and `<out>/LICENSES.md`.
+    /// Build `<out>/index/<pack>.sqlite` for each pack, `<out>/packs/<pack>-<date>/`,
+    /// and `<out>/LICENSES.md`. Other packs' index files in `<out>/index/` are kept.
     Build {
         /// Output folder (the stick's `library/` folder).
         #[arg(long)]
@@ -58,6 +65,17 @@ enum Command {
         /// index; keep the copies in a library that later builds stick indexes).
         #[arg(long)]
         no_article_copies: bool,
+    },
+    /// Write `<out>/LICENSES.md` (and `LICENSES-<pack>.md` for very large packs) for
+    /// these pack folders only, without touching the index. For a stick that keeps
+    /// some of a library's packs.
+    Licenses {
+        /// Output folder (the stick's `library/` folder).
+        #[arg(long)]
+        out: PathBuf,
+        /// Pack folders with their article markdown.
+        #[arg(required = true)]
+        packs: Vec<PathBuf>,
     },
     /// Parse and check pack folders without writing anything.
     Check {
@@ -97,10 +115,29 @@ enum Command {
         #[arg(long)]
         skip_urls_in: Vec<PathBuf>,
     },
-    /// Embed every passage of a built index (writes index/vectors.bin for hybrid search).
+    /// Embed every passage of a built index file (writes `<pack>.vectors.bin` beside
+    /// `<pack>.sqlite`, for hybrid search).
     Embed(embed::EmbedArgs),
+    /// Split an older single index (`library.sqlite`, and its `vectors.bin`) into one
+    /// index file and one vector file per pack, without the pack sources.
+    Split {
+        /// The older index (`library/index/library.sqlite`).
+        #[arg(long)]
+        index: PathBuf,
+        /// Its vector file (`library/index/vectors.bin`); its records are copied
+        /// under the new passage ids.
+        #[arg(long)]
+        vectors: Option<PathBuf>,
+        /// Folder for `<pack>.sqlite` and `<pack>.vectors.bin`.
+        #[arg(long)]
+        out: PathBuf,
+        /// Only these packs (repeatable). Default: every pack.
+        #[arg(long)]
+        pack: Vec<String>,
+    },
     /// Search a built index and print the top passages with timings.
     Search {
+        /// The index folder (`library/index`) or one index file.
         #[arg(long)]
         index: PathBuf,
         #[arg(short, default_value_t = 5)]
@@ -128,8 +165,29 @@ fn main() -> Result<()> {
             )?;
             println!("built in {:.0} s", t.elapsed().as_secs_f64());
             println!("{}", report.summary());
-            println!("index: {}", report.index.display());
+            for f in &report.index_files {
+                println!("index: {}", f.display());
+            }
             println!("licenses: {}", report.licenses.display());
+            let others: Vec<_> = prepstick_library::bundled::pack_index_files(&report.index)?
+                .into_iter()
+                .filter(|f| !report.index_files.contains(f))
+                .collect();
+            if !others.is_empty() {
+                println!(
+                    "note: {} also holds {}; the app opens them too, but LICENSES.md lists only the packs of this build (run library-build licenses with every pack folder)",
+                    report.index.display(),
+                    others
+                        .iter()
+                        .filter_map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+        }
+        Command::Licenses { out, packs } => {
+            let path = build::write_licenses_for(&packs, &out, build::LICENSE_LIST_INLINE_MAX)?;
+            println!("licenses: {}", path.display());
         }
         Command::Check { packs } => {
             for dir in &packs {
@@ -161,6 +219,29 @@ fn main() -> Result<()> {
             skip_urls_in,
         })?,
         Command::Embed(args) => embed::embed(args)?,
+        Command::Split {
+            index,
+            vectors,
+            out,
+            pack,
+        } => {
+            let t = Instant::now();
+            let done =
+                prepstick_library::split::split_index(&index, vectors.as_deref(), &out, &pack)?;
+            println!("split in {:.0} s", t.elapsed().as_secs_f64());
+            for p in done {
+                println!(
+                    "{}: {} articles, {} passages, {}{}",
+                    p.pack,
+                    p.articles,
+                    p.passages,
+                    p.index.display(),
+                    p.vectors
+                        .map(|(f, n)| format!(", {n} vectors in {}", f.display()))
+                        .unwrap_or_default()
+                );
+            }
+        }
         Command::Search { index, n, queries } => {
             let docs = std::env::temp_dir().join(format!(
                 "library-build-search-{}.sqlite",
@@ -206,7 +287,11 @@ mod tests {
         let seed = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/library/seed");
         let out = tempfile::tempdir().unwrap();
         let report = build::build_library(&[seed], out.path()).unwrap();
-        assert!(report.index.is_file());
+        assert_eq!(
+            report.index_files,
+            vec![out.path().join("index/seed.sqlite")]
+        );
+        assert!(report.index_files[0].is_file());
         assert!(out.path().join("packs/seed-2026-11-05/pack.toml").is_file());
         let lic = std::fs::read_to_string(out.path().join("LICENSES.md")).unwrap();
         assert!(lic.contains("https://www.ready.gov/water"));

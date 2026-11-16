@@ -3,7 +3,8 @@
 //!
 //! The launcher runs a second llama-server with the embedding model named in
 //! `models/manifest.json` (`embedding`). When it is ready and its model matches the
-//! one `library/index/vectors.bin` was built with, the library embeds queries with it
+//! one the library's vector files (`library/index/<pack>.vectors.bin`) were built with,
+//! the library embeds queries with it
 //! and fuses vector and BM25 results. Any other state means keyword search only.
 
 use std::sync::Arc;
@@ -56,7 +57,7 @@ fn connect(lib: &Library, base_url: &str, token: &str, expected_sha: Option<&str
     };
     if expected_sha.is_some_and(|s| s != spec.model_sha256) {
         tracing::error!(
-            "library/index/vectors.bin was made with {} ({}), not the manifest's embedding model; using keyword search",
+            "the library vectors were made with {} ({}), not the manifest's embedding model; using keyword search",
             spec.model_id,
             spec.model_sha256
         );

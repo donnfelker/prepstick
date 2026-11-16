@@ -1,0 +1,393 @@
+{
+  "config": {
+    "bm25_idf_scale": true,
+    "enabled": true,
+    "reference_pack_weight": 0.5,
+    "rrf_k": 20.0,
+    "vector_candidates": 100,
+    "vector_weight": 1.5
+  },
+  "created": "2026-11-16T04:10:41.413903+00:00",
+  "hybrid": {
+    "status": {
+      "active": true,
+      "config": {
+        "bm25_idf_scale": true,
+        "enabled": true,
+        "reference_pack_weight": 0.5,
+        "rrf_k": 20.0,
+        "vector_candidates": 100,
+        "vector_weight": 1.5
+      },
+      "embedder": "bge-small-en-v1.5-q8_0",
+      "enabled": true,
+      "library_vector_count": 1451129,
+      "library_vectors": "bge-small-en-v1.5-q8_0"
+    },
+    "vector_model": {
+      "dims": 384,
+      "document_prefix": "",
+      "max_tokens": 512,
+      "model_id": "bge-small-en-v1.5-q8_0",
+      "model_sha256": "f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804",
+      "query_prefix": "Represent this sentence for searching relevant passages: "
+    }
+  },
+  "index_files": [
+    "/Users/donnfelker/source/prepstick/dev-stick/library/index/essentials.sqlite",
+    "/Users/donnfelker/source/prepstick/dev-stick/library/index/medlineplus.sqlite",
+    "/Users/donnfelker/source/prepstick/dev-stick/library/index/wikipedia-full.sqlite"
+  ],
+  "name": "ref-after-hybrid",
+  "results": [
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-gettysburg-address",
+      "query": "gettysburg address lincoln",
+      "relevant": [
+        "wikipedia-gettysburg-address"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-george-washington#46",
+        "wikimed-the-birth-of-a-nation#24",
+        "wikimed-the-birth-of-a-nation#20",
+        "wikimed-national-museum-of-health-and-medicine#5",
+        "wikimed-hanging#33",
+        "wikimed-john-adams#98",
+        "wikimed-george-washington#45",
+        "wikimed-daniel-sickles-s-leg#2",
+        "wikipedia-lincoln-at-gettysburg#0",
+        "wikimed-john-adams#18"
+      ]
+    },
+    {
+      "first_rank": 9,
+      "found10": 1,
+      "found5": 0,
+      "id": "r-battle-gettysburg",
+      "query": "battle of gettysburg",
+      "relevant": [
+        "wikipedia-battle-of-gettysburg"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-daniel-sickles-s-leg#2",
+        "wikimed-daniel-sickles-s-leg#0",
+        "wikimed-george-washington#26",
+        "wikipedia-gettysburg-pennsylvania#1",
+        "wikipedia-gettysburg-national-military-park#1",
+        "wikipedia-gettysburg-battlefield#0",
+        "wikipedia-gettysburg-cyclorama#0",
+        "wikimed-list-of-individual-body-parts#25",
+        "wikipedia-battle-of-gettysburg#1",
+        "wikipedia-gettysburg-game#0"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-eiffel",
+      "query": "how tall is the eiffel tower",
+      "relevant": [
+        "wikipedia-eiffel-tower"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-guy-s-hospital#4",
+        "wikimed-human-height-by-country#8",
+        "wikimed-human-height#16",
+        "wikimed-objectophilia#3",
+        "wikipedia-list-of-the-72-names-on-the-eiffel-tower#0",
+        "wikimed-objectophilia#5",
+        "wikimed-covid-19-pandemic-in-france#42",
+        "wikipedia-list-of-tallest-buildings-and-structures-in-the-paris-region#0",
+        "wikimed-suicide#58",
+        "wikimed-suicide-by-jumping-from-height#1"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-ww1-start",
+      "query": "what started world war one",
+      "relevant": [
+        "wikipedia-world-war-i"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-international-red-cross-and-red-crescent-movement#11",
+        "wikimed-spanish-flu#15",
+        "wikimed-human#17",
+        "wikimed-list-of-canadian-nurses-who-died-in-world-war-i#0",
+        "wikimed-kaiser-wilhelm-society#1",
+        "wikimed-establishment-of-the-world-health-organization#0",
+        "wikimed-the-great-influenza#4",
+        "wikimed-history-of-nursing#33",
+        "wikimed-american-red-cross#22",
+        "wikimed-history-of-chemical-warfare#14"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-everest",
+      "query": "mount everest height first climbed",
+      "relevant": [
+        "wikipedia-mount-everest"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-high-altitude-breathing-apparatus#27",
+        "wikimed-high-altitude-breathing-apparatus#26",
+        "wikimed-high-altitude-adaptation-in-humans#7",
+        "wikimed-death-zone#3",
+        "wikimed-high-altitude-adaptation-in-humans#1",
+        "wikimed-altitude-sickness#13",
+        "wikipedia-1922-british-mount-everest-expedition#0",
+        "wikimed-project-manhigh#1",
+        "wikimed-project-excelsior#3",
+        "wikipedia-1952-swiss-mount-everest-expedition#0"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-einstein",
+      "query": "albert einstein relativity",
+      "relevant": [
+        "wikipedia-albert-einstein"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-prediction#8",
+        "wikimed-albert-einstein-college-of-medicine#3",
+        "wikimed-albert-einstein-college-of-medicine#0",
+        "wikimed-late-talker#16",
+        "wikimed-bacterial-motility#4",
+        "wikimed-list-of-individual-body-parts#10",
+        "wikimed-iatrophysics#6",
+        "wikimed-calorimetry#1",
+        "wikipedia-list-of-scientific-publications-by-albert-einstein#0",
+        "wikipedia-albert-einstein-in-popular-culture#0"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-french-revolution",
+      "query": "causes of the french revolution",
+      "relevant": [
+        "wikipedia-french-revolution"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-history-of-medicine-in-france#8",
+        "wikimed-history-of-medicine-in-france#5",
+        "wikimed-yellow-fever-in-the-haitian-revolution#2",
+        "wikimed-yellow-fever#27",
+        "wikimed-yellow-fever-in-the-haitian-revolution#0",
+        "wikimed-john-adams#40",
+        "wikimed-pee-curl#1",
+        "wikimed-university-of-montpellier-school-of-medicine#13",
+        "wikimed-french-paradox#8",
+        "wikimed-black-death-in-france#6"
+      ]
+    },
+    {
+      "first_rank": 10,
+      "found10": 1,
+      "found5": 0,
+      "id": "r-moon-landing",
+      "query": "apollo moon landing 1969",
+      "relevant": [
+        "wikipedia-moon-landing"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-richard-nixon#67",
+        "wikimed-lunar-regolith#4",
+        "wikimed-lunar-regolith#14",
+        "wikimed-physiological-effects-in-space#6",
+        "wikimed-richard-nixon#4",
+        "wikimed-physiological-effects-in-space#83",
+        "wikimed-interplanetary-contamination#10",
+        "wikimed-spaceflight-radiation-carcinogenesis#21",
+        "wikimed-space-medicine#5",
+        "wikipedia-moon-landing#0"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-great-wall",
+      "query": "great wall of china length",
+      "relevant": [
+        "wikipedia-great-wall-of-china"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-long-gu#4",
+        "wikimed-meridian-chinese-medicine#5",
+        "wikimed-first-opium-war#7",
+        "wikimed-hepatitis-b-in-china#15",
+        "wikimed-crown-dental-restoration#22",
+        "wikimed-peri-implantitis#2",
+        "wikimed-blood-vessel#8",
+        "wikimed-linear-particle-accelerator#25",
+        "wikimed-organ-transplantation-in-china#9",
+        "wikimed-richard-nixon#45"
+      ]
+    },
+    {
+      "first_rank": 9,
+      "found10": 1,
+      "found5": 0,
+      "id": "r-mitochondria",
+      "query": "what do mitochondria do in a cell",
+      "relevant": [
+        "wikipedia-mitochondrion"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-mitochondria#1",
+        "wikimed-mitochondria#26",
+        "wikimed-cytochrome-c#14",
+        "medlineplus-mitochondrialdiseases#0",
+        "wikimed-nuclear-gene#4",
+        "wikimed-cafileria#3",
+        "wikimed-nuclear-gene#6",
+        "wikimed-respirometry#13",
+        "wikipedia-mitochondrion#0",
+        "wikimed-cellular-extensions#8"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-pythagoras",
+      "query": "pythagorean theorem right triangle",
+      "relevant": [
+        "wikipedia-pythagorean-theorem"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-koch-s-triangle#0",
+        "wikimed-list-of-common-misconceptions-about-science-technology-and-mathematics#57",
+        "wikimed-piphilology#14",
+        "wikimed-horopter#5",
+        "wikimed-diffeomorphometry#5",
+        "wikimed-computational-anatomy#17",
+        "wikimed-computational-anatomy#35",
+        "wikimed-integral#6",
+        "wikimed-de-finetti-diagram#0",
+        "wikipedia-pythagorean-triple#0"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-jupiter",
+      "query": "largest planet jupiter moons",
+      "relevant": [
+        "wikipedia-jupiter"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikipedia-galilean-moons#0",
+        "wikipedia-jupiter-in-fiction#0",
+        "wikipedia-moons-of-jupiter#0",
+        "wikimed-water#58",
+        "wikipedia-callisto-moon#1",
+        "wikimed-water#56",
+        "wikimed-organ-biology#9",
+        "wikimed-organ-biology#10",
+        "wikimed-carl-sagan-institute#3",
+        "wikimed-botany#53"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "r-volcano",
+      "query": "how do volcanoes erupt magma",
+      "relevant": [
+        "wikipedia-volcano"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "medlineplus-volcanoes#0",
+        "ready-gov-volcanoes#0",
+        "ready-gov-volcanoes#2",
+        "wikimed-climate-variability-and-change#16",
+        "wikimed-smog#12",
+        "wikimed-effects-of-climate-change#14",
+        "fema-are-you-ready#21",
+        "wikimed-gloeocapsa-magma#0",
+        "wikimed-climate-variability-and-change#17",
+        "wikimed-tooth-eruption#9"
+      ]
+    },
+    {
+      "first_rank": 10,
+      "found10": 1,
+      "found5": 0,
+      "id": "r-bald-eagle",
+      "query": "bald eagle national bird",
+      "relevant": [
+        "wikipedia-bald-eagle"
+      ],
+      "scored": true,
+      "set": "reference",
+      "top10": [
+        "wikimed-list-of-common-misconceptions-about-science-technology-and-mathematics#9",
+        "wikimed-haematosiphon-inodorus#1",
+        "wikimed-leucocytozoon#12",
+        "wikimed-ddt#23",
+        "wikimed-caryospora-alveolate#7",
+        "wikimed-kerecis#3",
+        "wikimed-haemoproteus#14",
+        "wikimed-acciptrid-herpesvirus-1#0",
+        "wikimed-haemoproteus#20",
+        "wikipedia-bald-eagle#0"
+      ]
+    }
+  ],
+  "schema": 1,
+  "search_ms_p50": 132.4,
+  "search_ms_p90": 175.8,
+  "summary": {
+    "reference": {
+      "hit@10": 0.286,
+      "hit@5": 0.0,
+      "mrr@10": 0.03,
+      "queries": 14,
+      "recall@10": 0.286,
+      "recall@5": 0.0
+    }
+  }
+}

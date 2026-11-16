@@ -137,7 +137,7 @@ fn write_library(stick: &Path) {
     }
     let out = stick.join("library");
     prepstick_library::build::build_library(&[pack], &out).unwrap();
-    let index = out.join("index/library.sqlite");
+    let index = StickPaths::new(stick).library_pack_index("t");
     let conn = rusqlite::Connection::open(&index).unwrap();
     let built_at: String = conn
         .query_row("SELECT value FROM meta WHERE key = 'built_at'", [], |r| {
@@ -167,7 +167,12 @@ fn write_library(stick: &Path) {
         created_at: "2026-11-06T00:00:00Z".into(),
         build_seconds: None,
     };
-    vectors::write(&StickPaths::new(stick).library_vectors(), &meta, &recs).unwrap();
+    vectors::write(
+        &StickPaths::new(stick).library_pack_vectors("t"),
+        &meta,
+        &recs,
+    )
+    .unwrap();
 }
 
 struct H {

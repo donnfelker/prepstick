@@ -123,7 +123,7 @@ pub async fn recall(args: RecallArgs) -> Result<()> {
     }
 
     let library = Library::open(
-        &args.library.join("index").join("library.sqlite"),
+        &args.library.join("index"),
         &std::env::temp_dir().join("prepstick-recall-documents.sqlite"),
     )?;
     let hazards_path = args
@@ -310,7 +310,7 @@ pub struct HazardsCheckArgs {
 pub fn hazards_check(args: HazardsCheckArgs) -> Result<()> {
     let list = HazardList::load(&args.hazards)?;
     let library = Library::open(
-        &args.library.join("index").join("library.sqlite"),
+        &args.library.join("index"),
         &std::env::temp_dir().join("prepstick-hazards-check-documents.sqlite"),
     )?;
     let problems = list.verify(&library)?;

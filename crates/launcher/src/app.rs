@@ -568,7 +568,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         .as_ref()
         .and_then(|m| m.embedding.clone())
         .filter(|_| settings.hybrid_search)
-        .filter(|_| paths.library_vectors().is_file());
+        .filter(|_| paths.has_library_vectors());
     let embed_channel = embedding_entry
         .as_ref()
         .map(|_| watch::channel(EngineState::NotStarted));

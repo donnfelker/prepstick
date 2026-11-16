@@ -77,7 +77,7 @@ pub struct AppConfig {
 
 /// Extra knobs, mostly for tests. `start` uses the defaults.
 pub struct ServerOptions {
-    /// Use this library instead of opening `library/index/library.sqlite`.
+    /// Use this library instead of opening `library/index/`.
     pub library: Option<Arc<dyn LibraryBackend>>,
     /// Use this danger list instead of reading `library/hazards.json`.
     pub hazards: Option<prepstick_library::hazards::HazardList>,
@@ -192,7 +192,7 @@ pub async fn start_with(
     let (library, library_error) = match options.library {
         Some(lib) => (Some(lib), None),
         None => {
-            let index = config.paths.library_index();
+            let index = config.paths.library_index_dir();
             let docs = data.documents_index();
             match tokio::task::spawn_blocking(move || RealLibrary::open(&index, &docs)).await {
                 Ok(Ok(lib)) => (Some(Arc::new(lib) as Arc<dyn LibraryBackend>), None),
@@ -215,13 +215,14 @@ pub async fn start_with(
         let mut cfg = lib.hybrid_config();
         cfg.enabled = settings.hybrid_search;
         lib.set_hybrid_config(cfg);
-        let vectors = config.paths.library_vectors();
-        if vectors.is_file() {
+        let vectors = config.paths.library_index_dir();
+        if config.paths.has_library_vectors() {
             let lib = Arc::clone(&lib);
             match tokio::task::spawn_blocking(move || lib.attach_vectors(&vectors)).await {
                 Ok(Ok(meta)) => tracing::info!(
                     model = meta.model.model_id,
                     count = meta.count,
+                    files = meta.files.len(),
                     "library vectors loaded"
                 ),
                 Ok(Err(e)) => tracing::warn!("library vectors not used: {e:#}"),

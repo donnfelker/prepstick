@@ -22,7 +22,7 @@ use crate::types::RunFile;
 
 #[derive(Debug, Args)]
 pub struct GroundingArgs {
-    /// The library index the runs used (library/index/library.sqlite).
+    /// The library index the runs used (library/index/, or one index file).
     #[arg(long)]
     pub library: PathBuf,
     /// Run files to re-score.

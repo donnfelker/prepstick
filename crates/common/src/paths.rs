@@ -101,13 +101,40 @@ impl StickPaths {
     pub fn library(&self) -> PathBuf {
         self.root.join("library")
     }
-    /// Prebuilt, read-only FTS5 index of the bundled packs.
-    pub fn library_index(&self) -> PathBuf {
-        self.library().join("index").join("library.sqlite")
+    /// Folder of the prebuilt, read-only FTS5 index: one `<pack>.sqlite` per pack,
+    /// each with its passage vectors in `<pack>.vectors.bin` (`library-build`).
+    /// Older sticks have one `library.sqlite` and `vectors.bin` for every pack
+    /// ([`StickPaths::library_index`]), still read when no per-pack file is there.
+    pub fn library_index_dir(&self) -> PathBuf {
+        self.library().join("index")
     }
-    /// Passage vectors for hybrid search, built with the index (`library-build embed`).
+    /// The index file of one pack.
+    pub fn library_pack_index(&self, pack: &str) -> PathBuf {
+        self.library_index_dir().join(format!("{pack}.sqlite"))
+    }
+    /// The passage vectors of one pack, for hybrid search (`library-build embed`).
+    pub fn library_pack_vectors(&self, pack: &str) -> PathBuf {
+        self.library_index_dir().join(format!("{pack}.vectors.bin"))
+    }
+    /// The single index file of older sticks (read-only layout, every pack in one file).
+    pub fn library_index(&self) -> PathBuf {
+        self.library_index_dir().join("library.sqlite")
+    }
+    /// The vector file of older sticks, beside [`StickPaths::library_index`].
     pub fn library_vectors(&self) -> PathBuf {
-        self.library().join("index").join("vectors.bin")
+        self.library_index_dir().join("vectors.bin")
+    }
+    /// Does the index folder hold any passage vectors (per pack or the older file)?
+    pub fn has_library_vectors(&self) -> bool {
+        std::fs::read_dir(self.library_index_dir())
+            .map(|entries| {
+                entries.flatten().any(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    !name.starts_with('.')
+                        && (name == "vectors.bin" || name.ends_with(".vectors.bin"))
+                })
+            })
+            .unwrap_or(false)
     }
     pub fn library_packs(&self) -> PathBuf {
         self.library().join("packs")
@@ -214,6 +241,26 @@ mod tests {
         assert_eq!(StickPaths::find_upward(root).unwrap().root, root);
         assert_eq!(StickPaths::find_upward(&bin).unwrap().root, root);
         assert_eq!(StickPaths::find_upward(&bundle).unwrap().root, root);
+    }
+
+    #[test]
+    fn library_index_files_per_pack_and_older_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = StickPaths::new(dir.path());
+        assert!(!p.has_library_vectors());
+        std::fs::create_dir_all(p.library_index_dir()).unwrap();
+        assert_eq!(
+            p.library_pack_index("essentials"),
+            dir.path().join("library/index/essentials.sqlite")
+        );
+        std::fs::write(p.library_pack_index("essentials"), b"").unwrap();
+        std::fs::write(p.library_index_dir().join("._essentials.vectors.bin"), b"").unwrap();
+        assert!(!p.has_library_vectors());
+        std::fs::write(p.library_pack_vectors("essentials"), b"").unwrap();
+        assert!(p.has_library_vectors());
+        std::fs::remove_file(p.library_pack_vectors("essentials")).unwrap();
+        std::fs::write(p.library_vectors(), b"").unwrap();
+        assert!(p.has_library_vectors());
     }
 
     #[test]

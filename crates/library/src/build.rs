@@ -1,5 +1,5 @@
 //! Build the bundled library: parse source articles, refuse excluded sources, write
-//! the FTS5 index, copy dated packs, and write `LICENSES.md`. `tools/library-build`
+//! one FTS5 index file per pack, copy dated packs, and write `LICENSES.md`. `tools/library-build`
 //! is a thin CLI over this module.
 //!
 //! # Input format
@@ -41,11 +41,17 @@
 //! # Output
 //!
 //! ```text
-//! <out>/index/library.sqlite
+//! <out>/index/<pack>.sqlite     one complete index per pack (see `crate::bundled`)
 //! <out>/packs/<pack>-<date>/   copies of the pack's source files, plus the
 //!                              originals/ and images/ files the articles use
 //! <out>/LICENSES.md
 //! ```
+//!
+//! Index files of other packs already in `<out>/index/` are kept: the app searches
+//! every `<pack>.sqlite` there, so a pack can be built on its own. Article ids must
+//! be unique across all of them, and the build checks this. `library-build embed`
+//! writes each pack's `<pack>.vectors.bin`; `library-build split` turns an older
+//! single `library.sqlite` into per-pack files.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -125,7 +131,10 @@ pub const LICENSE_LIST_INLINE_MAX: usize = 100_000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuildReport {
+    /// The index folder (`<out>/index`), as `Library::open` takes it.
     pub index: PathBuf,
+    /// The index files written, one per pack, in input order.
+    pub index_files: Vec<PathBuf>,
     pub licenses: PathBuf,
     pub packs: Vec<(String, usize, usize)>,
 }
@@ -614,14 +623,20 @@ pub fn build_library_with(
 
     let index_dir = out.join("index");
     std::fs::create_dir_all(&index_dir)?;
-    let index = index_dir.join("library.sqlite");
-    let tmp = index_dir.join("library.sqlite.tmp");
-    let _ = std::fs::remove_file(&tmp);
-    let counts = write_index(&packs, &tmp)?;
-    if index.exists() {
-        std::fs::remove_file(&index)?;
+    check_ids_against_other_packs(&index_dir, &packs, &ids)?;
+    let mut counts = Vec::new();
+    let mut index_files = Vec::new();
+    for p in &packs {
+        let index = crate::bundled::pack_index_file(&index_dir, &p.manifest.id);
+        let tmp = index.with_extension("sqlite.tmp");
+        let _ = std::fs::remove_file(&tmp);
+        counts.extend(write_index(std::slice::from_ref(p), &tmp)?);
+        if index.exists() {
+            std::fs::remove_file(&index)?;
+        }
+        std::fs::rename(&tmp, &index)?;
+        index_files.push(index);
     }
-    std::fs::rename(&tmp, &index)?;
 
     let packs_dir = out.join("packs");
     for p in &packs {
@@ -651,6 +666,26 @@ pub fn build_library_with(
         }
     }
 
+    let licenses = write_licenses(&packs, out, opts.license_list_inline_max)?;
+
+    Ok(BuildReport {
+        index: index_dir,
+        index_files,
+        licenses,
+        packs: packs
+            .iter()
+            .zip(counts)
+            .map(|(p, n)| (p.manifest.id.clone(), p.articles.len(), n))
+            .collect(),
+    })
+}
+
+/// Write `<out>/LICENSES.md` (and `LICENSES-<pack>.md` for packs over `inline_max`
+/// articles) for `packs`, removing lists left by an earlier build. The lists cover
+/// exactly these packs, so a stick that keeps only some packs writes them for those
+/// ([`write_licenses_for`], `library-build licenses`).
+pub fn write_licenses(packs: &[PackSource], out: &Path, inline_max: usize) -> Result<PathBuf> {
+    std::fs::create_dir_all(out)?;
     let licenses = out.join("LICENSES.md");
     // A list left by an earlier build (of a pack now left out) must not stay behind.
     for e in std::fs::read_dir(out)? {
@@ -663,14 +698,8 @@ pub fn build_library_with(
             std::fs::remove_file(&p)?;
         }
     }
-    std::fs::write(
-        &licenses,
-        licenses_md_with(&packs, opts.license_list_inline_max),
-    )?;
-    for p in packs
-        .iter()
-        .filter(|p| p.articles.len() > opts.license_list_inline_max)
-    {
+    std::fs::write(&licenses, licenses_md_with(packs, inline_max))?;
+    for p in packs.iter().filter(|p| p.articles.len() > inline_max) {
         let path = out.join(pack_license_file(&p.manifest));
         let mut w = std::io::BufWriter::new(std::fs::File::create(&path)?);
         use std::io::Write;
@@ -682,19 +711,67 @@ pub fn build_library_with(
         write_article_table(&mut w, p)?;
         w.flush()?;
     }
-
-    Ok(BuildReport {
-        index,
-        licenses,
-        packs: packs
-            .iter()
-            .zip(counts)
-            .map(|(p, n)| (p.manifest.id.clone(), p.articles.len(), n))
-            .collect(),
-    })
+    Ok(licenses)
 }
 
-/// Write a fresh index at `path`. Returns the passage count per pack.
+/// [`write_licenses`] for pack folders (each with its article markdown).
+pub fn write_licenses_for(pack_dirs: &[PathBuf], out: &Path, inline_max: usize) -> Result<PathBuf> {
+    if pack_dirs.is_empty() {
+        bail!("no input pack folders given");
+    }
+    let packs = pack_dirs
+        .iter()
+        .map(|d| load_pack_lean(d))
+        .collect::<Result<Vec<_>>>()?;
+    if let Some(p) = packs.iter().find(|p| p.articles.is_empty()) {
+        bail!(
+            "{} has no article files (a library built with --no-article-copies cannot list its licenses again)",
+            p.dir.display()
+        );
+    }
+    write_licenses(&packs, out, inline_max)
+}
+
+/// Refuse a build whose article ids are also in another pack's index file in
+/// `index_dir` (a file this build does not replace). The app opens them together and
+/// finds an article by its id alone.
+fn check_ids_against_other_packs(
+    index_dir: &Path,
+    packs: &[PackSource],
+    ids: &HashSet<String>,
+) -> Result<()> {
+    let rebuilt: HashSet<&str> = packs.iter().map(|p| p.manifest.id.as_str()).collect();
+    for f in crate::bundled::pack_index_files(index_dir)? {
+        let stem = f
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if rebuilt.contains(stem.as_str()) {
+            continue;
+        }
+        let conn = crate::open_read_only(&f)?;
+        let mut stmt = conn
+            .prepare("SELECT id, pack FROM articles")
+            .with_context(|| format!("reading {}", f.display()))?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let id: String = r.get(0)?;
+            if ids.contains(&id) {
+                let pack: Option<String> = r.get(1)?;
+                bail!(
+                    "article id {id} is also in pack {} ({}); article ids must be unique across packs",
+                    pack.unwrap_or_default(),
+                    f.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Write a fresh index at `path` holding `packs` (one pack for a stick's per-pack
+/// file; several make an index of the older single-file layout). Returns the passage
+/// count per pack.
 pub fn write_index(packs: &[PackSource], path: &Path) -> Result<Vec<usize>> {
     let mut conn =
         Connection::open(path).with_context(|| format!("creating {}", path.display()))?;

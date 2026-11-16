@@ -13,11 +13,14 @@ use crate::retrieval::RetrievalArgs;
 /// Attach vectors and an embedding engine to `library` when the arguments ask for it.
 /// Without `--vectors` the library stays BM25 only.
 pub fn configure(library: &Library, args: &RetrievalArgs) -> Result<()> {
+    let mut cfg = library.hybrid_config();
     if let Some(w) = args.reference_weight {
-        let mut cfg = library.hybrid_config();
         cfg.reference_pack_weight = w;
-        library.set_hybrid_config(cfg);
     }
+    if let Some(p) = args.bm25_idf_scale {
+        cfg.bm25_idf_scale = p;
+    }
+    library.set_hybrid_config(cfg);
     let Some(path) = &args.vectors else {
         return Ok(());
     };
@@ -41,8 +44,13 @@ pub fn configure(library: &Library, args: &RetrievalArgs) -> Result<()> {
     }
     library.set_hybrid_config(cfg);
     eprintln!(
-        "hybrid: {} vectors from {} ({} dims, {:?}), {:?}",
-        meta.count, meta.model.model_id, meta.model.dims, meta.quant, cfg
+        "hybrid: {} vectors in {} files from {} ({} dims, {:?}), {:?}",
+        meta.count,
+        meta.files.len(),
+        meta.model.model_id,
+        meta.model.dims,
+        meta.quant,
+        cfg
     );
     Ok(())
 }

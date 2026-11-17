@@ -29,7 +29,7 @@ Each workstream runs on its own branch in its own git worktree under `.claude/wo
 
 ### W1. U2: applying update files (branch `build/u2-apply`)
 
-Done: commits a10781c to 412b937 (`crates/apply`, launcher `--apply` and Update screen, fixture databases, decision records 2026-11-16-release-json-schema, -applying-update-files, -update-screen-and-hand-off).
+Done: commits a10781c to 412b937 (`crates/apply`, launcher `--apply` and Update screen, fixture databases, decision records 2026-11-16-release-json-schema, -applying-update-files, -update-screen-and-hand-off), then 0b8bcae and efadff9 (add-on files and out-of-date add-ons on the Update screen at start, decision record 2026-11-16-add-ons-at-start), a6e7c85 (disk image tests on macOS, Linux and Windows with a real disk full) and 61b7ff0 (the real hand-off into the launcher in an update file). Left for U1/Gate: the 1.0.0 launcher fixture and the per-version fixture sticks.
 
 - `release.json` types in `crates/common` (not the frozen reader). Fields: version, build date, `min_stick_bytes`, components (id, required or optional, files with path, SHA-256, size), `remove`, `model_replacements`, compatible add-on versions, required filesystem features. Documented in `docs/update-file-format.md` as body content (the envelope stays format 1).
 - `prepstick --apply <file> --stick-root <root>`: check, plan, back up `data/`, extract to `.update/staging/` with hash checks, commit through `.update/journal.json` in the order the updater plan gives, then clean up. A journal left at start is resumed, without needing the update file when staging is complete.

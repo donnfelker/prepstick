@@ -134,6 +134,43 @@ pub fn restore(backup: &Path, data: &Path) -> io::Result<()> {
     }
 }
 
+/// `.update/backup.json`: the backup a run made for one update file, written as soon as
+/// the backup is complete. A run that stops (disk full while extracting) and goes on
+/// later reuses it instead of copying `data/` again. Deleted with the rest of `.update/`
+/// at the end of the update, and when Prep Stick starts (the data may change after).
+pub const MADE_FILE: &str = ".update/backup.json";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Made {
+    body_sha256: String,
+    path: PathBuf,
+}
+
+/// Record that `path` is a complete backup made for the update file with `body_sha256`.
+pub fn record_made(root: &Path, body_sha256: &str, path: &Path) -> io::Result<()> {
+    let json = serde_json::to_vec(&Made {
+        body_sha256: body_sha256.to_string(),
+        path: path.to_path_buf(),
+    })
+    .map_err(io::Error::other)?;
+    crate::journal::write_atomic(&root.join(MADE_FILE), &json)
+}
+
+/// The backup already made for the update file with `body_sha256`, if it is still there.
+pub fn made_for(root: &Path, body_sha256: &str) -> Option<PathBuf> {
+    let m: Made = serde_json::from_slice(&fs::read(root.join(MADE_FILE)).ok()?).ok()?;
+    (m.body_sha256 == body_sha256 && m.path.is_dir()).then_some(m.path)
+}
+
+/// Forget the backup recorded by [`record_made`] (the folder itself stays).
+pub fn forget_made(root: &Path) {
+    match fs::remove_file(root.join(MADE_FILE)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!("could not delete {MADE_FILE}: {e}"),
+    }
+}
+
 /// One `backups/pre-update-*` folder.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct BackupDir {

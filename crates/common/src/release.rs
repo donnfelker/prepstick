@@ -200,7 +200,15 @@ impl Release {
             }
         }
         for p in &self.remove {
-            if !is_safe_path(p) || p.starts_with("data/") || p.starts_with("backups/") {
+            // Compared case-insensitively: exFAT and NTFS fold case.
+            let low = p.to_lowercase();
+            if !is_safe_path(p)
+                || ["data/", "backups/", ".update/"]
+                    .iter()
+                    .any(|d| low.starts_with(d))
+                || low == ".update"
+                || GENERATED_PATHS.iter().any(|g| g.eq_ignore_ascii_case(p))
+            {
                 return bad(format!("unsafe remove path {p:?}"));
             }
         }
@@ -328,6 +336,22 @@ mod tests {
             let mut r = sample();
             r.components[0].files[0].path = bad.into();
             assert!(r.check().is_err(), "{bad}");
+        }
+        // `remove` never names what the launcher writes or what releases never touch.
+        for bad in [
+            "VERSION",
+            "version",
+            "SHA256SUMS",
+            "release.json",
+            ".update/journal.json",
+            ".update",
+            "Data/app.sqlite",
+            "backups/x",
+            "../x",
+        ] {
+            let mut r = sample();
+            r.remove = vec![bad.into()];
+            assert!(r.check().is_err(), "remove {bad}");
         }
         let mut r = sample();
         r.components[0].files.push(ReleaseFile {

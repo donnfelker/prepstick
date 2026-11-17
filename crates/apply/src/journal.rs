@@ -245,6 +245,7 @@ pub fn commit(
         }
     }
     clean_update_dir(root);
+    crate::backup::forget_made(root);
     match fs::remove_file(journal_path(root)) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}

@@ -59,16 +59,21 @@ impl Prepared {
         progress: &ProgressFn,
     ) -> Result<Outcome, ApplyError> {
         let root = &self.root;
-        if let Some(j) = journal::read(root)?
-            && j.staging_complete
-        {
-            // The launcher finishes an earlier commit (`resume`) before preparing.
-            return Err(ApplyError::Damaged(format!(
-                "an earlier update to {} is not finished",
-                j.to
-            )));
+        let left = journal::read(root)?;
+        if let Some(j) = &left {
+            if j.body_sha256 != self.header.body_sha256 {
+                // Another file's update is half done: that file finishes it.
+                return Err(ApplyError::Damaged(format!(
+                    "an earlier update to {} is not finished",
+                    j.to
+                )));
+            }
+            if j.staging_complete {
+                // This file's commit stopped (an I/O error, a full disk): finish it.
+                return self.finish(j.clone(), hooks, progress);
+            }
         }
-        let resuming_in_place = self.journal.as_ref().is_some_and(|j| j.in_place);
+        let resuming_in_place = left.as_ref().is_some_and(|j| j.in_place);
         match plan.case {
             SpaceCase::TooSmall => {
                 return Err(ApplyError::TooSmall {
@@ -99,13 +104,14 @@ impl Prepared {
             });
         }
 
-        // Back up data/.
+        // Back up data/, unless a run that stopped already did for this file.
         let from = self.stick.version.clone().unwrap_or_else(|| "none".into());
         let to = self.release.version.clone();
-        let backup = match (&self.journal, &choices.backup) {
-            (Some(j), _) if j.backup.is_some() => j.backup.clone().map(PathBuf::from),
-            (_, BackupChoice::Skip) => None,
-            (_, BackupChoice::Stick) => backup::back_up(
+        let made = self.backup_made();
+        let backup = match (made, &choices.backup) {
+            (Some(b), _) => Some(b),
+            (None, BackupChoice::Skip) => None,
+            (None, BackupChoice::Stick) => backup::back_up(
                 &root.join("data"),
                 &root.join("backups"),
                 &from,
@@ -122,11 +128,14 @@ impl Prepared {
                     ApplyError::Backup(e)
                 }
             })?,
-            (_, BackupChoice::Folder(dir)) => {
+            (None, BackupChoice::Folder(dir)) => {
                 backup::back_up(&root.join("data"), dir, &from, &to, progress)
                     .map_err(ApplyError::Backup)?
             }
         };
+        if let Some(b) = &backup {
+            backup::record_made(root, &self.header.body_sha256, b)?;
+        }
         hooks.hit(FailPoint::AfterBackup)?;
 
         // Left-out components go first: the user chose to free that room.
@@ -212,6 +221,44 @@ impl Prepared {
             written: plan.writes.len(),
             deleted_update_file: self.file_on_stick && !self.file.exists(),
             addons_out_of_date: self.addon_notices(&new_release),
+        })
+    }
+
+    /// The `data/` backup a stopped run already made for this file, if it is still there.
+    pub fn backup_made(&self) -> Option<PathBuf> {
+        let body = &self.header.body_sha256;
+        journal::read(&self.root)
+            .ok()
+            .flatten()
+            .filter(|j| &j.body_sha256 == body)
+            .and_then(|j| j.backup)
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+            .or_else(|| backup::made_for(&self.root, body))
+    }
+
+    /// Finish this file's commit from a journal with every file staged.
+    fn finish(
+        &self,
+        mut j: Journal,
+        hooks: &Hooks,
+        progress: &ProgressFn,
+    ) -> Result<Outcome, ApplyError> {
+        journal::commit(&self.root, &mut j, hooks, progress)?;
+        after_commit(&self.root, j.from.is_none());
+        progress(Progress::new(Phase::Done, 1, 1));
+        let new_release = fs::read(self.root.join(RELEASE_FILE))
+            .ok()
+            .and_then(|b| Release::parse(&b).ok());
+        Ok(Outcome {
+            version: j.to.clone(),
+            mode: self.mode,
+            backup: j.backup.map(PathBuf::from),
+            written: j.steps.len(),
+            deleted_update_file: j.delete_update_file && !self.file.exists(),
+            addons_out_of_date: new_release
+                .map(|r| self.addon_notices(&r))
+                .unwrap_or_default(),
         })
     }
 
@@ -469,9 +516,11 @@ pub fn stick_addons_out_of_date(root: &Path) -> Vec<AddonNotice> {
         .collect()
 }
 
-/// Remove staged files the plan does not use (left from an older attempt).
-fn prune_staging(staging: &Path, plan: &Plan) {
-    let keep: HashSet<PathBuf> = plan.writes.iter().map(|w| staging.join(&w.path)).collect();
+/// Staged files under `staging` that `plan` does not write (left from an older attempt),
+/// with their sizes.
+pub(crate) fn unused_staged(staging: &Path, writes: &[Write]) -> Vec<(PathBuf, u64)> {
+    let keep: HashSet<PathBuf> = writes.iter().map(|w| staging.join(&w.path)).collect();
+    let mut out = Vec::new();
     let mut stack = vec![staging.to_path_buf()];
     while let Some(d) = stack.pop() {
         let Ok(rd) = fs::read_dir(&d) else { continue };
@@ -480,11 +529,20 @@ fn prune_staging(staging: &Path, plan: &Plan) {
             match e.file_type() {
                 Ok(t) if t.is_dir() => stack.push(p),
                 Ok(_) if !keep.contains(&p) => {
-                    let _ = fs::remove_file(&p);
+                    let n = e.metadata().map_or(0, |m| m.len());
+                    out.push((p, n));
                 }
                 _ => {}
             }
         }
+    }
+    out
+}
+
+/// Remove staged files the plan does not use (left from an older attempt).
+fn prune_staging(staging: &Path, plan: &Plan) {
+    for (p, _) in unused_staged(staging, &plan.writes) {
+        let _ = fs::remove_file(&p);
     }
 }
 

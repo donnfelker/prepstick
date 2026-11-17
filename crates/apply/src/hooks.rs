@@ -26,6 +26,8 @@ pub struct Hooks {
     pub fail_at: Option<FailPoint>,
     /// Fail writes with "disk full" once this many bytes were staged in this run.
     pub disk_full_after: Option<u64>,
+    /// Stop with an I/O error (as a Windows sharing violation would) at this point.
+    pub io_error_at: Option<FailPoint>,
 }
 
 impl Hooks {
@@ -39,6 +41,11 @@ impl Hooks {
     pub fn hit(&self, p: FailPoint) -> Result<(), ApplyError> {
         if self.fail_at == Some(p) {
             return Err(ApplyError::Injected(format!("{p:?}")));
+        }
+        if self.io_error_at == Some(p) {
+            return Err(ApplyError::Io(std::io::Error::other(format!(
+                "injected I/O error at {p:?}"
+            ))));
         }
         Ok(())
     }

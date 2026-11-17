@@ -1134,3 +1134,175 @@ fn disk_image_exfat_and_fat32_vhd() {
     let m = mount(dir.path(), "fat32", "PSFAT", 64);
     on_real_fat32(&m.mount);
 }
+
+#[test]
+fn io_error_mid_commit_is_finished_by_the_next_run() {
+    let mut finished = 0;
+    for i in 0..64 {
+        let fx = fixture();
+        let p = prep(&fx.file, &fx.root);
+        let plan = p.plan(&Choices::default(), &big(&fx.root)).unwrap();
+        let hooks = Hooks {
+            io_error_at: Some(FailPoint::BeforeStep(i)),
+            ..Hooks::default()
+        };
+        match p.run(&plan, &Choices::default(), &big(&fx.root), &hooks, quiet()) {
+            Ok(_) => {
+                assert!(finished >= 9, "every commit step was tried");
+                return;
+            }
+            Err(e) => {
+                assert!(matches!(e, ApplyError::Io(_)), "{e}");
+                assert!(e.can_retry());
+            }
+        }
+        // Update again on the same screen: the same Prepared and plan finish the commit.
+        let out = p
+            .run(
+                &plan,
+                &Choices::default(),
+                &big(&fx.root),
+                &Hooks::default(),
+                quiet(),
+            )
+            .unwrap();
+        assert_eq!(out.version, "1.1.0");
+        assert_eq!(
+            out.backup.as_deref(),
+            Some(fx.root.join("backups/pre-update-1.0.0-1.1.0").as_path())
+        );
+        assert_updated(&fx.root);
+        assert_eq!(fs::read_dir(fx.root.join("backups")).unwrap().count(), 1);
+        finished += 1;
+    }
+    panic!("never got past the commit");
+}
+
+#[test]
+fn another_files_unfinished_update_is_refused() {
+    let fx = fixture();
+    let p = prep(&fx.file, &fx.root);
+    let plan = p.plan(&Choices::default(), &big(&fx.root)).unwrap();
+    let e = p
+        .run(
+            &plan,
+            &Choices::default(),
+            &big(&fx.root),
+            &Hooks::fail_at(FailPoint::BeforeStep(1)),
+            quiet(),
+        )
+        .unwrap_err();
+    assert!(matches!(e, ApplyError::Injected(_)));
+    let mut j = journal::read(&fx.root).unwrap().unwrap();
+    j.body_sha256 = "0".repeat(64);
+    journal::write(&fx.root, &j).unwrap();
+    let e = p
+        .run(
+            &plan,
+            &Choices::default(),
+            &big(&fx.root),
+            &Hooks::default(),
+            quiet(),
+        )
+        .unwrap_err();
+    assert!(matches!(e, ApplyError::Damaged(_)), "{e}");
+}
+
+#[test]
+fn disk_full_mid_extract_makes_one_backup() {
+    let fx = fixture();
+    let hooks = Hooks {
+        disk_full_after: Some(30_000),
+        ..Hooks::default()
+    };
+    let p = prep(&fx.file, &fx.root);
+    let plan = p.plan(&Choices::default(), &big(&fx.root)).unwrap();
+    assert!(plan.backup_bytes > 0);
+    let e = p
+        .run(&plan, &Choices::default(), &big(&fx.root), &hooks, quiet())
+        .unwrap_err();
+    assert!(matches!(e, ApplyError::OutOfSpace { .. }), "{e}");
+    // The next plan needs no room for a second backup, on the same Prepared or a new one.
+    assert_eq!(
+        p.backup_made(),
+        Some(fx.root.join("backups/pre-update-1.0.0-1.1.0"))
+    );
+    let again = prep(&fx.file, &fx.root);
+    let plan = again.plan(&Choices::default(), &big(&fx.root)).unwrap();
+    assert_eq!(plan.backup_bytes, 0);
+    let out = again
+        .run(
+            &plan,
+            &Choices::default(),
+            &big(&fx.root),
+            &Hooks::default(),
+            quiet(),
+        )
+        .unwrap();
+    assert_updated(&fx.root);
+    let backups: Vec<_> = fs::read_dir(fx.root.join("backups"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(backups, vec!["pre-update-1.0.0-1.1.0"]);
+    assert_eq!(
+        out.backup.unwrap(),
+        fx.root.join("backups/pre-update-1.0.0-1.1.0")
+    );
+    // The record went with .update/.
+    assert!(!fx.root.join(prepstick_apply::backup::MADE_FILE).exists());
+}
+
+#[test]
+fn kept_add_on_whose_file_the_release_removes_is_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("stick");
+    let mut old = old_files();
+    old.push(opt("maps/region-nc.pmtiles", vec![8u8; 5000], "map-nc"));
+    old.push(opt("maps/region-nc.gazetteer", vec![9u8; 500], "map-nc"));
+    old.push(opt("maps/region-sc.pmtiles", vec![7u8; 500], "map-sc"));
+    make_stick(&root, "1.0.0", &old);
+    let mut s = new_spec();
+    // map-nc loses one file; map-sc loses its only file.
+    s.remove = vec![
+        "models/old.gguf",
+        "maps/region-nc.gazetteer",
+        "maps/region-sc.pmtiles",
+    ];
+    let file = build(dir.path(), &s);
+    apply(
+        &file,
+        &root,
+        &big(&root),
+        &Choices::default(),
+        &Hooks::default(),
+    )
+    .unwrap();
+    assert!(root.join("maps/region-nc.pmtiles").exists());
+    assert!(!root.join("maps/region-nc.gazetteer").exists());
+    assert!(!root.join("maps/region-sc.pmtiles").exists());
+    let r =
+        prepstick_common::Release::parse(&fs::read(root.join("release.json")).unwrap()).unwrap();
+    let nc = r.component("map-nc").unwrap();
+    assert_eq!(nc.files.len(), 1);
+    assert!(r.component("map-sc").is_none());
+    assert_sums_ok(&root);
+}
+
+#[test]
+fn unused_staged_files_count_as_free_room() {
+    let fx = fixture();
+    let p = prep(&fx.file, &fx.root);
+    let need = p.plan(&Choices::default(), &big(&fx.root)).unwrap().need;
+    // 1 MB staged by an attempt with another file.
+    let stale = fx.root.join(".update/staging/models/other.gguf");
+    fs::create_dir_all(stale.parent().unwrap()).unwrap();
+    fs::write(&stale, vec![0u8; 1_000_000]).unwrap();
+    let v = vol_with_free(&fx.root, need.saturating_sub(500_000));
+    let plan = p.plan(&Choices::default(), &v).unwrap();
+    assert_eq!(plan.case, SpaceCase::Enough, "{plan:?}");
+    p.run(&plan, &Choices::default(), &v, &Hooks::default(), quiet())
+        .unwrap();
+    assert_updated(&fx.root);
+}

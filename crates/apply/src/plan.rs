@@ -256,11 +256,20 @@ impl Prepared {
         } else {
             Vec::new()
         };
+        // A kept component loses the files `remove` deletes, and goes when it has none left,
+        // so the new release.json and SHA256SUMS name only files that stay.
+        let removed: BTreeSet<String> = deletes_after.iter().map(|p| p.to_lowercase()).collect();
         let keep_components: Vec<Component> = stick_comps
             .iter()
             .filter(|c| !release_ids.contains(c.id.as_str()) && !left_out(&c.id))
             .filter(|c| !full || !c.required)
-            .cloned()
+            .filter_map(|c| {
+                let mut c = c.clone();
+                let had = c.files.len();
+                c.files
+                    .retain(|f| !removed.contains(&f.path.to_lowercase()));
+                (had == 0 || !c.files.is_empty()).then_some(c)
+            })
             .collect();
 
         // Filesystem.
@@ -274,8 +283,11 @@ impl Prepared {
         }
 
         // Space.
+        // A backup a stopped run made for this file is reused, so it needs no new room.
         let backup_bytes = match &choices.backup {
-            BackupChoice::Stick => backup::dir_size(&root.join("data"), info.cluster).0,
+            BackupChoice::Stick if self.backup_made().is_none() => {
+                backup::dir_size(&root.join("data"), info.cluster).0
+            }
             _ => 0,
         };
         let sum_bytes = |paths: &mut dyn Iterator<Item = &String>| -> u64 {
@@ -292,7 +304,13 @@ impl Prepared {
                 .unwrap_or_else(|| margin(info.total));
         let n = |w: &Write| if w.staged { 0 } else { info.on_disk(w.bytes) };
         let o = |w: &Write| w.old_bytes.map_or(0, |b| info.on_disk(b));
-        let available = info.free + freed_now;
+        // Staged files from an older attempt that this plan does not use: `run` deletes
+        // them before it writes anything.
+        let freed_staging: u64 = crate::run::unused_staged(&staging, &writes)
+            .iter()
+            .map(|(_, n)| info.on_disk(*n))
+            .sum();
+        let available = info.free + freed_now + freed_staging;
         let need_enough = |backup: u64| fixed + backup + writes.iter().map(n).sum::<u64>();
         let min = self
             .header

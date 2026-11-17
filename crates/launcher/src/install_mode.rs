@@ -93,6 +93,53 @@ pub fn wanted(cli: &Cli) -> Option<PathBuf> {
     newest_full(&beside_dirs(&exe))
 }
 
+/// macOS runs a downloaded app that is still in quarantine from a random read-only
+/// copy (App Translocation), so the update file beside it can't be seen.
+pub fn translocated(exe: &Path) -> bool {
+    exe.to_string_lossy().contains("/AppTranslocation/")
+}
+
+/// What to do when started outside a stick from a translocated copy, with nothing beside
+/// it: say how to move the files, rather than "no stick found".
+pub fn wanted_moved(cli: &Cli) -> bool {
+    if cli.stick_root.is_some() || std::env::var_os(prepstick_common::paths::ROOT_ENV).is_some() {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    translocated(&exe)
+        && exe
+            .parent()
+            .is_some_and(|d| StickPaths::find_upward(d).is_none())
+}
+
+/// The message for [`wanted_moved`].
+pub const MSG_MOVED: &str = "macOS opened this app from a hidden copy, so it can't see the Prep Stick file you downloaded with it. In Finder, make a new folder, drag Prep Stick Maker.app and the Prep Stick file into it, then open the app from that folder.";
+
+/// The Install screen with only [`MSG_MOVED`] and a Close button.
+pub async fn run_moved(cli: Cli) -> anyhow::Result<()> {
+    logging::init(&std::env::temp_dir().join("prepstick-logs"), &cli.log_level);
+    tracing::info!("started from a translocated copy");
+    let mut screen = Screen::start(ScreenState {
+        screen: "install".into(),
+        phase: "moved".into(),
+        message: Some(MSG_MOVED.into()),
+        theme: "dark".into(),
+        ..ScreenState::default()
+    })
+    .await
+    .context("starting the Install screen")?;
+    updates::show(&screen.url, cli.no_browser);
+    if cli.no_browser {
+        println!("Open the Install screen at {}", screen.url);
+    }
+    while !matches!(next(&mut screen).await, Action::Quit) {}
+    screen.handle().update(|s| s.phase = "closed".into());
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    Ok(())
+}
+
 /// One drive on the Install screen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Drive {
@@ -131,6 +178,24 @@ pub fn assess(mount: &Path, name: &str, info: &VolumeInfo, header: &Header) -> D
     }
 }
 
+/// The volume this computer runs from: `/` on macOS and Linux, the system drive
+/// (`C:\` as a rule) on Windows. Never offered.
+fn system_root() -> PathBuf {
+    if cfg!(windows) {
+        let d = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        PathBuf::from(format!("{}\\", d.trim_end_matches('\\')))
+    } else {
+        PathBuf::from("/")
+    }
+}
+
+/// A drive the Install screen lists: removable, writable, and not the system volume.
+/// On Windows a USB drive's mount point is a root (`E:\`) too, so the test is the
+/// system volume, not "has no parent".
+fn offered(mount: &Path, removable: bool, read_only: bool, system: &Path) -> bool {
+    removable && !read_only && mount != system
+}
+
 /// The removable, writable drives, each checked for `header`.
 fn list_drives(header: &Header) -> Vec<Drive> {
     let disks = match sysinfo::Disks::new_with_refreshed_list() {
@@ -140,10 +205,11 @@ fn list_drives(header: &Header) -> Vec<Drive> {
             return Vec::new();
         }
     };
+    let system = system_root();
     let mut out: Vec<Drive> = Vec::new();
     for d in disks.iter() {
         let mount = d.mount_point();
-        if !d.is_removable() || d.is_read_only() || mount.parent().is_none() {
+        if !offered(mount, d.is_removable(), d.is_read_only(), &system) {
             continue;
         }
         if out.iter().any(|x| Path::new(&x.mount) == mount) {
@@ -235,6 +301,11 @@ async fn next(screen: &mut Screen) -> Action {
     }
 }
 
+/// The drive went away (pulled out) or can't be read.
+const DRIVE_GONE: &str = "Prep Stick can't read the drive. If it was unplugged, plug it back in, go back to the drives and pick it again. The install goes on from where it stopped.";
+/// The work stopped for a reason of this program's own.
+const STOPPED: &str = "The install stopped. Go back to the drives and pick the drive again to go on from where it stopped.";
+
 fn failed(handle: &ScreenHandle, message: String) {
     handle.update(|s| {
         s.phase = "failed".into();
@@ -297,6 +368,8 @@ pub async fn run_screen(cli: Cli, file: PathBuf) -> anyhow::Result<()> {
                     s.target = None;
                     s.plan = None;
                     s.progress = None;
+                    s.total_bytes = Some(header.min_stick_bytes);
+                    s.free_bytes = None;
                 });
                 list = drives(&header).await;
                 handle.update(|s| s.drives = to_json(&list));
@@ -315,6 +388,9 @@ pub async fn run_screen(cli: Cli, file: PathBuf) -> anyhow::Result<()> {
                             s.phase = "drives".into();
                             s.target = None;
                             s.plan = None;
+                            s.progress = None;
+                            s.total_bytes = Some(header.min_stick_bytes);
+                            s.free_bytes = None;
                         });
                         list = drives(&header).await;
                         handle.update(|s| s.drives = to_json(&list));
@@ -370,13 +446,25 @@ async fn install_onto(
         failed(&handle, r.user_message());
         return wait_after_failure(screen).await;
     }
+    if let Err(e) = install::clear_other_install(root, header) {
+        tracing::warn!("could not clear a stopped install: {e}");
+        failed(&handle, DRIVE_GONE.into());
+        return wait_after_failure(screen).await;
+    }
     let (f, r, p, k) = (
         file.to_path_buf(),
         root.to_path_buf(),
         progress.clone(),
         keys.clone(),
     );
-    let prepared = tokio::task::spawn_blocking(move || prepare(&f, &r, &k, &*p)).await?;
+    let prepared = match tokio::task::spawn_blocking(move || prepare(&f, &r, &k, &*p)).await {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::error!("checking the file stopped: {e}");
+            failed(&handle, STOPPED.into());
+            return wait_after_failure(screen).await;
+        }
+    };
     let prepared = match prepared {
         Ok(p) if p.mode != Mode::Install => {
             failed(
@@ -400,7 +488,14 @@ async fn install_onto(
     };
     let mut choices = Choices::default();
     loop {
-        let plan = show_plan_on(&handle, &prepared, &choices, false, &*vol)?;
+        let plan = match show_plan_on(&handle, &prepared, &choices, false, &*vol) {
+            Ok(plan) => plan,
+            Err(e) => {
+                tracing::warn!("could not read the drive: {e:#}");
+                failed(&handle, DRIVE_GONE.into());
+                return wait_after_failure(screen).await;
+            }
+        };
         match next(screen).await {
             Action::Quit => return Ok(Flow::Quit),
             Action::Back | Action::Refresh => return Ok(Flow::Drives),
@@ -420,11 +515,19 @@ async fn install_onto(
                     progress.clone(),
                     vol.clone(),
                 );
-                let result = tokio::task::spawn_blocking(move || {
+                let result = match tokio::task::spawn_blocking(move || {
                     let plan = pr.plan(&ch, &*v)?;
                     pr.run(&plan, &ch, &*v, &Hooks::default(), &*p)
                 })
-                .await?;
+                .await
+                {
+                    Ok(r) => r,
+                    Err(e) => {
+                        tracing::error!("the install stopped: {e}");
+                        failed(&handle, STOPPED.into());
+                        return wait_after_failure(screen).await;
+                    }
+                };
                 match result {
                     Ok(outcome) => {
                         tracing::info!(version = outcome.version, root = %root.display(), "installed");
@@ -500,6 +603,35 @@ mod tests {
                 PathBuf::from("/Users/me/Downloads"),
             ]
         );
+    }
+
+    #[test]
+    fn lists_usb_drives_but_not_the_system_volume() {
+        let unix = Path::new("/");
+        assert!(!offered(Path::new("/"), true, false, unix));
+        assert!(offered(Path::new("/Volumes/USB"), true, false, unix));
+        assert!(offered(Path::new("/media/me/USB"), true, false, unix));
+        assert!(!offered(Path::new("/Volumes/USB"), false, false, unix));
+        assert!(!offered(Path::new("/Volumes/USB"), true, true, unix));
+        if cfg!(windows) {
+            let win = Path::new("C:\\");
+            assert!(offered(Path::new("E:\\"), true, false, win));
+            assert!(!offered(Path::new("C:\\"), true, false, win));
+            assert_eq!(system_root().parent(), None);
+        } else {
+            assert_eq!(system_root(), PathBuf::from("/"));
+        }
+    }
+
+    #[test]
+    fn knows_a_translocated_mac_app() {
+        assert!(translocated(Path::new(
+            "/private/var/folders/x/T/AppTranslocation/ABC/d/Prep Stick Maker.app/Contents/MacOS/prepstick"
+        )));
+        assert!(!translocated(Path::new(
+            "/Users/me/Prep Stick/Prep Stick Maker.app/Contents/MacOS/prepstick"
+        )));
+        assert!(!MSG_MOVED.contains('\u{2014}') && !MSG_MOVED.contains('\u{2013}'));
     }
 
     fn header(version: &str, kind: Kind, min: u64) -> Header {
@@ -703,6 +835,60 @@ mod tests {
             "1.2.0\n2026-12-01\n"
         );
         assert!(root.join("README.txt").is_file() && root.join("data").is_dir());
+    }
+
+    /// A drive that answers once, then is pulled out.
+    struct Pulled(FakeVolume, std::sync::atomic::AtomicUsize);
+    impl Volume for Pulled {
+        fn info(&self, path: &Path) -> std::io::Result<VolumeInfo> {
+            if self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "gone"));
+            }
+            self.0.info(path)
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pulled_drive_shows_a_message_and_goes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = full_file(dir.path());
+        let root = dir.path().join("DRIVE");
+        std::fs::create_dir_all(&root).unwrap();
+        let header = UpdateFile::open(&file).unwrap().header;
+        let mut screen = Screen::start(ScreenState::default()).await.unwrap();
+        let handle = screen.handle();
+        let base = screen.url.split("/?").next().unwrap().to_string();
+        let token = screen.url.split("t=").nth(1).unwrap().to_string();
+        let vol: Arc<dyn Volume> = Arc::new(Pulled(
+            FakeVolume::new(&root, 64_000_000_000),
+            Default::default(),
+        ));
+        let keys = Arc::new(prepstick_update::test_keys::keys(&[1], &[1]));
+        let h = handle.clone();
+        let run = install_onto(&mut screen, &file, &root, &header, keys, vol);
+        let back = async move {
+            for _ in 0..200 {
+                let mut phase = String::new();
+                h.update(|s| phase = s.phase.clone());
+                if phase == "failed" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            reqwest::Client::new()
+                .post(format!("{base}/api/action"))
+                .header("x-prepstick-token", &token)
+                .header("origin", &base)
+                .json(&serde_json::json!({"action": "back"}))
+                .send()
+                .await
+                .unwrap();
+        };
+        let (flow, ()) = tokio::join!(run, back);
+        assert_eq!(flow.unwrap(), Flow::Drives);
+        let mut msg = None;
+        handle.update(|s| msg = s.message.clone());
+        assert_eq!(msg.as_deref(), Some(DRIVE_GONE));
     }
 
     #[tokio::test(flavor = "multi_thread")]

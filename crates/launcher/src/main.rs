@@ -48,6 +48,8 @@ fn main() -> ExitCode {
         runtime.block_on(apply_mode::run(cli))
     } else if let Some(file) = install_mode::wanted(&cli) {
         runtime.block_on(install_mode::run_screen(cli, file))
+    } else if install_mode::wanted_moved(&cli) {
+        runtime.block_on(install_mode::run_moved(cli))
     } else {
         runtime.block_on(app::run(cli))
     };

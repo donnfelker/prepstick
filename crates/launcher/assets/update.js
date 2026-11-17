@@ -295,6 +295,13 @@
         acts.appendChild(button("secondary", "Close", function () { post({ action: "quit" }); }));
         main.appendChild(acts);
         break;
+      case "moved":
+        label.textContent = "Install // Move the files";
+        h1.textContent = "Make a Prep Stick";
+        main.appendChild(notice("caution", "Caution // Can't see the file", s.message));
+        acts.appendChild(button("secondary", "Close", function () { post({ action: "quit" }); }));
+        main.appendChild(acts);
+        break;
       case "drives":
         label.textContent = "Install // Pick a drive";
         h1.textContent = "Make a Prep Stick";

@@ -14,6 +14,7 @@
 //! | `medlineplus` | health topics (bulk XML) and medical tests | public-domain, credit line |
 //! | `dailymed` | FDA labels for `data/common-drugs.txt` (openFDA) | public-domain |
 //! | `wikimed`, `wikipedia` | Kiwix ZIM file given with `--zim` | CC-BY-SA-4.0 |
+//! | `gutenberg` | pre-1931 books in `data/self-reliance-books.json`, for the `self-reliance` pack | public-domain |
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -22,7 +23,7 @@ use anyhow::{Result, bail};
 
 use crate::http::Http;
 use crate::pack::PackWriter;
-use crate::{dailymed, gov, medlineplus, sources, zim};
+use crate::{dailymed, gov, gutenberg, medlineplus, sources, zim};
 
 pub const SOURCES: &[&str] = &[
     "army",
@@ -36,6 +37,7 @@ pub const SOURCES: &[&str] = &[
     "dailymed",
     "wikimed",
     "wikipedia",
+    "gutenberg",
 ];
 
 pub struct FetchArgs {
@@ -69,7 +71,17 @@ pub fn fetch(a: &FetchArgs) -> Result<()> {
             SOURCES.join(", ")
         );
     }
-    let mut http = Http::new(&a.work.join("cache"), Duration::from_millis(600))?;
+    if a.source == "gutenberg" && a.pack != gutenberg::PACK {
+        bail!(
+            "gutenberg books go in the {} pack (--pack {} --pack-name \"{}\"); its citations are marked historical by that id",
+            gutenberg::PACK,
+            gutenberg::PACK,
+            gutenberg::PACK_NAME
+        );
+    }
+    // Project Gutenberg asks for a low request rate: two seconds between books.
+    let delay = if a.source == "gutenberg" { 2_000 } else { 600 };
+    let mut http = Http::new(&a.work.join("cache"), Duration::from_millis(delay))?;
     let mut w = PackWriter::open(&a.out, &a.pack, &a.pack_name, &a.date, &a.source)?;
     w.keep_images = !a.no_images;
     match a.source.as_str() {
@@ -85,6 +97,7 @@ pub fn fetch(a: &FetchArgs) -> Result<()> {
             medlineplus::lab_tests(&mut http, &mut w)?;
         }
         "dailymed" => dailymed::fetch(&mut http, &mut w)?,
+        "gutenberg" => gutenberg::fetch(&mut http, &mut w)?,
         "wikimed" | "wikipedia" => {
             let Some(z) = &a.zim else {
                 bail!(

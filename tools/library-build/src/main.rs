@@ -32,6 +32,7 @@ mod dailymed;
 mod embed;
 mod fetch;
 mod gov;
+mod gutenberg;
 mod html;
 mod http;
 mod medlineplus;
@@ -84,7 +85,8 @@ enum Command {
     },
     /// Fetch an upstream source into a pack folder.
     Fetch {
-        /// army, fema, usda, ready-gov, epa, cdc, first-aid, medlineplus, dailymed, wikimed, wikipedia.
+        /// army, fema, usda, ready-gov, epa, cdc, first-aid, medlineplus, dailymed, wikimed, wikipedia,
+        /// gutenberg (the self-reliance pack: --pack self-reliance).
         source: String,
         /// Pack folder to write into (several sources can share one pack).
         #[arg(long)]

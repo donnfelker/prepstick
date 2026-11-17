@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "notes": "Source list for the self-reliance pack (library-build fetch gutenberg). Every book was published before 1931, so it is public domain in the United States; year is the year of the edition transcribed, read from its title page or copyright line. Texts come from the Project Gutenberg mirror at gutenberg.pglaf.org; the fetcher removes the Project Gutenberg header, license, and every mention of the name, as paragraph 1.E.2 of their license requires for redistribution without the trademark. Books left out on purpose are listed in left_out. Rules: docs/decisions/2026-11-16-self-reliance-book-pack.md.",
+  "books": [
+    { "gutenberg_id": 4509, "title": "Three Acres and Liberty", "author": "Bolton Hall", "year": 1918, "topic": "Farming" },
+    { "gutenberg_id": 4924, "title": "Dry-Farming: A System of Agriculture for Countries under a Low Rainfall", "short": "Dry-Farming", "author": "John A. Widtsoe", "year": 1920, "topic": "Farming" },
+    { "gutenberg_id": 16900, "title": "The First Book of Farming", "author": "Charles L. Goodrich", "year": 1905, "topic": "Farming" },
+    { "gutenberg_id": 26313, "title": "The Young Farmer: Some Things He Should Know", "short": "The Young Farmer", "author": "Thomas Forsyth Hunt", "year": 1913, "topic": "Farming" },
+    { "gutenberg_id": 48753, "title": "Ten Acres Enough", "author": "Edmund Morris", "year": 1864, "topic": "Farming" },
+    { "gutenberg_id": 19448, "title": "Talks on Manures", "author": "Joseph Harris", "year": 1883, "topic": "Farming" },
+    { "gutenberg_id": 23682, "title": "Crops and Methods for Soil Improvement", "author": "Alva Agee", "year": 1912, "topic": "Farming" },
+    { "gutenberg_id": 4525, "title": "The Farm That Won't Wear Out", "author": "Cyril G. Hopkins", "year": 1913, "topic": "Farming" },
+    { "gutenberg_id": 39791, "title": "Farm Mechanics: Machinery and Its Use to Save Hand Labor on the Farm", "short": "Farm Mechanics", "author": "Herbert A. Shearer", "year": 1918, "topic": "Farming" },
+
+    { "gutenberg_id": 7123, "title": "Home Vegetable Gardening", "author": "F. F. Rockwell", "year": 1911, "topic": "Gardening" },
+    { "gutenberg_id": 9550, "title": "Manual of Gardening (Second Edition)", "short": "Manual of Gardening", "author": "L. H. Bailey", "year": 1910, "topic": "Gardening" },
+    { "gutenberg_id": 34602, "title": "The Practical Garden-Book", "author": "Charles Elias Hunn and L. H. Bailey", "year": 1900, "topic": "Gardening" },
+    { "gutenberg_id": 46052, "title": "A-B-C of Vegetable Gardening", "author": "Eben E. Rexford", "year": 1916, "topic": "Gardening" },
+    { "gutenberg_id": 21414, "title": "Culinary Herbs: Their Cultivation, Harvesting, Curing and Uses", "short": "Culinary Herbs", "author": "M. G. Kains", "year": 1912, "topic": "Gardening" },
+    { "gutenberg_id": 38024, "title": "Dwarf Fruit Trees", "author": "F. A. Waugh", "year": 1906, "topic": "Gardening" },
+    { "gutenberg_id": 36064, "title": "Farm Gardening with Hints on Cheap Manuring", "short": "Farm Gardening", "author": "Johnson & Stokes", "year": 1898, "topic": "Gardening" },
+
+    { "gutenberg_id": 30441, "title": "Canned Fruit, Preserves, and Jellies: Household Methods of Preparation", "short": "Canned Fruit, Preserves, and Jellies", "author": "Maria Parloa", "year": 1917, "topic": "Food storage" },
+    { "gutenberg_id": 48722, "title": "Making Fermented Pickles", "author": "Edwin LeFevre", "year": 1924, "topic": "Food storage" },
+    { "gutenberg_id": 40318, "title": "The Book of Cheese", "author": "Charles Thom and W. W. Fisk", "year": 1918, "topic": "Food storage" },
+    { "gutenberg_id": 45754, "title": "ABC Butter Making: A Hand-Book for the Beginner", "short": "ABC Butter Making", "author": "Frederick S. Burch", "year": 1888, "topic": "Food storage" },
+
+    { "gutenberg_id": 20763, "title": "Carpentry for Boys", "author": "James Slough Zerbe", "year": 1914, "topic": "Carpentry" },
+    { "gutenberg_id": 41668, "title": "Rustic Carpentry", "author": "Paul N. Hasluck (editor)", "year": 1907, "topic": "Carpentry" },
+    { "gutenberg_id": 43604, "title": "Wood-working for Beginners: A Manual for Amateurs", "short": "Wood-working for Beginners", "author": "Charles G. Wheeler", "year": 1899, "topic": "Carpentry" },
+    { "gutenberg_id": 43574, "title": "Carpentry and Woodwork", "author": "Edwin W. Foster", "year": 1911, "topic": "Carpentry" },
+    { "gutenberg_id": 58452, "title": "Fences, Gates and Bridges: A Practical Manual", "short": "Fences, Gates and Bridges", "author": "George A. Martin (editor)", "year": 1892, "topic": "Carpentry" },
+
+    { "gutenberg_id": 59379, "title": "Plain Concrete for Farm Use", "author": "T. A. H. Miller", "year": 1922, "topic": "Masonry" },
+    { "gutenberg_id": 62312, "title": "Concrete Construction for the Home and the Farm", "author": "Atlas Portland Cement Company", "year": 1916, "topic": "Masonry" },
+    { "gutenberg_id": 48360, "title": "Chimneys and Fireplaces", "author": "A. M. Daniels", "year": 1922, "topic": "Masonry" },
+
+    { "gutenberg_id": 53854, "title": "Forge Work", "author": "William L. Ilgen", "year": 1912, "topic": "Blacksmithing" },
+    { "gutenberg_id": 45004, "title": "Working in Metals", "author": "Charles Conrad Sleffel", "year": 1911, "topic": "Blacksmithing" },
+    { "gutenberg_id": 49077, "title": "The Art of Horse-Shoeing: A Manual for Farriers", "short": "The Art of Horse-Shoeing", "author": "William Hunting", "year": 1895, "topic": "Blacksmithing" },
+
+    { "gutenberg_id": 13510, "title": "Knots, Splices and Rope Work", "author": "A. Hyatt Verrill", "year": 1917, "topic": "Knots" },
+    { "gutenberg_id": 56585, "title": "The Use of Ropes and Tackle", "author": "Homer J. Dana and W. A. Pearl", "year": 1922, "topic": "Knots" },
+    { "gutenberg_id": 30983, "title": "Knots, Bends, Splices", "author": "Captain Jutsum", "year": 1914, "topic": "Knots" },
+
+    { "gutenberg_id": 24579, "title": "Woodcraft", "author": "George Washington Sears (Nessmuk)", "year": 1884, "topic": "Woodcraft" },
+    { "gutenberg_id": 44215, "title": "The Book of Camp-Lore and Woodcraft", "short": "Camp-Lore and Woodcraft", "author": "Daniel Carter Beard", "year": 1920, "topic": "Woodcraft" },
+    { "gutenberg_id": 32950, "title": "Camp and Trail", "author": "Stewart Edward White", "year": 1907, "topic": "Woodcraft" },
+    { "gutenberg_id": 34773, "title": "Woodcraft", "short": "Woodcraft (Kreps)", "author": "Elmer Harry Kreps", "year": 1919, "topic": "Woodcraft" },
+    { "gutenberg_id": 17575, "title": "How to Camp Out", "author": "John M. Gould", "year": 1877, "topic": "Woodcraft" },
+    { "gutenberg_id": 44720, "title": "Packing and Portaging", "author": "Dillon Wallace", "year": 1912, "topic": "Woodcraft" },
+    { "gutenberg_id": 28255, "title": "Shelters, Shacks and Shanties", "author": "Daniel Carter Beard", "year": 1914, "topic": "Woodcraft" },
+
+    { "gutenberg_id": 13254, "title": "The Dollar Hen", "author": "Milo Hastings", "year": 1911, "topic": "Animal care" },
+    { "gutenberg_id": 44472, "title": "Making a Poultry House", "author": "Mary Roberts Conover", "year": 1912, "topic": "Animal care" },
+    { "gutenberg_id": 33074, "title": "The Pig: Breeding, Rearing, and Marketing", "short": "The Pig", "author": "Sanders Spencer", "year": 1919, "topic": "Animal care" },
+    { "gutenberg_id": 33084, "title": "Practical Angora Goat Raising", "author": "C. P. Bailey & Sons Company", "year": 1905, "topic": "Animal care" },
+    { "gutenberg_id": 34376, "title": "Our Domestic Birds: Elementary Lessons in Aviculture", "short": "Our Domestic Birds", "author": "John H. Robinson", "year": 1913, "topic": "Animal care" },
+    { "gutenberg_id": 38606, "title": "Poultry: A Practical Guide", "short": "Poultry", "author": "Hugh Piper", "year": 1877, "topic": "Animal care" },
+    { "gutenberg_id": 70169, "title": "Harness Making", "author": "Paul N. Hasluck (editor)", "year": 1904, "topic": "Animal care" },
+
+    { "gutenberg_id": 24583, "title": "Langstroth on the Hive and the Honey-Bee: A Bee Keeper's Manual", "short": "Langstroth on the Hive and the Honey-Bee", "author": "L. L. Langstroth", "year": 1853, "topic": "Beekeeping" },
+    { "gutenberg_id": 48547, "title": "Bees (Farmers' Bulletin 447)", "short": "Bees", "author": "E. F. Phillips", "year": 1911, "topic": "Beekeeping" },
+    { "gutenberg_id": 59630, "title": "Comb Honey (Farmers' Bulletin 503)", "short": "Comb Honey", "author": "George S. Demuth", "year": 1912, "topic": "Beekeeping" },
+    { "gutenberg_id": 59485, "title": "Wintering Bees in Cellars", "author": "E. F. Phillips and George S. Demuth", "year": 1918, "topic": "Beekeeping" },
+    { "gutenberg_id": 68157, "title": "Manual of the Apiary", "author": "A. J. Cook", "year": 1879, "topic": "Beekeeping" },
+
+    { "gutenberg_id": 34114, "title": "Soap-Making Manual", "author": "E. G. Thomssen", "year": 1922, "topic": "Soap" },
+
+    { "gutenberg_id": 32863, "title": "Cottage Economy", "author": "William Cobbett", "year": 1833, "topic": "Household" },
+    { "gutenberg_id": 6598, "title": "The American Woman's Home", "author": "Catharine E. Beecher and Harriet Beecher Stowe", "year": 1869, "topic": "Household" },
+    { "gutenberg_id": 50846, "title": "Mechanics of the Household", "author": "E. S. Keene", "year": 1918, "topic": "Household" },
+    { "gutenberg_id": 44732, "title": "Housekeeping", "author": "Elizabeth Hale Gilman", "year": 1911, "topic": "Household" },
+    { "gutenberg_id": 38681, "title": "Practical Basketry", "author": "Anna A. Gill", "year": 1916, "topic": "Household" },
+    { "gutenberg_id": 31630, "title": "Hand-Loom Weaving", "author": "Mattie Phipps Todd", "year": 1902, "topic": "Household" },
+    { "gutenberg_id": 50079, "title": "A Book on Vegetable Dyes", "author": "Ethel M. Mairet", "year": 1916, "topic": "Household" },
+    { "gutenberg_id": 21534, "title": "Textiles and Clothing", "author": "Kate Heintz Watson", "year": 1907, "topic": "Household" }
+  ],
+  "left_out": [
+    { "gutenberg_id": 21531, "title": "Woodwork Joints", "why": "this edition carries pictures dated 1929 and has no edition date, so it may have been published after 1930" },
+    { "gutenberg_id": 13775, "title": "Every Step in Canning: The Cold-Pack Method", "why": "teaches water-bath canning of vegetables and meat, which current guidance says can cause botulism; the USDA guide in Essentials covers canning" },
+    { "gutenberg_id": 34607, "title": "Woodcraft and Camping", "why": "a 1963 edited Dover edition, not a pre-1931 text; the 1884 Woodcraft (24579) is used instead" },
+    { "gutenberg_id": 48546, "title": "Bee Keeping (Farmers' Bulletin 59)", "why": "superseded by Bees (Farmers' Bulletin 447), which is included" },
+    { "gutenberg_id": 26903, "title": "Determining the Age of Cattle by the Teeth", "why": "the text is a few captions; the book is its pictures" },
+    { "gutenberg_id": 39869, "title": "Farming with Dynamite", "why": "explosives" },
+    { "gutenberg_id": 46377, "title": "A Practical Handbook on the Distillation of Alcohol from Farm Products", "why": "distilling (methanol and fire hazards)" },
+    { "gutenberg_id": 58495, "title": "Secrets of Meat Curing and Sausage Making", "why": "a seller's guide built around its own curing chemicals" },
+    { "gutenberg_id": 41938, "title": "Principles and Practice of Fur Dressing and Fur Dyeing", "why": "uses arsenic and other poisons" },
+    { "gutenberg_id": 4342, "title": "Organic Gardener's Composting", "why": "a modern book posted with the author's permission, not pre-1931" },
+    { "gutenberg_id": 4512, "title": "Gardening Without Irrigation", "why": "a modern book posted with the author's permission, not pre-1931" }
+  ]
+}

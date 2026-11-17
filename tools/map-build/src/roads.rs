@@ -81,6 +81,60 @@ pub fn parse_way(line: &str) -> Option<(Tags, Nodes)> {
     Some((tags, nodes))
 }
 
+/// The whole step: highway ways from `pbf` (osmium, through files in `work`), the
+/// graph built and written to `out` through a `.part` file. Shared by the topo
+/// regions and the region add-ons.
+pub fn build_file(
+    pbf: &Path,
+    work: &Path,
+    bounds: [f64; 4],
+    out: &Path,
+) -> anyhow::Result<BuildStats> {
+    let ways = work.join("roads.osm.pbf");
+    crate::run(
+        std::process::Command::new("osmium")
+            .args(["tags-filter", "--overwrite", "-o"])
+            .arg(&ways)
+            .arg(pbf)
+            .arg("w/highway"),
+    )?;
+    let opl = work.join("roads.opl");
+    crate::run(
+        std::process::Command::new("osmium")
+            .args([
+                "add-locations-to-ways",
+                "--overwrite",
+                "--ignore-missing-nodes",
+                "-f",
+                "opl",
+                "-o",
+            ])
+            .arg(&opl)
+            .arg(&ways),
+    )?;
+    let built = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let (bytes, stats) = build_from_opl(&opl, bounds, &built)?;
+    let tmp = out.with_extension("bin.part");
+    std::fs::write(&tmp, &bytes)?;
+    std::fs::rename(&tmp, out)?;
+    let _ = std::fs::remove_file(&opl);
+    eprintln!("  road graph: {}", serde_json::to_string(&stats)?);
+    Ok(stats)
+}
+
+/// One line for the build notes.
+pub fn describe(stats: &BuildStats) -> String {
+    format!(
+        "{} junctions, {} edges ({} car, {} foot), contraction hierarchies prepared in {:.1}s, {:.1} MB",
+        stats.nodes,
+        stats.edges,
+        stats.car_edges,
+        stats.foot_edges,
+        stats.prepare_secs,
+        stats.bytes as f64 / 1e6
+    )
+}
+
 /// Read an OPL file of highway ways and build the graph file bytes.
 pub fn build_from_opl(
     opl: &Path,

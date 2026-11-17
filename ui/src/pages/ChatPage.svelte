@@ -10,6 +10,7 @@
   import Icon from '../components/Icon.svelte';
   import StaleStickNotice from '../components/StaleStickNotice.svelte';
   import { readerHref } from '../lib/links';
+  import { EMPTY_STATE_LINE } from '../lib/citedAnswers';
 
   let { chatId = null }: { chatId?: string | null } = $props();
   let error = $state<string | null>(null);
@@ -94,6 +95,7 @@
             Answers come from a small model running on this computer and cite passages from the offline library on the
             stick. Nothing leaves this computer.
           </p>
+          <p class="cited">{EMPTY_STATE_LINE}</p>
           {#if app.status?.active_model?.small_model_notice}
             <p class="notice">
               <strong>Small model, check the source.</strong> Open the passages under each answer to confirm what it says.
@@ -186,6 +188,12 @@
   }
   .welcome > .muted {
     font-size: 17px;
+    max-width: 640px;
+  }
+  .cited {
+    margin: 0.6rem 0 0;
+    font-size: 15px;
+    color: var(--muted);
     max-width: 640px;
   }
   .lib-link {

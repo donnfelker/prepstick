@@ -5,6 +5,7 @@
 //! This module adds the checks a blank drive needs first: the filesystem, emptiness and
 //! size, and after the commit, the executable bit on the launchers.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -15,7 +16,7 @@ use prepstick_update::{Keys, Kind};
 
 use crate::error::ApplyError;
 use crate::hooks::Hooks;
-use crate::journal::UPDATE_DIR;
+use crate::journal::{self, UPDATE_DIR};
 use crate::plan::Choices;
 use crate::prepare::{Mode, prepare};
 use crate::run::Outcome;
@@ -121,8 +122,9 @@ impl Refusal {
 }
 
 /// Up to five names at `root` that the OS did not make, sorted. Empty for an empty
-/// drive, and for one that holds only an install that stopped (`.update/` and the files
-/// it had put in place, with no `VERSION` yet).
+/// drive, and for one that holds only an install that stopped: `.update/`, an empty
+/// `data/`, and the top-level names its journal's renames write, with no `VERSION` yet.
+/// Anything else (the buyer's own files, a `data/` with chats in it) counts.
 pub fn stray_entries(root: &Path) -> io::Result<Vec<String>> {
     let mut names: Vec<String> = fs::read_dir(root)?
         .filter_map(Result::ok)
@@ -131,10 +133,47 @@ pub fn stray_entries(root: &Path) -> io::Result<Vec<String>> {
         .collect();
     names.sort();
     if names.iter().any(|n| n == UPDATE_DIR) && !root.join("VERSION").exists() {
-        return Ok(Vec::new());
+        let ours: BTreeSet<String> = journal::read(root)
+            .ok()
+            .flatten()
+            .filter(|j| j.from.is_none())
+            .map(|j| {
+                j.steps
+                    .iter()
+                    .filter_map(|s| s.to.split('/').next().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let empty_dir = |n: &str| fs::read_dir(root.join(n)).is_ok_and(|mut d| d.next().is_none());
+        names.retain(|n| n != UPDATE_DIR && !ours.contains(n) && !(n == "data" && empty_dir(n)));
     }
     names.truncate(5);
     Ok(names)
+}
+
+/// An install from another full file stopped on this drive (no `VERSION`, a journal for
+/// a different body): delete what it put in place and its `.update/` folder, so the new
+/// file installs from the start. The drive passed [`check_target`], so it holds nothing
+/// but that install. Without this the new file's run would refuse the drive forever.
+pub fn clear_other_install(root: &Path, header: &Header) -> Result<(), ApplyError> {
+    if root.join("VERSION").exists() {
+        return Ok(());
+    }
+    let Some(j) = journal::read(root)? else {
+        return Ok(());
+    };
+    if j.body_sha256 == header.body_sha256 || j.from.is_some() {
+        return Ok(());
+    }
+    tracing::info!(
+        to = j.to,
+        "clearing an install from another file that stopped"
+    );
+    for s in &j.steps {
+        journal::remove_and_prune(root, &root.join(&s.to))?;
+    }
+    fs::remove_dir_all(root.join(UPDATE_DIR))?;
+    Ok(())
 }
 
 /// Check a drive for an install of the release in `header`, from its header alone (no
@@ -215,29 +254,34 @@ pub fn is_program(path: &str) -> bool {
         && parts.len() > 3
 }
 
-/// Set the executable bit on every program of `release` under `root`. Errors are logged,
+/// Set the executable bit on the file at `path`, when it is missing. Errors are logged,
 /// not returned: exFAT ignores modes, and a stick whose modes can't change still works
 /// where it matters (exFAT on every OS; `start-linux.sh` copies its program off the
 /// stick).
-pub fn mark_programs(root: &Path, release: &Release) {
+pub fn mark_executable(path: &Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        for (_, f) in release.files().filter(|(_, f)| is_program(&f.path)) {
-            let p = root.join(&f.path);
-            let Ok(m) = fs::metadata(&p) else { continue };
-            let mode = m.permissions().mode();
-            if mode & 0o111 == 0o111 {
-                continue;
-            }
-            if let Err(e) = fs::set_permissions(&p, fs::Permissions::from_mode(mode | 0o755)) {
-                tracing::debug!("could not mark {} executable: {e}", f.path);
-            }
+        let Ok(m) = fs::metadata(path) else { return };
+        let mode = m.permissions().mode();
+        if mode & 0o111 == 0o111 {
+            return;
+        }
+        if let Err(e) = fs::set_permissions(path, fs::Permissions::from_mode(mode | 0o755)) {
+            tracing::debug!("could not mark {} executable: {e}", path.display());
         }
     }
     #[cfg(not(unix))]
     {
-        let _ = (root, release);
+        let _ = path;
+    }
+}
+
+/// Set the executable bit on every program of `release` under `root`. The staged copies
+/// already have it (set in extract, kept by the rename); this is a second pass.
+pub fn mark_programs(root: &Path, release: &Release) {
+    for (_, f) in release.files().filter(|(_, f)| is_program(&f.path)) {
+        mark_executable(&root.join(&f.path));
     }
 }
 
@@ -274,6 +318,7 @@ pub fn install(
     let opened = prepstick_update::UpdateFile::open(file).map_err(ApplyError::from)?;
     let info = volume.info(root).map_err(ApplyError::from)?;
     check_target(root, &info, &opened.header)?;
+    clear_other_install(root, &opened.header)?;
     let p = prepare(file, root, keys, progress)?;
     if p.mode != Mode::Install {
         return Err(Refusal::NotFull(format!("mode {:?}", p.mode)).into());
@@ -329,15 +374,60 @@ mod tests {
         assert_eq!(stray_entries(r).unwrap(), vec!["holiday.jpg".to_string()]);
     }
 
+    fn stopped_journal(r: &Path, to: &[&str]) {
+        let j = journal::Journal {
+            format: journal::JOURNAL_FORMAT,
+            from: None,
+            to: "1.2.0".into(),
+            kind: "full".into(),
+            update_file: None,
+            body_sha256: "00".into(),
+            staging_complete: true,
+            in_place: false,
+            backup: None,
+            leave_out: vec![],
+            steps: to
+                .iter()
+                .map(|t| journal::Step {
+                    to: (*t).into(),
+                    bytes: 1,
+                })
+                .collect(),
+            done: 0,
+            committed: false,
+            cleanup: vec![],
+            delete_update_file: false,
+        };
+        journal::write(r, &j).unwrap();
+    }
+
     #[test]
     fn an_install_that_stopped_is_not_stray() {
         let dir = tempfile::tempdir().unwrap();
         let r = dir.path();
         fs::create_dir_all(r.join(".update/staging")).unwrap();
+        assert!(stray_entries(r).unwrap().is_empty());
+        stopped_journal(r, &["models/manifest.json", "README.txt"]);
         fs::create_dir_all(r.join("models")).unwrap();
+        fs::write(r.join("README.txt"), b"x").unwrap();
+        fs::create_dir_all(r.join("data")).unwrap();
         assert!(stray_entries(r).unwrap().is_empty());
         fs::write(r.join("VERSION"), "1.0.0\n").unwrap();
         assert!(!stray_entries(r).unwrap().is_empty());
+    }
+
+    #[test]
+    fn own_files_beside_a_stopped_install_are_stray() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        fs::create_dir_all(r.join(".update/staging")).unwrap();
+        fs::write(r.join("holiday.jpg"), b"x").unwrap();
+        assert_eq!(stray_entries(r).unwrap(), vec!["holiday.jpg".to_string()]);
+        // A stick from before VERSION, partway through an update: data/ holds chats.
+        fs::remove_file(r.join("holiday.jpg")).unwrap();
+        fs::create_dir_all(r.join("data")).unwrap();
+        fs::write(r.join("data/chats.sqlite"), b"x").unwrap();
+        assert_eq!(stray_entries(r).unwrap(), vec!["data".to_string()]);
     }
 
     #[test]

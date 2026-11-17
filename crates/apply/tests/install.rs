@@ -187,6 +187,85 @@ fn an_install_that_stopped_goes_on() {
 }
 
 #[test]
+fn a_newer_file_finishes_onto_a_drive_another_file_stopped_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("DRIVE");
+    fs::create_dir_all(&root).unwrap();
+    let old = build(dir.path(), &Spec::full("1.2.0", stick_files_spec()));
+    let hooks = Hooks {
+        fail_at: Some(prepstick_apply::FailPoint::AfterRename(3)),
+        ..Hooks::default()
+    };
+    install(
+        &old,
+        &root,
+        &keys(),
+        &exfat(&root),
+        &Choices::default(),
+        &hooks,
+        quiet(),
+    )
+    .unwrap_err();
+    assert!(root.join(".update/journal.json").is_file());
+    // The buyer downloads a newer release and starts again with it.
+    let mut files = stick_files_spec();
+    files.retain(|x| x.path != "models/qwen.gguf" && x.path != "README.txt");
+    files.push(f("README.txt", b"Read me, 1.3".to_vec(), "app"));
+    let new = build(dir.path(), &Spec::full("1.3.0", files));
+    let out = run_install(&new, &root, &exfat(&root)).unwrap();
+    assert_eq!(out.version, "1.3.0");
+    assert!(
+        fs::read_to_string(root.join("VERSION"))
+            .unwrap()
+            .starts_with("1.3.0\n")
+    );
+    assert_eq!(fs::read(root.join("README.txt")).unwrap(), b"Read me, 1.3");
+    assert!(
+        !root.join("models/qwen.gguf").exists(),
+        "the old install's file is gone"
+    );
+    assert!(!root.join(".update").exists());
+    assert_sums_ok(&root);
+}
+
+#[test]
+fn programs_are_executable_as_soon_as_they_are_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("DRIVE");
+    fs::create_dir_all(&root).unwrap();
+    let file = build(dir.path(), &Spec::full("1.2.0", stick_files_spec()));
+    // Stopped at the last rename: the launchers are in place, after_commit never ran.
+    let hooks = Hooks {
+        fail_at: Some(prepstick_apply::FailPoint::AfterRename(
+            stick_files_spec().len() + 1,
+        )),
+        ..Hooks::default()
+    };
+    let _ = install(
+        &file,
+        &root,
+        &keys(),
+        &exfat(&root),
+        &Choices::default(),
+        &hooks,
+        quiet(),
+    );
+    assert!(root.join("bin/linux-x64/prepstick").is_file());
+    assert!(
+        !root.join("VERSION").exists(),
+        "stopped before after_commit"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for p in ["start-linux.sh", "bin/linux-x64/prepstick"] {
+            let m = fs::metadata(root.join(p)).unwrap().permissions().mode();
+            assert_eq!(m & 0o111, 0o111, "{p}");
+        }
+    }
+}
+
+#[test]
 fn leaves_an_optional_component_out_when_asked() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("DRIVE");
@@ -458,7 +537,13 @@ fn the_installed_stick_matches_make_stick() {
     // Pack it as a full update file.
     let version_file = fs::read_to_string(image.join("VERSION")).unwrap();
     let built = version_file.lines().nth(1).unwrap().to_string();
-    let release = release_of(&image, "1.2.0", &built);
+    // make-stick.sh writes release.json itself when make-update is built (W2); without
+    // it, write the one make-update would.
+    let release = match fs::read(image.join("release.json")) {
+        Ok(b) => Release::parse(&b).unwrap(),
+        Err(_) => release_of(&image, "1.2.0", &built),
+    };
+    let image_has_release = image.join("release.json").is_file();
     let src = d.join("src");
     for (p, (data, _)) in walk(&image) {
         if p.starts_with("data/") || p == "VERSION" || p == "SHA256SUMS" {
@@ -503,9 +588,12 @@ fn the_installed_stick_matches_make_stick() {
     }
     assert!(want["start-linux.sh"].1 && want["bin/linux-x64/prepstick"].1);
     let mut got = walk(&drive);
-    let release_json = got
-        .remove("release.json")
-        .expect("release.json on the stick");
+    let release_json = if image_has_release {
+        got["release.json"].clone()
+    } else {
+        got.remove("release.json")
+            .expect("release.json on the stick")
+    };
     assert_eq!(
         Release::parse(&release_json.0).unwrap().version,
         release.version
@@ -515,7 +603,7 @@ fn the_installed_stick_matches_make_stick() {
     };
     let got_sums: String = sums(&got)
         .lines()
-        .filter(|l| !l.ends_with("  ./release.json"))
+        .filter(|l| image_has_release || !l.ends_with("  ./release.json"))
         .map(|l| format!("{l}\n"))
         .collect();
     assert_eq!(got_sums, sums(&want), "SHA256SUMS");

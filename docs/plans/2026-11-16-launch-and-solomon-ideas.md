@@ -81,6 +81,7 @@ Each workstream runs on its own branch in its own git worktree under `.claude/wo
 - Left out: medicine, explosives and firearms chemistry, and anything that teaches a method now known to be dangerous without a modern source beside it.
 - Old food preservation methods (open-kettle canning, for example) are a real hazard. The pack's passages carry a "historical book" label in citations, the pack ranks like the reference pack, below Essentials, and the system prompt tells the model to prefer current sources and say when a method is historical.
 - `library-build` source module, the pack, its index and vectors on `dev-stick`, the retrieval benchmark before and after (Essentials-only ranking must not change), and `make-stick.sh --with-pack self-reliance`. Decision record for the pack and its safety rules.
+- Status: built on `build/i8-books` (ead66d2 source module, 0a2c01a ranking and labels, 8303a35 UI label, 76e1de3 make-stick, 6a65400 grounding, 5d4b1d3 benchmark). Essentials-only ranking unchanged on all 84 questions. Decision: `docs/decisions/2026-11-16-self-reliance-book-pack.md`.
 
 ## Order
 

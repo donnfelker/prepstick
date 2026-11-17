@@ -324,6 +324,35 @@ Without the Full pack the stick uses about 17.5 GB. MedlinePlus (left off by def
 
 Checked with `scripts/make-stick.sh --include-pack wikipedia-full` (2026-11-14, macOS only, `--allow-unvetted-models`): the script rebuilt the index for Essentials + Full (1,219 s), reused 1,446,320 vectors and embedded 69, and wrote `library/` at **23.9 GB** (index 22.86 GB, vectors 0.57 GB, `LICENSES-wikipedia-full.md` 0.26 GB, `LICENSES.md` 0.02 GB, Essentials originals and pictures 0.20 GB, no markdown copies). The whole run took 22 minutes.
 
+## Self-reliance pack (`self-reliance`)
+
+An optional pack of 62 books published before 1931 (public domain in the United States) on farming, gardening, food storage, carpentry, masonry, blacksmithing, knots, woodcraft, animal care, beekeeping, soap, and household skills. Left off a stick unless `make-stick.sh --with-pack self-reliance` asks for it. Rules (what is left out, the trademark, ranking, labels) and the benchmark: `docs/decisions/2026-11-16-self-reliance-book-pack.md`.
+
+### Source and license records (public domain)
+
+The source list is `tools/library-build/data/self-reliance-books.json`: per book the Project Gutenberg id, title, author, year of the edition transcribed, and topic, plus `left_out` with the books looked at and refused and why. The source URL is `https://www.gutenberg.org/ebooks/<id>`. Texts are read from the PGLAF mirror, `https://gutenberg.pglaf.org/cache/epub/<id>/pg<id>.txt`, one request every 2 seconds, cached in `tools/library-build/out/cache`. The Project Gutenberg header, license, and every paragraph naming Project Gutenberg are removed, so the shipped text carries no trademark (license paragraph 1.E.2). Credit line per article: `Historical book: <title>, by <author>, <year>. Public domain in the United States (published before 1931).` Category: the book's topic. Medical, poison, spraying, explosive, and firearm sections and paragraphs are left out (`tools/library-build/src/gutenberg.rs`, `SECTION_HAZARDS` and `PARAGRAPH_HAZARDS`).
+
+### Build (2026-11-16)
+
+```sh
+cargo build --release -p library-build
+B=target/release/library-build
+$B fetch gutenberg --out tools/library-build/out/packs/self-reliance \
+  --pack self-reliance --pack-name "Self-Reliance Books"
+$B build --out <library> tools/library-build/out/packs/self-reliance
+$B embed --index <library>/index/self-reliance.sqlite --engine <llama-server> \
+  --model-file <bge-small-en-v1.5-q8_0.gguf> --model-id bge-small-en-v1.5-q8_0 \
+  --query-prefix "Represent this sentence for searching relevant passages: "
+```
+
+| Step | Result |
+|---|---|
+| `fetch gutenberg` | 62 books (23 MB of text), 1,212 articles, 17.7 MB of markdown; 22 sections and 200 paragraphs left out by the safety rules, 210 Project Gutenberg notices removed |
+| `build` | 15,151 passages, `index/self-reliance.sqlite` 34.5 MB |
+| `embed` (every passage, M3 Max) | `index/self-reliance.vectors.bin` 5.9 MB, 96 s |
+
+On a stick the pack adds about 40 MB (index and vectors; the markdown copies are left out).
+
 ## Follow-up
 
 - Done 2026-11-14: `build_library` streams article bodies, and sticks no longer carry the `packs/` markdown copies (`docs/decisions/2026-11-14-library-large-pack-build.md`).

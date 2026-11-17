@@ -100,8 +100,13 @@ pub fn in_ci() -> bool {
 /// and `crates/update` (the main checkout or a worktree).
 pub fn checkout_holding(path: &Path) -> Option<PathBuf> {
     let full = fs::canonicalize(path).ok()?;
+    checkout_holding_dir(full.parent()?)
+}
+
+/// The Prep Stick checkout that is `dir` or holds it, if any. `dir` must exist.
+fn checkout_holding_dir(dir: &Path) -> Option<PathBuf> {
+    let full = fs::canonicalize(dir).ok()?;
     full.ancestors()
-        .skip(1)
         .find(|d| d.join(".git").exists() && d.join("crates/update").is_dir())
         .map(Path::to_path_buf)
 }
@@ -211,7 +216,11 @@ pub fn keygen(kind: KeyKind, id: &str, file: &Path, append: bool) -> Result<Stri
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    if let Some(repo) = checkout_holding(&parent.join("probe")) {
+    // The file may not exist yet, so test the folder it goes in (which must exist).
+    if !parent.is_dir() {
+        bail!("folder {} does not exist", parent.display());
+    }
+    if let Some(repo) = checkout_holding_dir(parent) {
         bail!(
             "{} is inside the Prep Stick checkout {}; keep keys outside the repo",
             file.display(),
@@ -361,5 +370,26 @@ mod tests {
         let k = Keys::from_lists("", &line).unwrap();
         assert_eq!(k.launcher.len(), 1);
         assert!(keygen(KeyKind::Launcher, "test-x", &l, true).is_err());
+    }
+
+    #[test]
+    fn keygen_refuses_a_folder_inside_a_checkout() {
+        if in_ci() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(".git")).unwrap();
+        fs::create_dir_all(dir.path().join("crates/update")).unwrap();
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        for f in [
+            dir.path().join("signing.keys"),
+            dir.path().join("sub/signing.keys"),
+        ] {
+            let e = keygen(KeyKind::Signing, "sign-probe", &f, false)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("keep keys outside the repo"), "{e}");
+            assert!(!f.exists(), "{} was written", f.display());
+        }
     }
 }

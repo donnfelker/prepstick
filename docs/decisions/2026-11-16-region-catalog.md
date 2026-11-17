@@ -10,7 +10,7 @@
 - Each region is one or more boxes, `[west, south, east, north]`. No box crosses 180 degrees, so a few far islands are left out and named in the region's `note`: the Aleutians west of 170°W (North America), the Near Islands (Alaska), the Northwestern Hawaiian Islands, Chukotka east of 180°, the Chatham Islands, Svalbard.
 - World region boxes are drawn by hand around the countries named in each `note`. Boxes of neighboring regions overlap at borders (Western and Central Europe, the Middle East and Africa near Sinai); a border town is in both.
 - US state boxes are the bounding boxes of the Geofabrik extract polygons (`https://download.geofabrik.de/index-v1.json`, read 2026-11-16), rounded outward to 0.01 degrees. They reach a little past each border and include coastal water. Each state names its Geofabrik extract for the road graph.
-- `expected_bytes` is the basemap extract at z15 from the pinned build, measured with `pmtiles extract --dry-run` (`map-build extract-region --measure`, which also fills `pbf_bytes` from the Geofabrik `Content-Length`). The catalog records the build, the zoom, and the date measured. A new Protomaps pin is measured again.
+- `expected_bytes` is the basemap extract at z15 from the pinned build, measured with `pmtiles extract --dry-run` (`map-build extract-region --measure`, which also fills `pbf_bytes` from the Geofabrik `Content-Length`). The catalog records the build, the zoom, and the date measured. Dates that `map-build` records (`measured` here, `built` and download dates in region files) are UTC, so a build on a US evening carries the next day's date. A new Protomaps pin is measured again.
 
 ## Why
 

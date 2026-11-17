@@ -857,13 +857,83 @@ fn fat32_refuses_large_required_files_and_asks_to_leave_out_optional_ones() {
     assert!(plan.fs_note.unwrap().contains("NTFS"));
 }
 
-/// macOS only: real exFAT and FAT32 disk images made with `hdiutil`. Run with
+/// What every disk image test checks on a real exFAT volume mounted at `mount`: the
+/// volume numbers, an update, case 3, and a real "disk full" from the OS.
+#[allow(dead_code)]
+fn on_real_exfat(dir: &Path, mount: &Path) {
+    use prepstick_apply::{OsVolume, Volume};
+    let small_margin = Choices {
+        margin_override: Some(64 * 1024),
+        ..Choices::default()
+    };
+    // exFAT: the real volume numbers, and an update on it.
+    let root = mount.join("stick");
+    make_stick(&root, "1.0.0", &old_files());
+    let info = OsVolume.info(&root).unwrap();
+    assert_eq!(info.fs, FsKind::ExFat);
+    assert!(info.total > 30_000_000 && info.total < 50_000_000);
+    let file = build(dir, &new_spec());
+    apply(&file, &root, &OsVolume, &small_margin, &Hooks::default()).unwrap();
+    assert_updated(&root);
+
+    // Case 3 for real: a filler leaves too little room.
+    let fx_root = mount.join("stick2");
+    make_stick(&fx_root, "1.0.0", &old_files());
+    let free = OsVolume.info(&fx_root).unwrap().free;
+    let filler = mount.join("filler.bin");
+    let f = std::fs::File::create(&filler).unwrap();
+    f.set_len(free - 200_000).unwrap();
+    std::io::Write::write_all(&mut &f, b"x").unwrap();
+    drop(f);
+    let p = prep(&file, &fx_root);
+    let plan = p.plan(&small_margin, &OsVolume).unwrap();
+    assert_ne!(plan.case, SpaceCase::Enough, "{plan:?}");
+
+    // A real "disk full" from the OS: almost no room left, and a volume provider that
+    // says there is plenty, so the planner and the per-file check let it through.
+    let free = OsVolume.info(&fx_root).unwrap().free;
+    let f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&filler)
+        .unwrap();
+    f.set_len(std::fs::metadata(&filler).unwrap().len() + free.saturating_sub(8192))
+        .unwrap();
+    drop(f);
+    let before = stick_files(&fx_root);
+    let e = apply(
+        &file,
+        &fx_root,
+        &big(&fx_root),
+        &small_margin,
+        &Hooks::default(),
+    )
+    .unwrap_err();
+    assert!(matches!(e, ApplyError::OutOfSpace { .. }), "{e}");
+    assert!(e.can_retry());
+    assert!(matches!(journal::state(&fx_root), JournalState::None));
+    assert_untouched(&fx_root, &before);
+    // Room made: the next try goes on from what is staged and finishes.
+    std::fs::remove_file(&filler).unwrap();
+    apply(&file, &fx_root, &OsVolume, &small_margin, &Hooks::default()).unwrap();
+    assert_updated(&fx_root);
+}
+
+/// What every disk image test checks on a real FAT32 volume: detected, with the 4 GiB
+/// limit.
+#[allow(dead_code)]
+fn on_real_fat32(mount: &Path) {
+    use prepstick_apply::{OsVolume, Volume};
+    let info = OsVolume.info(mount).unwrap();
+    assert_eq!(info.fs, FsKind::Fat32);
+    assert_eq!(info.max_file, Some(u32::MAX as u64));
+}
+
+/// macOS: real exFAT and FAT32 disk images made with `hdiutil`. Run with
 /// `cargo test -p prepstick-apply -- --ignored disk_image`.
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "makes and mounts disk images with hdiutil"]
 fn disk_image_exfat_and_fat32() {
-    use prepstick_apply::{OsVolume, Volume};
     use std::process::Command;
 
     struct Mounted {
@@ -921,39 +991,146 @@ fn disk_image_exfat_and_fat32() {
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let small_margin = Choices {
-        margin_override: Some(64 * 1024),
-        ..Choices::default()
-    };
-
-    // exFAT: the real volume numbers, and an update on it.
     let m = mount(dir.path(), "ExFAT", "PSEXFAT", 40);
-    let root = m.mount.join("stick");
-    make_stick(&root, "1.0.0", &old_files());
-    let info = OsVolume.info(&root).unwrap();
-    assert_eq!(info.fs, FsKind::ExFat);
-    assert!(info.total > 30_000_000 && info.total < 50_000_000);
-    let file = build(dir.path(), &new_spec());
-    apply(&file, &root, &OsVolume, &small_margin, &Hooks::default()).unwrap();
-    assert_updated(&root);
-
-    // Case 3 for real: a filler leaves too little room.
-    let fx_root = m.mount.join("stick2");
-    make_stick(&fx_root, "1.0.0", &old_files());
-    let free = OsVolume.info(&fx_root).unwrap().free;
-    let filler = m.mount.join("filler.bin");
-    let f = std::fs::File::create(&filler).unwrap();
-    f.set_len(free - 200_000).unwrap();
-    std::io::Write::write_all(&mut &f, b"x").unwrap();
-    drop(f);
-    let p = prep(&file, &fx_root);
-    let plan = p.plan(&small_margin, &OsVolume).unwrap();
-    assert_ne!(plan.case, SpaceCase::Enough, "{plan:?}");
+    on_real_exfat(dir.path(), &m.mount);
     drop(m);
-
-    // FAT32: detected, with the 4 GiB limit.
     let m = mount(dir.path(), "MS-DOS FAT32", "PSFAT", 40);
-    let info = OsVolume.info(&m.mount).unwrap();
-    assert_eq!(info.fs, FsKind::Fat32);
-    assert_eq!(info.max_file, Some(u32::MAX as u64));
+    on_real_fat32(&m.mount);
+}
+
+/// Linux: real exFAT and FAT32 images on loop devices. Needs `sudo` without a password
+/// prompt (`losetup`, `mount`), `mkfs.exfat` (exfatprogs) and `mkfs.vfat` (dosfstools).
+/// Run with `cargo test -p prepstick-apply -- --ignored disk_image`.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "makes loop devices and mounts them with sudo"]
+fn disk_image_exfat_and_fat32_linux() {
+    use std::process::Command;
+
+    fn run(cmd: &mut Command) -> String {
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{cmd:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+    struct Mounted {
+        dev: String,
+        mount: std::path::PathBuf,
+    }
+    impl Drop for Mounted {
+        fn drop(&mut self) {
+            let _ = Command::new("sudo")
+                .args(["-n", "umount"])
+                .arg(&self.mount)
+                .status();
+            let _ = Command::new("sudo")
+                .args(["-n", "losetup", "-d", &self.dev])
+                .status();
+        }
+    }
+    fn mount(dir: &Path, mkfs: &[&str], label: &str, mb: u64) -> Mounted {
+        let img = dir.join(format!("{label}.img"));
+        std::fs::File::create(&img)
+            .unwrap()
+            .set_len(mb * 1024 * 1024)
+            .unwrap();
+        run(Command::new(mkfs[0]).args(&mkfs[1..]).arg(&img));
+        let dev = run(Command::new("sudo")
+            .args(["-n", "losetup", "--find", "--show"])
+            .arg(&img));
+        let mount = dir.join(label);
+        std::fs::create_dir_all(&mount).unwrap();
+        let (uid, gid) = (
+            run(Command::new("id").arg("-u")),
+            run(Command::new("id").arg("-g")),
+        );
+        run(Command::new("sudo")
+            .args(["-n", "mount", "-o", &format!("uid={uid},gid={gid}"), &dev])
+            .arg(&mount));
+        Mounted { dev, mount }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let m = mount(dir.path(), &["mkfs.exfat", "-L", "PSEXFAT"], "psexfat", 40);
+    on_real_exfat(dir.path(), &m.mount);
+    drop(m);
+    let m = mount(
+        dir.path(),
+        &["mkfs.vfat", "-F", "32", "-n", "PSFAT"],
+        "psfat",
+        64,
+    );
+    on_real_fat32(&m.mount);
+}
+
+/// Windows: real exFAT and FAT32 VHDs made and attached with `diskpart`. Run from an
+/// administrator prompt with `cargo test -p prepstick-apply -- --ignored disk_image`.
+#[cfg(windows)]
+#[test]
+#[ignore = "makes and attaches VHDs with diskpart (administrator)"]
+fn disk_image_exfat_and_fat32_vhd() {
+    use std::process::Command;
+
+    fn diskpart(dir: &Path, script: &str) {
+        let f = dir.join("diskpart.txt");
+        std::fs::write(&f, script).unwrap();
+        let out = Command::new("diskpart").arg("/s").arg(&f).output().unwrap();
+        assert!(
+            out.status.success(),
+            "diskpart: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+    struct Mounted {
+        dir: std::path::PathBuf,
+        vhd: std::path::PathBuf,
+        mount: std::path::PathBuf,
+    }
+    impl Drop for Mounted {
+        fn drop(&mut self) {
+            let f = self.dir.join("detach.txt");
+            let script = format!(
+                "select vdisk file=\"{}\"\ndetach vdisk\n",
+                self.vhd.display()
+            );
+            if std::fs::write(&f, script).is_ok() {
+                let _ = Command::new("diskpart").arg("/s").arg(&f).status();
+            }
+        }
+    }
+    fn mount(dir: &Path, fs: &str, label: &str, mb: u32) -> Mounted {
+        let letter = ('G'..='Z')
+            .rev()
+            .find(|l| !Path::new(&format!("{l}:\\")).exists())
+            .expect("a free drive letter");
+        let vhd = dir.join(format!("{label}.vhd"));
+        diskpart(
+            dir,
+            &format!(
+                "create vdisk file=\"{}\" maximum={mb} type=fixed\n\
+                 select vdisk file=\"{}\"\n\
+                 attach vdisk\n\
+                 create partition primary\n\
+                 format fs={fs} label={label} quick\n\
+                 assign letter={letter}\n",
+                vhd.display(),
+                vhd.display()
+            ),
+        );
+        Mounted {
+            dir: dir.to_path_buf(),
+            vhd,
+            mount: format!("{letter}:\\").into(),
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let m = mount(dir.path(), "exfat", "PSEXFAT", 40);
+    on_real_exfat(dir.path(), &m.mount);
+    drop(m);
+    let m = mount(dir.path(), "fat32", "PSFAT", 64);
+    on_real_fat32(&m.mount);
 }

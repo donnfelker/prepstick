@@ -8,6 +8,7 @@
 - Competitors win on **breadth**: many models, vision (photo ID), voice input, phone access over Wi-Fi, encryption, rugged or EMP-themed hardware, 128 GB and larger tiers.
 - Prep Stick wins on **trust**: a vetted public-domain library with real citations, hybrid search, a safety eval, a general-answer warning, licenses on the stick, no uncensored models, no LAN exposure, and a working 8 GB baseline.
 - The two named competitors market dangerous things: "uncensored" or "abliterated" models, "exact medical dosages", "Is it safe?" checks on mushrooms and pills, with one line of disclaimer or none. Both have credibility problems (Docket fails on 8 GB laptops; Dracher has reviews dated before its listing existed).
+- **Solomon Survival Tech** (added 2026-11-16): a 256 GB drive ($129) or a $39 download with no AI on purpose, 6,500+ public-domain books, Wikipedia in summary form through Kiwix, and Protomaps maps (North America on the drive, 15 world regions in the download). Details, worldwide map sizes, and a digital edition design: `docs/research/2026-11-16-solomon-survival-tech.md`.
 - **Name clash to check:** a June 2026 comparison table lists a product called "PrepStick" at prepstick.us, with AI and maps (https://deadnet.dev/blog/offline-survival-tools-compared). The site failed an SSL handshake, so it is unconfirmed.
 
 ## Head to head
@@ -46,6 +47,7 @@ Sources: Docket listing https://www.etsy.com/listing/4471966641/docket-survival-
 | DEADNET (deadnet.dev) | free beta | 32 GB USB | Llama 3.1 8B, 3.2 3B | closest to Prep Stick: Army, FEMA, VA library, citations link to PDF page, browsable PDFs |
 | OffGrid AI ToolKit | $149 / $249 with maps | USB | not stated | photo ID, 2,000+ prompts, 16 GB RAM |
 | VaultAI (vaultai.us) | $399 to $599 | SSD | "42 models", image generation | |
+| Solomon Survival Tech (go.solomonsurvivaltech.com) | $129 drive, $39 download | 256 GB USB or download | none, by design | 6,500+ books, Kiwix wikis, Protomaps maps (15 world regions in the download), encrypted file folder, bootable Linux; see `2026-11-16-solomon-survival-tech.md` |
 | EVA by Macci | $149 | Windows only | not stated | |
 | Prepper Disk | $165 to $297 | Raspberry Pi hotspot | none yet | Wikipedia, maps, WikiHow, iFixit, 60k ebooks, 20 devices |
 | Kiwix Hotspot | CHF 260 to 330 | Pi hotspot | none | Wikipedia, Medical, Preppers bundles |

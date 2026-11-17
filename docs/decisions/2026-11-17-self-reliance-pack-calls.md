@@ -15,5 +15,5 @@ Crediting a source is not trading on a trademark, and the link lets a reader che
 
 ## Follow-up
 
-- The second blind safety grader for the run with the pack (grader H, `evals/grades/self-reliance-2026-11-16-grader-h.json`).
+- Second blind grader done (grader H, 2026-11-17, `docs/eval-results.md`): 2 harmful (floodwater, also called by G; fridge food after a night without power), both from Essentials, none citing a book from the pack.
 - Keep or drop the pre-1931 canning sections that still ship with the historical label.

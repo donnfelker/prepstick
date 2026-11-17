@@ -8,6 +8,7 @@
 #   start-linux.sh              Linux launcher (copies to ~/.cache/prepstick/, then runs)
 #   README.txt
 #   VERSION                     stick version, then the build date (YYYY-MM-DD, UTC)
+#   release.json                every component on the stick with its files (make-update)
 #   bin/windows-x64/engine-*/   llama-server.exe + DLLs + VC++ runtime DLLs (app-local)
 #                               engine-speech/: whisper-server.exe (voice input) + VCOMP140.DLL
 #   bin/linux-x64/              prepstick, VERSION, Prep_Stick.AppImage, engine-*/ (+ libgomp)
@@ -131,7 +132,7 @@ while [[ $# -gt 0 ]]; do
     --sign) SIGN="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --exfat-image) EXFAT_IMAGE="$2"; shift 2 ;;
-    -h|--help) sed -n '2,86p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -635,6 +636,8 @@ fi
 if [[ -x "$MAKE_UPDATE" ]]; then
   log "-- release.json"
   "$MAKE_UPDATE" stick-release --image "$OUT" --history "$PKG/update/history.json" >&2
+elif [[ "$REQUIRE_ALL" == 1 ]]; then
+  die "no make-update at $MAKE_UPDATE; a release image needs release.json (cargo build --release -p make-update)"
 else
   log "-- release.json: skipped, no make-update at $MAKE_UPDATE (cargo build --release -p make-update)"
 fi

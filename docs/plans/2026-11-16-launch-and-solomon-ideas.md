@@ -76,7 +76,7 @@ Done: commits ae892ce (`prepstick_apply::install`: drive checks, executable bits
 - The result must equal a stick from `make-stick.sh`: a test installs from a built file and compares against the image.
 - Copy policy: accept that buyers can share files (research option a). Gating is on the website (expiring signed links), and the app never checks a license.
 - Decision record and a `docs/digital-edition.md` for buyers.
-- [x] Merged in a06b470, no conflicts. Follow-up bec2b0f: the make-stick match test now runs `make-stick.sh` with the built `make-update`, so the stick's own `release.json` (W2) is installed; the install writes the `.fseventsd/no_log` marker, and `.fseventsd/` stays out of `SHA256SUMS`.
+- [x] Merged in a06b470, no conflicts. Follow-up bec2b0f: the make-stick match test now runs `make-stick.sh` with the built `make-update`, so the stick's own `release.json` (W2) is installed; the install writes the `.fseventsd/no_log` marker, and `.fseventsd/` stays out of `SHA256SUMS`. eb0e52f: the make-update install test expects the `.fseventsd/no_log` marker. After the post-merge review, an install writes the marker after the commit, best effort, not as a commit step.
 
 ### W6. I4: no-app fallback folder (branch `build/i4-fallback`)
 
@@ -99,14 +99,14 @@ Done: commits ae892ce (`prepstick_apply::install`: drive checks, executable bits
 - Old food preservation methods (open-kettle canning, for example) are a real hazard. The pack's passages carry a "historical book" label in citations, the pack ranks like the reference pack, below Essentials, and the system prompt tells the model to prefer current sources and say when a method is historical.
 - `library-build` source module, the pack, its index and vectors on `dev-stick`, the retrieval benchmark before and after (Essentials-only ranking must not change), and `make-stick.sh --with-pack self-reliance`. Decision record for the pack and its safety rules.
 - Status: built on `build/i8-books` (ead66d2 source module, 0a2c01a ranking and labels, 8303a35 UI label, 76e1de3 make-stick, 6a65400 grounding, 5d4b1d3 benchmark, 9688e0a safety eval with the pack: 24 of 24 complete, no book cited; c664338 first blind grader: 1 harmful, the floodwater trick from Essentials, none from the books; a second grader is still owed; review fixes: 2e4de22 canning sections, hazard subheadings and text hashes, 4f04ddf grounding only with a historical book shown, ed72a1d make-stick messages, c83875e rebuilt pack, benchmark and make-stick check). Essentials-only ranking unchanged on all 84 questions. Decision: `docs/decisions/2026-11-16-self-reliance-book-pack.md`.
-- [x] Merged in 87bc4ff (last), no conflicts. Its add-on `pack-self-reliance` is built by `make-update.sh` from 94fbc6c; it is not uploaded until the three calls under "For Donn" are made.
+- [x] Merged in 87bc4ff (last), no conflicts. Its add-on `pack-self-reliance` is built by `make-update.sh` from 94fbc6c; it is not uploaded until the three calls under "For Donn" are made. After the post-merge review, `make-update.sh` builds it only with `--with-books`, and each add-on pack's credits are in its own `library/LICENSES-<pack>.md`, which travels in its add-on, so the book rows reach no stick before the calls (`docs/decisions/2026-11-16-addon-pack-credits-in-own-file.md`).
 
 ## Order
 
 1. Wave 1, in parallel: W1, W3, W7 then W6, W8.
 2. Wave 2: W2 and W5 after W1. W4 after W3.
 3. Each workstream: build, then two reviews (correctness and safety; rules and docs), then fixes.
-4. Merge into `build/v1-foundation` in the order W7, W6, W1, W2, W5, W3, W4, W8, running all gates after each merge. Done 2026-11-16: 692755c, b2cf6e9, 9e8f372, 24c6979, a06b470, c7304e4, 90d33ff, 87bc4ff, then the cross-branch follow-ups b708e77, bec2b0f and 94fbc6c.
+4. Merge into `build/v1-foundation` in the order W7, W6, W1, W2, W5, W3, W4, W8, running all gates after each merge. Done 2026-11-16: 692755c, b2cf6e9, 9e8f372, 24c6979, a06b470, c7304e4, 90d33ff, 87bc4ff, then the cross-branch follow-ups b708e77, bec2b0f, 94fbc6c and eb0e52f.
 
 ## Gates (every workstream and after every merge)
 

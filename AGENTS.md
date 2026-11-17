@@ -34,15 +34,15 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 
 ## Layout
 
-- `crates/common`: shared types (stick paths, manifest, tiers, engine state, settings). The contract every other crate builds on.
+- `crates/common`: shared types (stick paths, manifest, tiers, engine state, settings, release.json (schema 1) and `SHA256SUMS` parsing). The contract every other crate builds on.
 - `crates/launcher`: the `prepstick` binary. Runs the app server in-process and opens the browser.
 - `crates/server`: axum app server (library crate).
 - `crates/library`: FTS5 and hybrid search over the bundled library and user documents, model tools, citations.
 - `crates/maps`: map packs, gazetteer, pins, road graph and routing, map chat tools.
-- `crates/apply`: applies update files (`prepstick-apply`): check, plan and the four space cases, `data/` backup, staged extract, the `.update/journal.json` commit and resume. Used by `--apply` and the Update screen in the launcher, and by `--install` and the Install screen (the digital edition, `docs/digital-edition.md`), which install a full update file onto an empty drive.
+- `crates/apply`: applies update files (`prepstick-apply`): check, plan and the four space cases, `data/` backup, staged extract, the `.update/journal.json` commit and resume. Journal format 1 (`Journal` in `crates/apply/src/journal.rs`) is frozen (Rules). Used by `--apply` and the Update screen in the launcher, and by `--install` and the Install screen (the digital edition, `docs/digital-edition.md`), which install a full update file onto an empty drive.
 - `crates/update`: the frozen update file reader (`prepstick-update`): envelope format 1, keys, the scan for update files, the hand-off to the new launcher. Format: `docs/update-file-format.md`.
 - `tools/library-build`: builds library packs, the prebuilt index, the vector file, and the `Read Without the App/` fallback folder (`library-build fallback`, `docs/fallback-folder.md`).
-- `tools/map-build`: builds a map region (PMTiles, gazetteer, overlays, road graph) from OpenStreetMap and public data.
+- `tools/map-build`: builds a map region (PMTiles, gazetteer, overlays, road graph) from OpenStreetMap and public data, the world overview (`map-build world`), and region add-ons (`map-build extract-region`, catalog `regions.json`).
 - `tools/eval`: safety eval, vision eval, and the retrieval benchmark (`eval retrieval`).
 - `tools/make-update`: builds update files from a stick image (`release.json`, the full file, add-ons), the stick's own `release.json`, and update keys. Keys: `docs/update-keys-runbook.md`; hosting: `docs/download-page.md`; release history: `packaging/update/history.json`.
 - `ui/`: the SPA.
@@ -67,6 +67,7 @@ Every decision goes in a dated decision record: one file per decision in `docs/d
 - Nothing makes outbound network calls. Servers bind `127.0.0.1` only, with one exception: the opt-in phone access listener on one private LAN address, under the limits in `docs/decisions/2026-11-14-phone-access-lan-exception.md` (off at every launch, pairing required, allow list, plain HTTP). Engines and sidecars stay on loopback. No TLS crates (rustls, native-tls, openssl) in the dependency tree.
 - Every `/api/*` response is `Cache-Control: no-store`; user data never goes into the host browser's cache.
 - The update file reader (`crates/update`, format 1 in `docs/update-file-format.md`) is frozen: every launcher ever sold must read files built later. A change to the envelope needs a new format version, read alongside format 1, and a decision record. Never commit production keys; test keys have `test-` ids and live only in `crates/update/src/test_keys.rs`.
+- The update journal format 1 (`.update/journal.json`, `Journal` in `crates/apply/src/journal.rs`, fields in `docs/update-file-format.md`, "The update journal") is frozen: every launcher ever sold reads it to finish a pulled stick's commit. Never rename, retype or drop a field. A change needs a higher `format` that keeps `format`, `body_sha256` and `update_file` with their meanings, plus a decision record (`docs/decisions/2026-11-16-journal-format-frozen.md`). The rest of `crates/apply` may change in any release.
 - Keep writes to the stick small: SQLite WAL, debounced saves, atomic renames.
 - User-facing strings and docs: no em or en dashes mid-sentence, plain words.
 - UI work follows `docs/design-system.md` (Field Kit): its tokens, fonts, components and rules. Read it before touching `ui/`. A change to the design system needs a decision record.

@@ -15,7 +15,12 @@
 //! file is written (the digital edition's install, W5).
 //!
 //! The frozen envelope reader is `prepstick-update`; this crate is the new launcher's
-//! side of the hand-off and may change in every release.
+//! side of the hand-off and may change in every release, except journal format 1
+//! ([`journal::Journal`], `.update/journal.json`), which is frozen: every launcher ever
+//! sold reads it to finish a stopped commit. A change needs a higher `format` that keeps
+//! `format`, `body_sha256` and `update_file`, and a decision record
+//! (`docs/update-file-format.md`, "The update journal";
+//! `docs/decisions/2026-11-16-journal-format-frozen.md`).
 
 pub mod backup;
 pub mod error;

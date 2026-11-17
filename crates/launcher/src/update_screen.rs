@@ -53,7 +53,7 @@ pub struct FileInfo {
 pub struct ScreenState {
     /// `offer` or `apply`.
     pub screen: String,
-    /// offer: `offer`, `no_keys`, `handing_off`, `failed`, `starting`.
+    /// offer: `offer`, `no_keys`, `addons`, `handing_off`, `failed`, `starting`.
     /// apply: `preparing`, `ready`, `running`, `done`, `failed`, `starting`.
     pub phase: String,
     pub stick: Option<Release>,
@@ -73,6 +73,8 @@ pub struct ScreenState {
     pub outcome: Option<serde_json::Value>,
     /// Go here (the app, or the new launcher's own Update screen).
     pub next_url: Option<String>,
+    /// Add-ons on the stick that its release does not list as compatible.
+    pub addons_out_of_date: Vec<prepstick_apply::AddonNotice>,
 }
 
 /// What the user chose on the screen.

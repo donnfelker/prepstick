@@ -143,11 +143,22 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
     }
     let confirmed = std::env::var(updates::ENV_CONFIRMED).is_ok_and(|v| v == "1");
     let mut screen = screen;
-    let finished = apply_with_screen(&mut screen, &file, &root, confirmed).await;
+    let finished = apply_with_screen(
+        &mut screen,
+        &file,
+        &root,
+        confirmed,
+        Arc::new(Keys::embedded()),
+    )
+    .await;
     match finished {
         Ok(body_sha256) => {
             if let Some(b) = body_sha256 {
                 updates::mark_seen(&data, &b);
+                // The done page listed the out-of-date add-ons; don't list them again at
+                // the next start.
+                let v = updates::stick_info(&paths).version;
+                updates::mark_seen(&data, &updates::addons_seen_key(&v));
             }
         }
         Err(e) => {
@@ -181,11 +192,12 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
 
 /// Run the screen until the update is done (`Ok(Some(body hash))`), or the user starts
 /// Prep Stick as it is (`Ok(None)`). `Err` when the stick can't start.
-async fn apply_with_screen(
+pub(crate) async fn apply_with_screen(
     screen: &mut Screen,
     file: &Path,
     root: &Path,
     confirmed: bool,
+    keys: Arc<Keys>,
 ) -> anyhow::Result<Option<String>> {
     let handle = screen.handle();
     let progress: Arc<prepstick_apply::ProgressFn> = {
@@ -225,11 +237,14 @@ async fn apply_with_screen(
             s.phase = "preparing".into();
             s.message = None;
         });
-        let (f, r, p) = (file.to_path_buf(), root.to_path_buf(), progress.clone());
-        let prepared = tokio::task::spawn_blocking(move || {
-            prepare(&f, &r, &Keys::embedded(), &*p).map(Arc::new)
-        })
-        .await?;
+        let (f, r, p, k) = (
+            file.to_path_buf(),
+            root.to_path_buf(),
+            progress.clone(),
+            keys.clone(),
+        );
+        let prepared =
+            tokio::task::spawn_blocking(move || prepare(&f, &r, &k, &*p).map(Arc::new)).await?;
         let journal_left = !matches!(prepstick_apply::journal::state(root), JournalState::None);
         let prepared = match prepared {
             Ok(p) => p,

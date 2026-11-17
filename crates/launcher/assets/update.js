@@ -96,6 +96,13 @@
     p.appendChild(el("p", "muted", "Leave the stick in until this finishes."));
     return p;
   }
+  function addonNotices(list, box) {
+    (list || []).forEach(function (a) {
+      box.appendChild(notice("caution", "Add-on // " + a.title,
+        (a.must_replace ? "This add-on must be replaced to keep working. " : "This add-on keeps working until you replace it. ") +
+        (a.download ? "Download " + a.download + " from the download page." : "")));
+    });
+  }
   function sendPlan() {
     sentChoices = true;
     post({ action: "plan", choices: choices });
@@ -254,20 +261,32 @@
     main.appendChild(label);
     main.appendChild(h1);
     var kind = s.file ? s.file.kind : "update";
-    var verb = kind === "repair" ? "Repair" : kind === "install" ? "Install" : "Update";
+    var verb = kind === "repair" ? "Repair" : kind === "install" ? "Install" : kind === "addon" ? "Add" : "Update";
     var acts = el("div", "actions");
     var start = function () { post({ action: "not_now" }); };
 
     switch (s.phase) {
       case "offer":
-        label.textContent = "Update // Found";
-        h1.textContent = kind === "repair" ? "Repair this stick" : "Update ready";
+        label.textContent = kind === "addon" ? "Add-on // Found" : "Update // Found";
+        h1.textContent = kind === "repair" ? "Repair this stick" : kind === "addon" ? "Add-on ready" : "Update ready";
         main.appendChild(versions(s));
         main.appendChild(el("p", null, kind === "repair"
           ? "This update is the stick's own version. Repair checks every file and rewrites any that are damaged. Your chats, notes and settings are kept."
-          : "The update brings this stick to the new version. Your chats, notes and settings are kept, and a backup is made first."));
+          : kind === "addon"
+            ? "This file adds to what is on the stick, or replaces an older copy of the same add-on. Your chats, notes and settings are kept, and a backup is made first."
+            : "The update brings this stick to the new version. Your chats, notes and settings are kept, and a backup is made first."));
+        addonNotices(s.addons_out_of_date, main);
         acts.appendChild(button("primary", verb, function () { post({ action: "update" }); }));
         acts.appendChild(button("secondary", "Not now", start));
+        main.appendChild(acts);
+        break;
+      case "addons":
+        label.textContent = "Add-ons // Out of date";
+        h1.textContent = "Add-ons to replace";
+        main.appendChild(versions(s));
+        main.appendChild(el("p", null, "This stick has add-ons from an earlier version. Put the new add-on file in this computer's Downloads folder or on the stick, then start Prep Stick again."));
+        addonNotices(s.addons_out_of_date, main);
+        acts.appendChild(button("primary", "Start Prep Stick", start));
         main.appendChild(acts);
         break;
       case "no_keys":
@@ -292,7 +311,7 @@
         break;
       case "ready":
         label.textContent = "Update // Ready";
-        h1.textContent = kind === "repair" ? "Repair this stick" : kind === "install" ? "Install Prep Stick" : "Update ready";
+        h1.textContent = kind === "repair" ? "Repair this stick" : kind === "install" ? "Install Prep Stick" : kind === "addon" ? "Add to this stick" : "Update ready";
         main.appendChild(versions(s));
         if (s.message) main.appendChild(notice("danger", "Stop // Not done", s.message));
         var box = el("div");
@@ -307,19 +326,17 @@
         break;
       case "done":
         label.textContent = "Update // Done";
-        h1.textContent = "Up to date";
-        main.appendChild(notice("ok", "Done", "Prep Stick is up to date (" + (s.update ? s.update.version : "") + ")."));
+        h1.textContent = kind === "addon" ? "Add-on added" : "Up to date";
+        main.appendChild(notice("ok", "Done", kind === "addon"
+          ? "The add-on is on the stick."
+          : "Prep Stick is up to date (" + (s.update ? s.update.version : "") + ")."));
         var o = s.outcome || {};
         if (s.file && s.file.location === "downloads") {
           main.appendChild(el("p", "muted", "The update file stays in this computer's Downloads folder. You can delete it."));
         } else if (o.deleted_update_file) {
           main.appendChild(el("p", "muted", "The update file was deleted from the stick."));
         }
-        (o.addons_out_of_date || []).forEach(function (a) {
-          main.appendChild(notice("caution", "Add-on // " + a.title,
-            (a.must_replace ? "This add-on must be replaced to keep working. " : "This add-on keeps working until you replace it. ") +
-            (a.download ? "Download " + a.download + " from the download page." : "")));
-        });
+        addonNotices(o.addons_out_of_date, main);
         main.appendChild(el("p", null, "Starting Prep Stick."));
         break;
       case "starting":

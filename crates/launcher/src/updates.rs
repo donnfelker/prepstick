@@ -304,8 +304,74 @@ fn release(version: &str, date: Option<&str>) -> Release {
     }
 }
 
-/// The Update screen at start, when the scan found a full file to offer (or one this
-/// build can't read). Returns what start-up does next.
+/// The `<data>/update-seen.json` entry for "the out-of-date add-ons were shown for this
+/// stick version" (the done page after an update, or Not now on the screen at start).
+pub fn addons_seen_key(stick_version: &str) -> String {
+    format!("addons-out-of-date:{stick_version}")
+}
+
+/// What the Update screen at start offers, by index into `scan.found`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    /// Nothing: start Prep Stick.
+    Nothing,
+    /// A full file: Update (or Repair, unless declined before) through the hand-off.
+    Full(usize),
+    /// A newer full file this build has no keys for: say so.
+    NoKeys(usize),
+    /// An add-on file: applied by this launcher, in this process.
+    Addon(usize),
+    /// No file, but add-ons on the stick are out of date and were not shown yet.
+    AddonsOutOfDate,
+}
+
+/// Choose what to offer at start. In order: a full file, a newer full file this build
+/// can't read, an add-on file not applied yet, then the out-of-date add-ons once per
+/// stick version.
+pub fn choose(
+    scan: &Scan,
+    seen: &BTreeSet<String>,
+    stick_version: &str,
+    addons_out_of_date: bool,
+) -> Offer {
+    let stick = stick_version.parse::<Version>().ok();
+    let unseen = |i: usize| {
+        !scan.found[i]
+            .header
+            .as_ref()
+            .is_some_and(|h| seen.contains(&h.body_sha256))
+    };
+    if let Some(i) = scan.full
+        && (scan.found[i].action != Action::Repair || unseen(i))
+    {
+        return Offer::Full(i);
+    }
+    let no_keys = scan.found.iter().position(|f| {
+        f.action.code() == "no_keys"
+            && f.header.as_ref().is_some_and(|h| {
+                h.kind == prepstick_update::Kind::Full
+                    && !seen.contains(&h.body_sha256)
+                    && h.version.parse::<Version>().ok() > stick
+            })
+    });
+    if let Some(i) = no_keys {
+        return Offer::NoKeys(i);
+    }
+    if let Some(&i) = scan
+        .addons
+        .iter()
+        .find(|&&i| scan.found[i].action == Action::Addon && unseen(i))
+    {
+        return Offer::Addon(i);
+    }
+    if addons_out_of_date && !seen.contains(&addons_seen_key(stick_version)) {
+        return Offer::AddonsOutOfDate;
+    }
+    Offer::Nothing
+}
+
+/// The Update screen at start, when [`choose`] finds something to offer. Returns what
+/// start-up does next.
 pub async fn offer(
     paths: &StickPaths,
     scan: &Scan,
@@ -313,50 +379,51 @@ pub async fn offer(
     data_dir: &Path,
     no_browser: bool,
 ) -> anyhow::Result<Flow> {
-    let stick_version = info.version.parse::<Version>().ok();
     let seen = seen(data_dir);
-    let offered = scan.full().filter(|f| {
-        f.action != Action::Repair
-            || !f
-                .header
-                .as_ref()
-                .is_some_and(|h| seen.contains(&h.body_sha256))
-    });
-    // A dev build without keys: say so when a newer full file is here.
-    let no_keys = scan.found.iter().find(|f| {
-        f.action.code() == "no_keys"
-            && f.header.as_ref().is_some_and(|h| {
-                h.kind == prepstick_update::Kind::Full
-                    && !seen.contains(&h.body_sha256)
-                    && h.version.parse::<Version>().ok() > stick_version
-            })
-    });
-    let Some(found) = offered.or(no_keys) else {
-        return Ok(Flow::Continue(None));
+    let stale = {
+        let root = paths.root.clone();
+        tokio::task::spawn_blocking(move || prepstick_apply::stick_addons_out_of_date(&root))
+            .await
+            .unwrap_or_default()
     };
-    let header = found.header.clone().context("offered file has a header")?;
+    let choice = choose(scan, &seen, &info.version, !stale.is_empty());
+    let (found, phase, kind) = match choice {
+        Offer::Nothing => return Ok(Flow::Continue(None)),
+        Offer::Full(i) => {
+            let f = &scan.found[i];
+            let kind = if f.action == Action::Repair {
+                "repair"
+            } else {
+                "update"
+            };
+            (Some(f), "offer", kind)
+        }
+        Offer::NoKeys(i) => (Some(&scan.found[i]), "no_keys", "update"),
+        Offer::Addon(i) => (Some(&scan.found[i]), "offer", "addon"),
+        Offer::AddonsOutOfDate => (None, "addons", "addon"),
+    };
+    let header = found.and_then(|f| f.header.clone());
     let vol = prepstick_apply::Volume::info(&prepstick_apply::OsVolume, &paths.root).ok();
-    let is_no_keys = found.action.code() == "no_keys";
-    let kind = if found.action == Action::Repair {
-        "repair"
-    } else {
-        "update"
-    };
+    let is_no_keys = matches!(choice, Offer::NoKeys(_));
     let screen = Screen::start(ScreenState {
         screen: "offer".into(),
-        phase: if is_no_keys { "no_keys" } else { "offer" }.into(),
+        phase: phase.into(),
         stick: Some(release(&info.version, info.built.as_deref())),
-        update: Some(release(&header.version, Some(&header.released))),
-        file: Some(FileInfo {
-            name: found.file_name(),
-            location: found.location.as_str().into(),
-            bytes: std::fs::metadata(&found.path).map_or(0, |m| m.len()),
+        update: header
+            .as_ref()
+            .filter(|_| kind != "addon")
+            .map(|h| release(&h.version, Some(&h.released))),
+        file: found.map(|f| FileInfo {
+            name: f.file_name(),
+            location: f.location.as_str().into(),
+            bytes: std::fs::metadata(&f.path).map_or(0, |m| m.len()),
             kind: kind.into(),
         }),
         free_bytes: vol.as_ref().map(|v| v.free),
         total_bytes: vol.as_ref().map(|v| v.total),
         message: is_no_keys.then(|| prepstick_update::error::MSG_NO_KEYS.to_string()),
         can_start: true,
+        addons_out_of_date: stale,
         ..ScreenState::default()
     })
     .await
@@ -370,18 +437,46 @@ pub async fn offer(
         match action {
             crate::update_screen::Action::NotNow => {
                 tracing::info!("update not now; starting Prep Stick as it is");
-                if kind == "repair" || is_no_keys {
-                    mark_seen(data_dir, &header.body_sha256);
+                if let Some(h) = &header
+                    && (kind == "repair" || is_no_keys)
+                {
+                    mark_seen(data_dir, &h.body_sha256);
+                }
+                if choice == Offer::AddonsOutOfDate {
+                    mark_seen(data_dir, &addons_seen_key(&info.version));
                 }
                 screen.update(|s| s.phase = "starting".into());
                 return Ok(Flow::Continue(Some(screen)));
             }
-            crate::update_screen::Action::Update { .. } if !is_no_keys => {
+            crate::update_screen::Action::Update { .. } if kind == "addon" && found.is_some() => {
+                // An add-on carries no launcher of its own: this launcher applies it.
+                let file = found.expect("add-on file").path.clone();
+                tracing::info!(file = %file.display(), "applying an add-on file");
+                screen.update(|s| {
+                    s.screen = "apply".into();
+                    s.phase = "preparing".into();
+                    s.message = None;
+                });
+                let applied = crate::apply_mode::apply_with_screen(
+                    &mut screen,
+                    &file,
+                    &paths.root,
+                    true,
+                    std::sync::Arc::new(Keys::embedded()),
+                )
+                .await?;
+                if let Some(b) = applied {
+                    mark_seen(data_dir, &b);
+                }
+                return Ok(Flow::Continue(Some(screen)));
+            }
+            crate::update_screen::Action::Update { .. } if phase == "offer" => {
+                let Some(f) = found else { continue };
                 screen.update(|s| {
                     s.phase = "handing_off".into();
                     s.message = None;
                 });
-                match run_hand_off_blocking(&found.path, &paths.root).await {
+                match run_hand_off_blocking(&f.path, &paths.root).await {
                     Ok(h) => return Ok(Flow::HandOff(h, Some(screen))),
                     Err(e) => {
                         tracing::warn!("hand-off failed: {e}");
@@ -516,6 +611,241 @@ mod tests {
         j2.staging_complete = false;
         prepstick_apply::journal::write(dir.path(), &j2).unwrap();
         assert!(handle_journal(&paths, true).await.is_err());
+    }
+
+    use prepstick_common::release::{AddonCompat, Component, Release, ReleaseFile, write_sums};
+    use prepstick_update::Kind;
+    use prepstick_update::builder::{BuildOptions, LauncherSource, build_update};
+    use prepstick_update::test_keys;
+    use sha2::{Digest, Sha256};
+
+    fn sha(b: &[u8]) -> String {
+        hex::encode(Sha256::digest(b))
+    }
+
+    fn component(
+        id: &str,
+        required: bool,
+        version: Option<&str>,
+        path: &str,
+        data: &[u8],
+    ) -> Component {
+        Component {
+            id: id.into(),
+            required,
+            title: None,
+            version: version.map(str::to_string),
+            files: vec![ReleaseFile {
+                path: path.into(),
+                sha256: sha(data),
+                bytes: data.len() as u64,
+            }],
+        }
+    }
+
+    fn release(kind: &str, components: Vec<Component>, addons: Vec<AddonCompat>) -> Release {
+        Release {
+            schema: 1,
+            kind: kind.into(),
+            version: "1.1.0".into(),
+            built: "2026-12-01".into(),
+            min_stick_bytes: 1000,
+            components,
+            remove: vec![],
+            model_replacements: Default::default(),
+            addons,
+            filesystem_features: vec![],
+            extra: Default::default(),
+        }
+    }
+
+    /// A 1.1.0 stick with one required component (`README.txt`).
+    fn stick_1_1(root: &Path, addons: Vec<AddonCompat>, extra: Vec<Component>) {
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::fs::write(root.join("README.txt"), b"readme").unwrap();
+        std::fs::write(root.join("VERSION"), "1.1.0\n2026-12-01\n").unwrap();
+        let mut comps = vec![component("app", true, None, "README.txt", b"readme")];
+        comps.extend(extra);
+        std::fs::write(
+            root.join("release.json"),
+            release("full", comps, addons).to_json(),
+        )
+        .unwrap();
+        let sums = [("README.txt".to_string(), sha(b"readme"))].into();
+        std::fs::write(root.join("SHA256SUMS"), write_sums(&sums)).unwrap();
+    }
+
+    /// An add-on file for `map-nc` 2026-12, signed and wrapped with test keys 1.
+    fn addon_file(dir: &Path, data: &[u8]) -> PathBuf {
+        let src = dir.join("addon-src");
+        std::fs::create_dir_all(src.join("maps")).unwrap();
+        std::fs::write(src.join("maps/region-nc.pmtiles"), data).unwrap();
+        let r = release(
+            "addon",
+            vec![component(
+                "map-nc",
+                false,
+                Some("2026-12"),
+                "maps/region-nc.pmtiles",
+                data,
+            )],
+            vec![],
+        );
+        std::fs::write(src.join("release.json"), r.to_json()).unwrap();
+        let launcher = dir.join("launcher-bin");
+        std::fs::write(&launcher, b"#!/bin/sh\n").unwrap();
+        let mut o = BuildOptions::new("1.1.0");
+        o.kind = Kind::Addon;
+        o.components = vec!["map-nc".into()];
+        o.chunk_size = 4096;
+        o.min_stick_bytes = 1000;
+        o.launchers = vec![LauncherSource {
+            platform: prepstick_update::this_platform(),
+            name: "prepstick".into(),
+            source: launcher,
+        }];
+        o.signing = vec![(test_keys::signing_id(1), test_keys::signing(1))];
+        o.recipients = vec![(test_keys::launcher_id(1), test_keys::launcher(1))];
+        let out = dir.join("PrepStick-addon-map-nc-2026-12.prepstick-update");
+        build_update(&src, &o, &out).unwrap();
+        out
+    }
+
+    fn test_scan(root: &Path, downloads: Option<&Path>) -> Scan {
+        find_updates(
+            root,
+            downloads,
+            &"1.1.0".parse().unwrap(),
+            &test_keys::keys(&[1], &[1]),
+        )
+    }
+
+    #[test]
+    fn choose_offers_an_add_on_file_then_out_of_date_add_ons_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("stick");
+        let compat = vec![AddonCompat {
+            component: "wikipedia-full".into(),
+            versions: vec!["2026-12".into()],
+            download: Some("PrepStick-addon-wikipedia-full-2026-12".into()),
+            must_replace: false,
+        }];
+        let old_wiki = component(
+            "wikipedia-full",
+            false,
+            Some("2026-06"),
+            "library/index/wikipedia-full.sqlite",
+            b"w",
+        );
+        stick_1_1(&root, compat, vec![old_wiki]);
+        let stale = prepstick_apply::stick_addons_out_of_date(&root);
+        assert_eq!(stale.len(), 1);
+        assert_eq!(stale[0].component, "wikipedia-full");
+        assert_eq!(stale[0].have, "2026-06");
+
+        // No file: the out-of-date add-ons, until they were shown for this version.
+        let mut seen = BTreeSet::new();
+        let empty = test_scan(&root, None);
+        assert_eq!(choose(&empty, &seen, "1.1.0", true), Offer::AddonsOutOfDate);
+        assert_eq!(choose(&empty, &seen, "1.1.0", false), Offer::Nothing);
+        seen.insert(addons_seen_key("1.1.0"));
+        assert_eq!(choose(&empty, &seen, "1.1.0", true), Offer::Nothing);
+        // A later stick version shows them again.
+        assert_eq!(choose(&empty, &seen, "1.2.0", true), Offer::AddonsOutOfDate);
+
+        // An add-on file in Downloads is offered until it is applied.
+        let downloads = dir.path().join("Downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        let file = addon_file(&downloads, b"nc tiles");
+        let scan = test_scan(&root, Some(&downloads));
+        let Offer::Addon(i) = choose(&scan, &seen, "1.1.0", true) else {
+            panic!("add-on offered")
+        };
+        assert_eq!(scan.found[i].path, file);
+        let body = scan.found[i].header.as_ref().unwrap().body_sha256.clone();
+        seen.insert(body);
+        assert_eq!(choose(&scan, &seen, "1.1.0", true), Offer::Nothing);
+    }
+
+    #[tokio::test]
+    async fn an_add_on_file_is_applied_by_this_launcher() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("stick");
+        stick_1_1(
+            &root,
+            vec![AddonCompat {
+                component: "map-nc".into(),
+                versions: vec!["2026-12".into()],
+                download: None,
+                must_replace: false,
+            }],
+            vec![],
+        );
+        let file = addon_file(dir.path(), b"nc tiles");
+        let mut screen = Screen::start(ScreenState {
+            screen: "apply".into(),
+            phase: "preparing".into(),
+            ..ScreenState::default()
+        })
+        .await
+        .unwrap();
+        // Press Update when the plan waits (a filesystem note, or low space).
+        let base = screen.url.split("/?").next().unwrap().to_string();
+        let token = screen.url.split("t=").nth(1).unwrap().to_string();
+        let presser = tokio::spawn(async move {
+            let c = reqwest::Client::new();
+            loop {
+                let s: serde_json::Value = c
+                    .get(format!("{base}/api/state"))
+                    .header("x-prepstick-token", &token)
+                    .send()
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
+                match s["phase"].as_str() {
+                    Some("done") => return s,
+                    Some("ready") => {
+                        c.post(format!("{base}/api/action"))
+                            .header("x-prepstick-token", &token)
+                            .header("origin", base.as_str())
+                            .json(&serde_json::json!({"action": "update", "choices": {"agree_in_place": true}}))
+                            .send()
+                            .await
+                            .unwrap();
+                    }
+                    Some("failed") => panic!("{s}"),
+                    _ => {}
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
+        let applied = crate::apply_mode::apply_with_screen(
+            &mut screen,
+            &file,
+            &root,
+            true,
+            std::sync::Arc::new(test_keys::keys(&[1], &[1])),
+        )
+        .await
+        .unwrap();
+        let header = UpdateFile::open(&file).unwrap().header;
+        assert_eq!(applied, Some(header.body_sha256));
+        let done = tokio::time::timeout(Duration::from_secs(30), presser)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(done["phase"], "done");
+        assert_eq!(
+            std::fs::read(root.join("maps/region-nc.pmtiles")).unwrap(),
+            b"nc tiles"
+        );
+        // The add-on joins the stick's release.json; VERSION stays.
+        assert_eq!(stick_info(&StickPaths::new(&root)).version, "1.1.0");
+        assert!(prepstick_apply::stick_addons_out_of_date(&root).is_empty());
+        let r = Release::parse(&std::fs::read(root.join("release.json")).unwrap()).unwrap();
+        assert!(r.component("map-nc").is_some());
     }
 
     #[test]

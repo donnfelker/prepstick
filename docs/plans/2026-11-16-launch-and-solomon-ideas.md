@@ -50,6 +50,7 @@ Each workstream runs on its own branch in its own git worktree under `.claude/wo
 - UI: draw the world layer under regional packs, styled for the Protomaps schema, `name:en` labels with a fallback to `name` in Latin only; regional packs draw on top where they exist.
 - Server and tools: place search and `find_place` return regional matches first, then world matches. "Ask about this spot", flood zones and directions say plainly when a spot is outside every detailed region ("No detailed map here. The world map shows towns and main roads only.").
 - Build it onto `dev-stick` and check it in the running app. Credits in `ATTRIBUTION.md`. Decision records: world overview contents and the map budget change, Protomaps as a source, GeoNames as a source.
+- [x] Done on `build/i2-world-map`: reader and search order `2cc550f`, exact names first near a point `a428ba2`, `map-build world` `09585dc`, UI `964f6dc`, docs and decision records `b80d757`. Built onto `dev-stick/maps` (basemap 561 MB, gazetteer 27 MB with 237,105 places) and checked through a second app instance on port 4790.
 
 ### W4. I5: map region add-ons (branch `build/i5-region-addons`, after W3)
 

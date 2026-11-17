@@ -546,7 +546,11 @@ fn installs_onto_an_empty_drive_like_the_image() {
         .into_iter()
         .filter(|(p, _)| !["VERSION", "SHA256SUMS", "release.json"].contains(&p.as_str()))
         .collect();
-    assert_eq!(got, required_files(&fx.image()));
+    // The full file's files, plus the empty marker make-stick.sh writes, which the
+    // install writes too (no release lists the OS's .fseventsd folder).
+    let mut want = required_files(&fx.image());
+    want.insert(".fseventsd/no_log".into(), Vec::new());
+    assert_eq!(got, want);
     assert!(drive.join("data").is_dir());
 }
 

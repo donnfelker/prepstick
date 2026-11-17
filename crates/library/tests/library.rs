@@ -899,3 +899,46 @@ fn historical_books_rank_below_and_are_labeled() {
             .is_none()
     );
 }
+
+#[test]
+fn historical_notes_leave_grounding_only_when_a_historical_book_was_shown() {
+    let answer = "Store one gallon of water per person per day. Boil water for one full minute to make it safe.";
+    let note = "\n\nHistorically, sailors carried casks of rum and salted pork aboard frigates.";
+    let score = |lib: &Library, id: &str, text: &str| {
+        let mut t = CitationTracker::new();
+        tools::execute(lib, &mut t, "read_article", &format!(r#"{{"id": "{id}"}}"#));
+        t.grounding(lib, text)
+            .unwrap()
+            .iter()
+            .find(|g| g.article_id == id)
+            .unwrap()
+            .score
+    };
+
+    // No historical book shown: a paragraph about history still counts.
+    let e = env();
+    let plain = score(&e.lib, "gov-water", answer);
+    let with_note = score(&e.lib, "gov-water", &format!("{answer}{note}"));
+    assert!(with_note < plain, "{with_note} {plain}");
+
+    // A historical book shown: the model's note is left out of the match.
+    let tmp = tempfile::tempdir().unwrap();
+    let mini = make_pack(tmp.path());
+    let books = tmp.path().join("src/self-reliance");
+    std::fs::create_dir_all(&books).unwrap();
+    write(
+        &books,
+        "pack.toml",
+        "id = \"self-reliance\"\nname = \"Self-Reliance Books\"\ndate = \"2026-11-16\"\n",
+    );
+    write(
+        &books,
+        "boil.md",
+        "---\nid: gutenberg-1-boiling\ntitle: \"Cottage Economy (1833): Water\"\nsource_url: https://www.gutenberg.org/ebooks/1\nlicense: public-domain\n---\n\nStore one gallon of water per person per day. Boil water for one full minute to make it safe.\n",
+    );
+    let report = build::build_library(&[mini, books], &tmp.path().join("lib")).unwrap();
+    let lib = Library::open(&report.index, &tmp.path().join("documents.sqlite")).unwrap();
+    let book = score(&lib, "gutenberg-1-boiling", answer);
+    let book_note = score(&lib, "gutenberg-1-boiling", &format!("{answer}{note}"));
+    assert!((book - book_note).abs() < 1e-9, "{book} {book_note}");
+}

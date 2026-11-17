@@ -208,6 +208,8 @@ export interface Settings {
   self_check?: boolean;
   /** Hybrid search (keywords plus meaning). No UI control; older servers omit it. */
   hybrid_search?: boolean;
+  /** The chat's first-run card about cited answers was dismissed. Older servers omit it. */
+  citations_card_seen?: boolean;
 }
 
 export interface SearchHit {

@@ -19,6 +19,9 @@ pub struct Settings {
     /// library vectors. Read at launch: the launcher starts the embedding engine only
     /// when this is on. Default [`HYBRID_SEARCH_DEFAULT`].
     pub hybrid_search: bool,
+    /// The chat's first-run card about cited answers was dismissed. Off until the
+    /// user dismisses it once; older settings files read as off, so it shows once.
+    pub citations_card_seen: bool,
 }
 
 /// Hybrid search default (see `docs/decisions/2026-11-06-hybrid-search.md`).
@@ -32,6 +35,7 @@ impl Default for Settings {
             theme: Theme::default(),
             self_check: true,
             hybrid_search: HYBRID_SEARCH_DEFAULT,
+            citations_card_seen: false,
         }
     }
 }
@@ -79,6 +83,7 @@ mod tests {
             theme: Theme::Dark,
             self_check: false,
             hybrid_search: true,
+            citations_card_seen: true,
         };
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path), s);
@@ -86,5 +91,7 @@ mod tests {
         std::fs::write(&path, r#"{"theme":"dark"}"#).unwrap();
         assert!(Settings::load(&path).self_check);
         assert_eq!(Settings::load(&path).hybrid_search, HYBRID_SEARCH_DEFAULT);
+        // Older settings files have no citations_card_seen: the card shows once.
+        assert!(!Settings::load(&path).citations_card_seen);
     }
 }

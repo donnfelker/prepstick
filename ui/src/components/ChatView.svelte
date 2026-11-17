@@ -3,6 +3,7 @@
   import { session, type ChatSession } from '../lib/chat.svelte';
   import MessageItem from './MessageItem.svelte';
   import Composer from './Composer.svelte';
+  import CitedAnswersCard from './CitedAnswersCard.svelte';
   import { tick } from 'svelte';
 
   let {
@@ -56,6 +57,7 @@
 <div class="chat">
   <div class="scroll" bind:this={scroller} {onscroll}>
     <div class="inner" aria-live="off">
+      <CitedAnswersCard />
       {#if smallModel}
         <p class="notice small-model">
           <strong>Small model, check the source.</strong> Open the passages under each answer to confirm what it says.

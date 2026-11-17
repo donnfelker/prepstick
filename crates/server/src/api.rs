@@ -272,7 +272,10 @@ pub async fn put_settings(
     State(state): S,
     ApiJson(settings): ApiJson<Settings>,
 ) -> ApiResult<Json<Settings>> {
+    // Check the model only when it changes: a stick that saved the Large model on a
+    // strong computer must still save other settings on a weaker one.
     if let Some(id) = &settings.model_id
+        && state.settings().model_id.as_ref() != Some(id)
         && state.runnable_model(id).is_none()
     {
         return Err(ApiError::bad_request(

@@ -24,6 +24,10 @@ pub struct Source {
     /// stick: the app server redirects it to that PDF at the passage's page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_url: Option<String>,
+    /// The article is from a historical book pack ([`crate::hybrid::HISTORICAL_PACKS`]):
+    /// the UI labels the source "historical book". Sent only when true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub historical: bool,
 }
 
 /// One passage the model was shown, with the text exactly as the tool returned it.
@@ -478,6 +482,7 @@ fn source_for(library: &Library, id: &str, passage: Option<u32>) -> anyhow::Resu
         license: info.license,
         credit: info.credit,
         original_url,
+        historical: crate::hybrid::is_historical(info.pack.as_deref()),
     }))
 }
 

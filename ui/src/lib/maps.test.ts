@@ -107,6 +107,55 @@ describe('map style', () => {
     expect(toggleLayerIds([region, world], 'hillshade')).toContain('hillshade-test');
   });
 
+  it('draws region add-ons between the world overview and the topo regions', () => {
+    const world: MapRegion = {
+      ...region,
+      id: 'world',
+      schema: 'protomaps',
+      overview: true,
+      layers: [{ ...region.layers[0], file: 'basemap-world.pmtiles', url: '/maps/basemap-world.pmtiles', max_zoom: 8 }],
+    };
+    const addon = (id: string): MapRegion => ({
+      ...region,
+      id,
+      name: id,
+      schema: 'protomaps',
+      overview: false,
+      layers: [{ ...region.layers[0], file: `basemap-${id}.pmtiles`, url: `/maps/basemap-${id}.pmtiles`, max_zoom: 15 }],
+    });
+    const regions = [region, addon('us-nc'), world, addon('new-zealand')];
+    expect(drawOrder(regions).map((r) => r.id)).toEqual(['world', 'us-nc', 'new-zealand', 'test']);
+    const s = buildStyle({
+      origin: 'http://127.0.0.1:4321',
+      basePath: '/',
+      regions,
+      theme: 'light',
+      toggles: { ...DEFAULT_TOGGLES, hospitals: false },
+      pins: empty,
+      here: empty,
+      focus: empty,
+    });
+    expect(validateStyleMin(s).map((e) => e.message)).toEqual([]);
+    const ids = s.layers.map((l) => l.id);
+    expect(ids.indexOf('earth-us-nc')).toBeGreaterThan(ids.indexOf('places-world'));
+    expect(ids.indexOf('places-new-zealand')).toBeLessThan(ids.indexOf('earth-test'));
+    for (const l of ['buildings', 'road-casing', 'road-labels', 'trails', 'rail', 'peaks', 'hospitals', 'water-sources', 'shelters', 'pois']) {
+      expect(ids).toContain(`${l}-us-nc`);
+    }
+    // The overview keeps its short list: no buildings or street names.
+    expect(ids).not.toContain('buildings-world');
+    expect(ids).not.toContain('road-labels-world');
+    // Point toggles reach the add-on layers.
+    for (const t of ['hospitals', 'water', 'shelters', 'pois'] as const) {
+      for (const lid of toggleLayerIds([addon('us-nc')], t)) expect(ids).toContain(lid);
+    }
+    const hosp = s.layers.find((l) => l.id === 'hospitals-us-nc');
+    expect(hosp?.layout).toMatchObject({ visibility: 'none' });
+    const places = s.layers.find((l) => l.id === 'places-us-nc') as { layout: Record<string, unknown> };
+    expect(places.layout['text-field']).toEqual(LATIN_LABEL);
+    expect(s.sources['basemap-new-zealand']).toMatchObject({ type: 'vector', url: pmtilesUrl('http://127.0.0.1:4321', '/maps/basemap-new-zealand.pmtiles') });
+  });
+
   it('wires sources and toggles', () => {
     expect(style.sources['hillshade-test']).toMatchObject({ type: 'raster-dem', encoding: 'mapbox' });
     expect(style.sources['basemap-test']).toMatchObject({ type: 'vector', url: pmtilesUrl('http://127.0.0.1:4321', '/maps/basemap-test.pmtiles') });

@@ -102,6 +102,8 @@ export function spotFactLines(f: SpotFacts): string[] {
     lines.push(`Map region: ${f.spot?.notice ?? WORLD_ONLY_NOTICE} No hospitals, shelters, water sources, or flood zones are mapped here`);
   } else if (f.spot?.outside_region) {
     lines.push('Map region: this spot is outside the offline map on this stick, so no places are listed for it');
+  } else if (f.spot?.notice) {
+    lines.push(`Map region: ${f.spot.notice}`);
   }
   lines.push(f.elevationM !== null ? `Elevation: about ${formatElevation(f.elevationM)}` : 'Elevation: no elevation data here');
   if (worldOnly) {

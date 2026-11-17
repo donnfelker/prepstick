@@ -104,6 +104,50 @@ How the app treats it (`crates/maps`): it is a region pack with `overview: true`
 
 Decisions: `docs/decisions/2026-11-16-world-overview-and-map-budget.md`, `2026-11-16-protomaps-world-source.md`, `2026-11-16-geonames-world-gazetteer.md`.
 
+## Region add-ons
+
+Street-level maps for more of the world come as region add-ons, cut from the same pinned Protomaps build as the world overview. One add-on is the update component `map-<id>` (packed by W2's `make-update` as `PrepStick-addon-map-<id>-<version>.prepstick-update`) and holds:
+
+```
+maps/
+├── basemap-<id>.pmtiles     Protomaps basemap, z0 to z15 (roads, paths, buildings, land use, POIs)
+├── gazetteer-<id>.sqlite    GeoNames allCountries cut to the region, plus OSM safety places, FTS5
+├── roads-<id>.bin           road graph for directions (US states and New Zealand)
+└── region-<id>.json         "schema": "protomaps", "overview": false, boxes, sources, credits_md
+```
+
+The catalog `tools/map-build/regions.json` lists the 15 world regions and the 50 US states, with their boxes and measured sizes (`docs/decisions/2026-11-16-region-catalog.md`). Ids are world region names (`new-zealand`, `uk-ireland`) and `us-<postal code>` for states (`us-nc`).
+
+```
+cargo run --release -p map-build -- extract-region --list
+cargo run --release -p map-build -- extract-region us-nc --roads
+cargo run --release -p map-build -- extract-region new-zealand --roads
+cargo run --release -p map-build -- extract-region uk-ireland           # no extract: GeoNames only
+cargo run --release -p map-build -- extract-region --measure          # rewrite the catalog sizes
+```
+
+Needs `pmtiles`, `unzip`, and for `--roads` or `--pbf` `osmium` and GDAL's `ogr2ogr`. Output goes to `tools/map-build/out/addons/maps/` (`--out` to change), intermediates and the cut tiles to `tools/map-build/out/regions/<id>/`, GeoNames and Geofabrik downloads to `tools/map-build/out/downloads/`. Existing files in `--out` are not replaced without `--force`.
+
+| Step | What it does |
+|---|---|
+| `basemap` | `pmtiles extract https://build.protomaps.com/<build>.pmtiles --maxzoom=15` with `--bbox` (one box) or `--region` (a MultiPolygon of the boxes). The cut is cached by build, zoom, and a hash of the boxes; its SHA-256 is recorded |
+| `gazetteer` | GeoNames `allCountries.zip` (420 MB), read as a stream from `unzip -p` (about 9 s for 13.5 million lines), cut to the boxes: towns, hospitals, clinics, fire and police stations, schools, airports, huts, camps, lakes, springs, wells, streams, waterfalls, glaciers, peaks, passes, islands, beaches, parks. Historical and abandoned features are left out, by code and by GNIS names marked "(historical)". With an OSM extract (`--roads` or `--pbf`), hospitals, clinics, pharmacies, gas stations, police and fire stations, shelters, and drinking water come from it instead (the topo packs' tag rules, about 45 s for a state); without one, `region-<id>.json` says `"safety_pois": false` |
+| `roads` | with `--roads` or `--pbf <file>`: the Geofabrik extract named in the catalog (or the file), clipped to the boxes with `osmium extract`, then the same contraction hierarchy step as the topo regions. Every road network with at least 1,000 edges and 1% of the edges is routable, so both of New Zealand's main islands are (`docs/decisions/2026-11-16-routable-island-networks.md`) |
+| `manifest` | `region-<id>.json` and `ATTRIBUTION.md` for the output folder |
+
+Every step records its sources and writes `region-<id>.json` before it installs its file, so the tiles never sit in `maps/` without the file that says they are in the Protomaps schema and names their credits. The region file lists only the sources of files that are in the output folder.
+
+How the app treats an add-on: it is a detailed region like a topo pack, so its places come before world ones in search, "Ask about this spot" lists its places, and directions work where it has a road graph. "Detailed" means inside one of its `boxes`. The map draws the world overview, then the add-ons, then the topo regions on top. It has no hillshade, contour lines, or flood zones; the layer toggles for hospitals, shelters, water sources, and other places work on its POIs. In an add-on built without an OSM extract (`safety_pois: false`), `find_place` from a point there and "Ask about this spot" add a note that its place list has few or no hospitals, pharmacies, or shelters, so one listed far away may not be the nearest (`docs/decisions/2026-11-16-addon-safety-places-from-osm.md`). `ATTRIBUTION.md` as served by the app also lists each add-on's credits from its `credits_md`, so an add-on added by an update file is credited without changing the shared file.
+
+Samples built 2026-11-17 UTC (Protomaps build 20261115, GeoNames downloaded 2026-11-17, Geofabrik North Carolina 2026-11-06 and New Zealand 2026-11-17; `map-build` records UTC dates), tested on a fixture stick beside the Buncombe topo pack and the world overview: `find_place` for a hospital or pharmacy from Christchurch and Raleigh lists places within 1 km, and directions work from Christchurch, Dunedin, Wellington, and Raleigh:
+
+| Add-on | basemap | gazetteer | roads | total |
+|---|---|---|---|---|
+| `us-nc` North Carolina | 900 MB | 8.0 MB (54,093 GeoNames places and 7,244 OSM safety places, including 184 hospitals and 589 pharmacies) | 219 MB (2.06 million junctions, built in 84 s) | 1.13 GB |
+| `new-zealand` New Zealand | 635 MB | 5.9 MB (42,911 GeoNames places and 5,726 OSM safety places, including 238 hospitals and 755 pharmacies) | 108 MB (1.00 million junctions, built in 51 s) | 750 MB |
+
+Decision: `docs/decisions/2026-11-16-region-addons.md`.
+
 ## Measured sizes
 
 Two real 0.75 x 0.5 degree boxes (about 3,770 km² each), built 2026-11-05:
@@ -138,8 +182,8 @@ Extrapolated by area, mixing the two per-km² rates (see `docs/decisions/2026-11
 - USGS 3DEP elevation: public domain.
 - FEMA NFHL and National Shelter System: public domain.
 - Natural Earth: public domain.
-- Protomaps basemap (world overview tiles, from OpenStreetMap and Natural Earth): ODbL 1.0 for the OSM data.
-- GeoNames (world place search): CC BY 4.0.
+- Protomaps basemap (world overview and region add-on tiles, from OpenStreetMap and Natural Earth): ODbL 1.0 for the OSM data.
+- GeoNames (world place search, and place search in region add-ons): CC BY 4.0.
 - ESA WorldCover 2020 (land cover on the world map to zoom 7, through the Daylight landcover theme in the Protomaps basemap): CC BY 4.0, contains modified Copernicus Sentinel data.
 - Noto Sans glyphs: SIL Open Font License 1.1.
 - MapLibre GL JS and PMTiles: BSD-3-Clause. Planetiler (build only): Apache 2.0.

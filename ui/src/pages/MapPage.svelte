@@ -323,12 +323,19 @@
     (map?.getSource(id) as GeoJSONSource | undefined)?.setData(data);
   }
 
-  /** Bounds of the detailed regions (the world overview only when there is nothing else). */
+  /**
+   * Where the map opens: the topo regions, else the region add-ons, else the world
+   * overview. Add-ons can sit on different continents; when their union is wider
+   * than a third of the world, the map opens on the first one only.
+   */
   function unionBounds(): [number, number, number, number] | null {
-    const detailed = regions.filter((r) => !r.overview);
-    const bs = (detailed.length ? detailed : regions).map((r) => r.bounds).filter((b): b is [number, number, number, number] => !!b);
+    const topo = regions.filter((r) => !r.overview && r.schema !== 'protomaps');
+    const addons = regions.filter((r) => !r.overview && r.schema === 'protomaps');
+    const pick = topo.length ? topo : addons.length ? addons : regions;
+    const bs = pick.map((r) => r.bounds).filter((b): b is [number, number, number, number] => !!b);
     if (!bs.length) return null;
-    return bs.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+    const u = bs.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
+    return u[2] - u[0] > 120 && pick !== regions ? bs[0] : u;
   }
 
   onMount(() => {

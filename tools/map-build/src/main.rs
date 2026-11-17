@@ -9,7 +9,8 @@
 //! Network access happens here, at build time only (Geofabrik, USGS 3DEP, FEMA,
 //! Natural Earth, Protomaps, GeoNames). The app never downloads anything.
 //!
-//! `map-build world` builds the world overview pack instead (see [`world`]).
+//! `map-build world` builds the world overview pack instead (see [`world`]), and
+//! `map-build extract-region <id>` a region add-on from the catalog (see [`addon`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -20,6 +21,7 @@ use clap::{Parser, ValueEnum};
 use prepstick_maps::GazetteerWriter;
 use serde_json::{Value, json};
 
+mod addon;
 mod osm;
 mod roads;
 mod terrain;
@@ -747,45 +749,14 @@ impl Ctx {
         if !pbf.is_file() {
             bail!("{} is missing: run the clip step first", pbf.display());
         }
-        let ways = self.work("roads.osm.pbf");
-        run(Command::new("osmium")
-            .args(["tags-filter", "--overwrite", "-o"])
-            .arg(&ways)
-            .arg(&pbf)
-            .arg("w/highway"))?;
-        let opl = self.work("roads.opl");
-        run(Command::new("osmium")
-            .args([
-                "add-locations-to-ways",
-                "--overwrite",
-                "--ignore-missing-nodes",
-                "-f",
-                "opl",
-                "-o",
-            ])
-            .arg(&opl)
-            .arg(&ways))?;
         let b = self.cli.bbox;
-        let built = chrono::Utc::now().format("%Y-%m-%d").to_string();
-        let (bytes, stats) = roads::build_from_opl(&opl, [b.w, b.s, b.e, b.n], &built)?;
-        let out = self.out("roads", "bin");
-        let tmp = out.with_extension("bin.part");
-        std::fs::write(&tmp, &bytes)?;
-        std::fs::rename(&tmp, &out)?;
-        let _ = std::fs::remove_file(&opl);
-        eprintln!("  road graph: {}", serde_json::to_string(&stats)?);
-        self.note(
-            "roads",
-            format!(
-                "{} junctions, {} edges ({} car, {} foot), contraction hierarchies prepared in {:.1}s, {:.1} MB",
-                stats.nodes,
-                stats.edges,
-                stats.car_edges,
-                stats.foot_edges,
-                stats.prepare_secs,
-                stats.bytes as f64 / 1e6
-            ),
-        )
+        let stats = roads::build_file(
+            &pbf,
+            &self.dir,
+            [b.w, b.s, b.e, b.n],
+            &self.out("roads", "bin"),
+        )?;
+        self.note("roads", roads::describe(&stats))
     }
 
     fn manifest(&self) -> anyhow::Result<()> {
@@ -875,29 +846,56 @@ The offline maps on this stick are built from these sources.
 
 ";
 
-/// `ATTRIBUTION.md` for the packs in `out`: the regional credits when a regional
-/// pack is there, and the world overview credits when it is.
+/// `ATTRIBUTION.md` for the packs in `out`: the regional credits when a topo
+/// regional pack is there, the world overview credits when it is, and each region
+/// add-on's own section (its `credits_md`), in file name order.
 fn attribution_md(out: &Path) -> anyhow::Result<String> {
     let mut regional = false;
     let mut world = None;
-    for e in std::fs::read_dir(out)?.filter_map(Result::ok) {
-        let name = e.file_name().to_string_lossy().to_string();
+    let mut addons = Vec::new();
+    let mut files: Vec<_> = std::fs::read_dir(out)?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .collect();
+    files.sort();
+    for path in files {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        if !(name.starts_with("region-") && name.ends_with(".json")) {
+            continue;
+        }
+        let meta: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
         if name == format!("region-{}.json", world::REGION) {
-            world = Some(serde_json::from_slice::<Value>(&std::fs::read(e.path())?)?);
-        } else if name.starts_with("region-") && name.ends_with(".json") {
+            world = Some(meta);
+        } else if let Some(c) = meta["credits_md"].as_str() {
+            addons.push(c.trim_end().to_string());
+        } else {
             regional = true;
         }
     }
-    let mut md = if regional || world.is_none() {
+    let mut md = if regional || (world.is_none() && addons.is_empty()) {
         ATTRIBUTION_MD.to_string()
     } else {
         ATTRIBUTION_HEAD.to_string()
     };
+    let mut first = !regional;
     if let Some(meta) = world {
-        if regional {
+        if !first {
             md.push('\n');
         }
         md.push_str(&world::attribution_section(&meta));
+        first = false;
+    }
+    for c in addons {
+        if !first {
+            md.push('\n');
+        }
+        md.push_str(&c);
+        md.push('\n');
+        first = false;
     }
     Ok(md)
 }
@@ -917,6 +915,11 @@ fn main() -> anyhow::Result<()> {
         let mut rest = vec![format!("{} world", args[0])];
         rest.extend(args.into_iter().skip(2));
         return world::main(rest);
+    }
+    if args.get(1).is_some_and(|a| a == "extract-region") {
+        let mut rest = vec![format!("{} extract-region", args[0])];
+        rest.extend(args.into_iter().skip(2));
+        return addon::main(rest);
     }
     let cli = Cli::parse();
     if cli.region.is_empty()
@@ -1004,6 +1007,34 @@ mod tests {
             std::fs::read_to_string(d.join("ATTRIBUTION.md")).unwrap(),
             md
         );
+    }
+
+    #[test]
+    fn attribution_adds_region_addon_sections() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        std::fs::write(
+            d.join("region-us-nc.json"),
+            r###"{"schema":"protomaps","credits_md":"## Region add-on: North Carolina\n\n- Tiles.\n"}"###,
+        )
+        .unwrap();
+        // Add-on only: the heading and its section, no topo sources.
+        let md = attribution_md(d).unwrap();
+        assert_eq!(
+            md,
+            format!("{ATTRIBUTION_HEAD}## Region add-on: North Carolina\n\n- Tiles.\n")
+        );
+        std::fs::write(
+            d.join("region-world.json"),
+            r#"{"max_zoom":8,"sources":{"protomaps":{"build":"20261115"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(d.join("region-buncombe-nc.json"), "{}").unwrap();
+        let md = attribution_md(d).unwrap();
+        assert!(md.starts_with(ATTRIBUTION_MD));
+        let world = md.find("## World overview").unwrap();
+        let addon = md.find("## Region add-on: North Carolina").unwrap();
+        assert!(world < addon && md.ends_with("- Tiles.\n"));
     }
 
     #[test]

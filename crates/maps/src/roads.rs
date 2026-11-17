@@ -42,9 +42,16 @@ const M_PER_DEG_LON_EQ: f64 = 111_320.0;
 const CAR_FWD: u8 = 1;
 const CAR_BWD: u8 = 2;
 const FOOT: u8 = 4;
-/// The edge is in the largest connected car (foot) network; only those are snapped to.
+/// The edge is in a routable car (foot) network: the largest connected one, or
+/// another with at least [`MIN_NETWORK_EDGES`] edges and [`MIN_NETWORK_SHARE`] of
+/// them (New Zealand's South Island beside the North Island). Only those are
+/// snapped to; points on two different networks get "not connected".
 const CAR_MAIN: u8 = 8;
 const FOOT_MAIN: u8 = 16;
+/// A network apart from the largest is routable with at least this many edges...
+const MIN_NETWORK_EDGES: u64 = 1000;
+/// ...and at least this share of the profile's edges.
+const MIN_NETWORK_SHARE: f64 = 0.01;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -340,6 +347,7 @@ pub struct BuildStats {
     pub edges: u64,
     pub car_edges: u64,
     pub foot_edges: u64,
+    /// Share of the profile's edges in routable networks (see `CAR_MAIN`).
     pub car_main_share: f64,
     pub foot_main_share: f64,
     pub prepare_secs: f64,
@@ -510,7 +518,8 @@ impl RoadBuilder {
         stats.nodes = n as u64;
         stats.edges = edges.len() as u64;
 
-        // Largest connected network per profile (ignoring direction).
+        // Routable networks per profile (ignoring direction): the largest, and any
+        // other big enough (an island with its own roads).
         for (mask, main) in [(CAR_FWD | CAR_BWD, CAR_MAIN), (FOOT, FOOT_MAIN)] {
             let mut uf = UnionFind::new(n);
             for e in edges.iter().filter(|e| e.flags & mask != 0) {
@@ -520,16 +529,26 @@ impl RoadBuilder {
             for e in edges.iter().filter(|e| e.flags & mask != 0) {
                 *size.entry(uf.find(e.a)).or_default() += 1;
             }
-            let Some((&root, &count)) = size.iter().max_by_key(|(_, c)| **c) else {
+            let Some((&root, _)) = size.iter().max_by_key(|(_, c)| **c) else {
                 continue;
             };
             let total: u64 = size.values().sum();
+            let routable: std::collections::HashSet<u32> = size
+                .iter()
+                .filter(|&(&r, &c)| {
+                    r == root
+                        || (c >= MIN_NETWORK_EDGES && c as f64 >= MIN_NETWORK_SHARE * total as f64)
+                })
+                .map(|(&r, _)| r)
+                .collect();
+            let mut kept = 0u64;
             for e in edges.iter_mut().filter(|e| e.flags & mask != 0) {
-                if uf.find(e.a) == root {
+                if routable.contains(&uf.find(e.a)) {
                     e.flags |= main;
+                    kept += 1;
                 }
             }
-            let share = count as f64 / total.max(1) as f64;
+            let share = kept as f64 / total.max(1) as f64;
             if main == CAR_MAIN {
                 stats.car_main_share = share;
             } else {
@@ -1491,6 +1510,43 @@ pub(crate) mod tests {
             "the island is not the main network"
         );
         bytes
+    }
+
+    /// A road chain of `n` edges eastward from (lat, lon), node ids from `id0`.
+    fn chain(b: &mut RoadBuilder, id0: i64, lat: f64, lon: f64, n: usize) {
+        let node = |i: usize| (id0 + i as i64, lat, lon + i as f64 * 0.001);
+        for i in 0..n {
+            b.add_way(
+                &tags(&[("highway", "residential")]),
+                &[node(i), node(i + 1)],
+            );
+        }
+    }
+
+    #[test]
+    fn big_island_networks_are_routable_and_tiny_ones_are_not() {
+        let mut b = RoadBuilder::new();
+        chain(&mut b, 1, -41.0, 174.0, 3000); // the largest network
+        chain(&mut b, 100_000, -43.5, 172.0, 1500); // a second island
+        chain(&mut b, 200_000, -46.9, 168.1, 3); // a few roads on their own
+        let (bytes, stats) = b
+            .finish([168.0, -47.0, 177.5, -40.9], "2026-11-16")
+            .unwrap();
+        let share = 4500.0 / 4503.0;
+        assert!((stats.car_main_share - share).abs() < 1e-9, "{stats:?}");
+        let g = RoadGraph::from_bytes(&bytes).unwrap();
+        let r = g
+            .route((-43.5, 172.1), (-43.5, 172.5), Profile::Car)
+            .unwrap();
+        assert!((r.distance_m - 32_250.0).abs() < 500.0, "{}", r.distance_m);
+        assert!(matches!(
+            g.route((-41.0, 174.5), (-43.5, 172.5), Profile::Car),
+            Err(RouteError::NoRoute)
+        ));
+        assert!(matches!(
+            g.route((-46.9, 168.1005), (-46.9, 168.102), Profile::Car),
+            Err(RouteError::StartTooFar)
+        ));
     }
 
     #[test]

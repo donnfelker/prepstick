@@ -1,7 +1,7 @@
 # Offline directions: road graph from OSM, contraction hierarchies in Rust
 
 - Date: 2026-11-14
-- Status: accepted
+- Status: accepted; the rule that only the largest network is snapped to is superseded by `2026-11-16-routable-island-networks.md`
 
 ## Decision
 

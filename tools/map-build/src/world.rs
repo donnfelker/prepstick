@@ -35,9 +35,9 @@ pub const DEFAULT_MAX_ZOOM: u8 = 8;
 /// before it is installed. Other builds or zooms are recorded but not checked.
 pub const PROTOMAPS_EXTRACT_SHA256: &str =
     "2f60bdc9f2c5bb03437b2cbabbf833df07ddf9c359a10a6f79a454207a10cf94";
-const PROTOMAPS_BASE: &str = "https://build.protomaps.com";
-const PROTOMAPS_BUILDS: &str = "https://build-metadata.protomaps.dev/builds.json";
-const GEONAMES_BASE: &str = "https://download.geonames.org/export/dump";
+pub(crate) const PROTOMAPS_BASE: &str = "https://build.protomaps.com";
+pub(crate) const PROTOMAPS_BUILDS: &str = "https://build-metadata.protomaps.dev/builds.json";
+pub(crate) const GEONAMES_BASE: &str = "https://download.geonames.org/export/dump";
 
 pub const REGION: &str = "world";
 pub const NAME: &str = "World overview";
@@ -140,6 +140,32 @@ pub fn sha256_file(path: &Path) -> anyhow::Result<String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// A Protomaps build's entry in `builds.json` (size, MD5, BLAKE3, schema version),
+/// cached in `dir` as `protomaps-<build>.json`.
+pub(crate) fn build_listing(dir: &Path, build: &str) -> anyhow::Result<Value> {
+    let key = format!("{build}.pmtiles");
+    let cached = dir.join(format!("protomaps-{build}.json"));
+    if let Ok(b) = std::fs::read(&cached)
+        && let Ok(v) = serde_json::from_slice::<Value>(&b)
+    {
+        return Ok(v);
+    }
+    let list = dir.join("builds.json");
+    let _ = std::fs::remove_file(&list);
+    fetch(PROTOMAPS_BUILDS, &list)?;
+    let all: Vec<Value> = serde_json::from_slice(&std::fs::read(&list)?)?;
+    let entry = all
+        .into_iter()
+        .find(|e| e["key"] == key.as_str())
+        .with_context(|| {
+            format!(
+                "Protomaps build {key} is not listed any more (daily builds are deleted after a few weeks); pick a listed one with --build"
+            )
+        })?;
+    std::fs::write(&cached, serde_json::to_vec_pretty(&entry)?)?;
+    Ok(entry)
+}
+
 /// The pinned extract hash for a build and zoom, when there is one.
 fn pinned_extract_sha(build: &str, max_zoom: u8) -> Option<&'static str> {
     (build == PROTOMAPS_BUILD && max_zoom == DEFAULT_MAX_ZOOM).then_some(PROTOMAPS_EXTRACT_SHA256)
@@ -158,7 +184,7 @@ fn check_extract(sha: &str, pinned: Option<&str>, cut: &Path) -> anyhow::Result<
 
 /// Write through a temporary name and a rename, so a stopped write never leaves a
 /// half file under the real name.
-fn write_atomic(dest: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+pub(crate) fn write_atomic(dest: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let part = dest.with_extension("part");
     std::fs::write(&part, bytes).with_context(|| format!("write {}", part.display()))?;
     std::fs::rename(&part, dest)?;
@@ -167,7 +193,7 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> anyhow::Result<()> {
 
 /// Copy into the output folder through a temporary name, so a stopped copy never
 /// leaves a half file under the real name.
-fn install(src: &Path, dest: &Path) -> anyhow::Result<()> {
+pub(crate) fn install(src: &Path, dest: &Path) -> anyhow::Result<()> {
     let part = dest.with_extension("part");
     std::fs::copy(src, &part).with_context(|| format!("copy to {}", part.display()))?;
     std::fs::rename(&part, dest)?;
@@ -213,27 +239,7 @@ impl World {
 
     /// The build's entry in Protomaps' `builds.json`, cached in the work folder.
     fn build_listing(&self) -> anyhow::Result<Value> {
-        let key = format!("{}.pmtiles", self.cli.build);
-        let cached = self.work(&format!("protomaps-{}.json", self.cli.build));
-        if let Ok(b) = std::fs::read(&cached)
-            && let Ok(v) = serde_json::from_slice::<Value>(&b)
-        {
-            return Ok(v);
-        }
-        let list = self.work("builds.json");
-        let _ = std::fs::remove_file(&list);
-        fetch(PROTOMAPS_BUILDS, &list)?;
-        let all: Vec<Value> = serde_json::from_slice(&std::fs::read(&list)?)?;
-        let entry = all
-            .into_iter()
-            .find(|e| e["key"] == key.as_str())
-            .with_context(|| {
-                format!(
-                    "Protomaps build {key} is not listed any more (daily builds are deleted after a few weeks); pick a listed one with --build"
-                )
-            })?;
-        std::fs::write(&cached, serde_json::to_vec_pretty(&entry)?)?;
-        Ok(entry)
+        build_listing(&self.dir, &self.cli.build)
     }
 
     fn basemap(&self) -> anyhow::Result<()> {
@@ -426,7 +432,7 @@ Map software for the world map: pmtiles (BSD-3-Clause), used to cut the world ti
 }
 
 /// `countryInfo.txt`: ISO code to country name.
-fn parse_countries(text: &str) -> HashMap<String, String> {
+pub(crate) fn parse_countries(text: &str) -> HashMap<String, String> {
     text.lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| {
@@ -437,7 +443,7 @@ fn parse_countries(text: &str) -> HashMap<String, String> {
 }
 
 /// `admin1CodesASCII.txt`: `US.NC` to `North Carolina`.
-fn parse_admin1(text: &str) -> HashMap<String, String> {
+pub(crate) fn parse_admin1(text: &str) -> HashMap<String, String> {
     text.lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
@@ -458,7 +464,7 @@ struct City {
 
 /// Gazetteer kind for a GeoNames populated place, or `None` to leave it out
 /// (historical, destroyed, or abandoned places).
-fn kind_for(code: &str, population: u64) -> Option<&'static str> {
+pub(crate) fn kind_for(code: &str, population: u64) -> Option<&'static str> {
     Some(match code {
         "PPLH" | "PPLQ" | "PPLW" | "PPLCH" => return None,
         "PPLX" => "suburb",
@@ -472,13 +478,13 @@ fn kind_for(code: &str, population: u64) -> Option<&'static str> {
 }
 
 /// Bigger places sort first: the kind's importance plus 10 per power of ten people.
-fn importance_for(kind: &str, population: u64) -> i64 {
+pub(crate) fn importance_for(kind: &str, population: u64) -> i64 {
     prepstick_maps::gazetteer::importance(kind) + ((population.max(1) as f64).log10() * 10.0) as i64
 }
 
 /// Latin letters only (through Latin Extended-B and Latin Extended Additional),
 /// so the label glyphs on the stick can draw it.
-fn is_latin(s: &str) -> bool {
+pub(crate) fn is_latin(s: &str) -> bool {
     s.chars().all(|c| {
         let u = c as u32;
         u < 0x250 || (0x1E00..0x1F00).contains(&u) || (0x2000..0x2070).contains(&u)

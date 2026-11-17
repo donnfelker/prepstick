@@ -62,6 +62,7 @@ Done: commits 8668f03 (the builder streams and takes a list of entries), c0bb541
 - A region catalog (`tools/map-build/regions.json`): the 15 world regions and the 50 US states, with bounds and expected sizes.
 - The UI and server handle several Protomaps-schema regions next to our own topo region.
 - Build one US state (North Carolina, with roads) and one small non-US region as samples. Add-on packing comes from W2's generic add-on.
+- [x] Done on `build/i5-region-addons`: region boxes and credits in `crates/maps` `d9fc0c3`, spot places only from the regions around the point `03e1fe5`, `map-build extract-region` and `tools/map-build/regions.json` (sizes measured with `pmtiles extract --dry-run`) `20704af`, UI `9a08937`, docs and decision records `fc404d7`. Review fixes: OSM safety places and no GNIS "(historical)" names in add-on gazetteers `b8847b8`, the sparse place list note `650fcf6`, routable island road networks `1b73394`, extracts clipped to the boxes and New Zealand's Geofabrik extract `f0d5a7e`, docs `9d7da23`. Samples in `tools/map-build/out/addons/maps` (rebuilt 2026-11-17 UTC): `us-nc` (basemap 900 MB, gazetteer 54,093 GeoNames and 7,244 OSM safety places, roads 219 MB) and `new-zealand` (basemap 635 MB, 42,911 GeoNames and 5,726 OSM safety places, roads 108 MB), checked on a fixture stick (find_place, spot, and directions in Christchurch and Raleigh). Component id `map-<id>`; packing waits for W2.
 
 ### W5. I6: digital edition, "Prep Stick Maker" (branch `build/i6-install`, after W1)
 

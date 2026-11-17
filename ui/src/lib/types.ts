@@ -419,7 +419,7 @@ export interface SpotResponse {
   outside_region?: boolean;
   /** Outside every detailed region but on the world map: towns from the world list only. */
   overview?: boolean;
-  /** "No detailed map here. ..." when `overview` is set. */
+  /** "No detailed map here. ..." when `overview` is set; inside a region whose place list has few safety places, a note saying so. */
   notice?: string | null;
   nearby: NearPlace[];
   /** settlement, hospital, shelter, drinking_water, fire_station, police, pharmacy (missing when none). */

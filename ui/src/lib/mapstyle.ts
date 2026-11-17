@@ -3,8 +3,9 @@
 // bundled under glyphs/. No sprites; POIs are circles.
 //
 // Two tile schemas: our own (`prepstick`, the regional topo packs) and the Protomaps
-// basemap (`protomaps`, the world overview). The world overview draws first, so the
-// detailed regions cover it where they exist.
+// basemap (`protomaps`, the world overview and the region add-ons). The world
+// overview draws first, then the region add-ons (street level, z15), then the topo
+// regions, so the most detailed map covers the others where they overlap.
 
 import type { StyleSpecification, LayerSpecification, FilterSpecification, ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { FeatureCollection } from 'geojson';
@@ -80,6 +81,8 @@ interface Palette {
   ruler: string;
   route: string;
   boundary: string;
+  building: string;
+  rail: string;
 }
 
 const LIGHT: Palette = {
@@ -120,6 +123,8 @@ const LIGHT: Palette = {
   ruler: '#1f1f1f',
   route: '#0a6e8a',
   boundary: '#9a8f9f',
+  building: '#dcd5ca',
+  rail: '#9a9590',
 };
 
 const DARK: Palette = {
@@ -160,6 +165,8 @@ const DARK: Palette = {
   ruler: '#f2f2f2',
   route: '#5cc8e6',
   boundary: '#6c6575',
+  building: '#2b2d30',
+  rail: '#5d6268',
 };
 
 export function palette(theme: MapTheme): Palette {
@@ -205,6 +212,57 @@ function kindNotIn(kinds: string[]): FilterSpecification {
 }
 
 const TRAILS = ['path', 'footway', 'bridleway', 'cycleway', 'steps'];
+
+/** POI kinds behind each point toggle (raw OSM values, in both schemas). */
+const POI_KINDS = ['pharmacy', 'fuel', 'police', 'fire_station', 'assembly_point'];
+const WATER_KINDS = ['drinking_water', 'water_point', 'spring', 'water_well', 'water_tank'];
+
+/** A circle and its label for a point layer: ids `<name>-<region>` and `<name>-label-<region>`. */
+function circleLayers(
+  name: string,
+  regionId: string,
+  p: Palette,
+  source: string,
+  sourceLayer: string,
+  color: string,
+  on: boolean,
+  filter?: FilterSpecification,
+): LayerSpecification[] {
+  return [
+    {
+      id: `${name}-${regionId}`,
+      type: 'circle',
+      source,
+      'source-layer': sourceLayer,
+      ...(filter ? { filter } : {}),
+      layout: { visibility: vis(on) },
+      paint: {
+        'circle-color': color,
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 3, 14, 6],
+        'circle-stroke-color': p.halo,
+        'circle-stroke-width': 1.5,
+      },
+    },
+    {
+      id: `${name}-label-${regionId}`,
+      type: 'symbol',
+      source,
+      'source-layer': sourceLayer,
+      ...(filter ? { filter } : {}),
+      minzoom: 12,
+      layout: {
+        visibility: vis(on),
+        'text-field': ['coalesce', ['get', 'name'], ''],
+        'text-font': FONT,
+        'text-size': 11,
+        'text-offset': [0, 0.9],
+        'text-anchor': 'top',
+        'text-optional': true,
+      },
+      paint: { 'text-color': color, 'text-halo-color': p.halo, 'text-halo-width': 1.5 },
+    },
+  ];
+}
 const MAJOR = ['primary', 'secondary', 'trunk'];
 
 /** Layers for one region; ids are suffixed with the region id. */
@@ -420,50 +478,11 @@ function regionLayers(r: MapRegion, p: Palette, t: Toggles): LayerSpecification[
     );
   }
   // Points: overlays first (they carry the richer sources), then basemap POIs.
-  const circle = (
-    lid: string,
-    source: string,
-    sourceLayer: string,
-    color: string,
-    on: boolean,
-    filter?: FilterSpecification,
-  ): LayerSpecification[] => [
-    {
-      id: id(lid),
-      type: 'circle',
-      source,
-      'source-layer': sourceLayer,
-      ...(filter ? { filter } : {}),
-      layout: { visibility: vis(on) },
-      paint: {
-        'circle-color': color,
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 3, 14, 6],
-        'circle-stroke-color': p.halo,
-        'circle-stroke-width': 1.5,
-      },
-    },
-    {
-      id: id(lid + '-label'),
-      type: 'symbol',
-      source,
-      'source-layer': sourceLayer,
-      ...(filter ? { filter } : {}),
-      minzoom: 12,
-      layout: {
-        visibility: vis(on),
-        'text-field': ['coalesce', ['get', 'name'], ''],
-        'text-font': FONT,
-        'text-size': 11,
-        'text-offset': [0, 0.9],
-        'text-anchor': 'top',
-        'text-optional': true,
-      },
-      paint: { 'text-color': color, 'text-halo-color': p.halo, 'text-halo-width': 1.5 },
-    },
-  ];
+  const circle = (lid: string, source: string, sourceLayer: string, color: string, on: boolean, filter?: FilterSpecification) =>
+    circleLayers(lid, r.id, p, source, sourceLayer, color, on, filter);
   if (kinds.has('basemap')) {
     out.push(
-      ...circle('pois', base, 'pois', p.poi, t.pois, kindIn(['pharmacy', 'fuel', 'police', 'fire_station', 'assembly_point'])),
+      ...circle('pois', base, 'pois', p.poi, t.pois, kindIn(POI_KINDS)),
       {
         id: id('peaks'),
         type: 'symbol',
@@ -491,7 +510,7 @@ function regionLayers(r: MapRegion, p: Palette, t: Toggles): LayerSpecification[
     );
   } else if (kinds.has('basemap')) {
     out.push(
-      ...circle('water-sources', base, 'pois', p.waterSource, t.water, kindIn(['drinking_water', 'water_point', 'spring', 'water_well', 'water_tank'])),
+      ...circle('water-sources', base, 'pois', p.waterSource, t.water, kindIn(WATER_KINDS)),
       ...circle('shelters', base, 'pois', p.shelter, t.shelters, kindIn(['shelter'])),
       ...circle('hospitals', base, 'pois', p.hospital, t.hospitals, kindIn(['hospital'])),
     );
@@ -525,9 +544,14 @@ export const LATIN_LABEL: ExpressionSpecification = [
   ['case', ['any', ['!', ['has', 'script']], ['==', ['get', 'script'], 'Latin']], ['coalesce', ['get', 'name'], ''], ''],
 ];
 
-/** Layers for a pack in the Protomaps basemap schema (the world overview). */
-function protomapsLayers(r: MapRegion, p: Palette): LayerSpecification[] {
+/** Layers for a pack in the Protomaps basemap schema: the world overview, or a region add-on. */
+function protomapsLayers(r: MapRegion, p: Palette, t: Toggles): LayerSpecification[] {
   if (!r.layers.some((l) => l.kind === 'basemap')) return [];
+  return r.overview ? overviewLayers(r, p) : addonLayers(r, p, t);
+}
+
+/** The world overview (z0 to z8): land, water, borders, main roads, and place labels. */
+function overviewLayers(r: MapRegion, p: Palette): LayerSpecification[] {
   const id = (s: string) => `${s}-${r.id}`;
   const source = id('basemap');
   const shown: FilterSpecification = ['<=', ['coalesce', ['get', 'min_zoom'], 0], ['+', ['zoom'], 0]] as FilterSpecification;
@@ -658,9 +682,209 @@ function protomapsLayers(r: MapRegion, p: Palette): LayerSpecification[] {
   ];
 }
 
-/** Overview packs first, so detailed regions draw on top of them. */
+/**
+ * A region add-on (Protomaps basemap to z15): the overview's layers plus every road
+ * and path, rail, buildings, land use, road and water names, the point toggles
+ * (hospitals, shelters, water, other places), peaks, and neighborhood labels.
+ */
+function addonLayers(r: MapRegion, p: Palette, t: Toggles): LayerSpecification[] {
+  const id = (s: string) => `${s}-${r.id}`;
+  const source = id('basemap');
+  const shown: FilterSpecification = ['<=', ['coalesce', ['get', 'min_zoom'], 0], ['+', ['zoom'], 0]] as FilterSpecification;
+  const ROADS = ['highway', 'major_road', 'medium_road', 'minor_road'];
+  const roadWidth = (scale: number): unknown => [
+    'interpolate',
+    ['exponential', 1.5],
+    ['zoom'],
+    6,
+    ['match', ['get', 'kind'], 'highway', 0.8 * scale, 'major_road', 0.5 * scale, 0.2 * scale],
+    12,
+    ['match', ['get', 'kind'], 'highway', 3 * scale, 'major_road', 2.2 * scale, 'medium_road', 1.6 * scale, 1 * scale],
+    16,
+    ['match', ['get', 'kind'], 'highway', 10 * scale, 'major_road', 8 * scale, 'medium_road', 7 * scale, ['match', ['get', 'kind_detail'], 'service', 3 * scale, 5.5 * scale]],
+  ];
+  const label = (lid: string, layer: string, filter: FilterSpecification, minzoom: number, font: string[], color: string, line: boolean): LayerSpecification => ({
+    id: id(lid),
+    type: 'symbol',
+    source,
+    'source-layer': layer,
+    filter,
+    minzoom,
+    layout: {
+      ...(line ? { 'symbol-placement': 'line' as const } : {}),
+      'text-field': LATIN_LABEL,
+      'text-font': font,
+      'text-size': 11,
+      'text-max-width': 8,
+    },
+    paint: { 'text-color': color, 'text-halo-color': p.halo, 'text-halo-width': 1.4 },
+  });
+  return [
+    { id: id('earth'), type: 'fill', source, 'source-layer': 'earth', paint: { 'fill-color': p.earth } },
+    {
+      id: id('landcover'),
+      type: 'fill',
+      source,
+      'source-layer': 'landcover',
+      paint: {
+        'fill-color': ['match', ['get', 'kind'], ['forest', 'scrub'], p.forest, 'grassland', p.grass, ['barren', 'glacier'], p.rock, 'urban_area', p.residential, p.farm],
+        'fill-opacity': 0.8,
+      },
+    },
+    {
+      id: id('landuse'),
+      type: 'fill',
+      source,
+      'source-layer': 'landuse',
+      filter: kindNotIn(['pedestrian', 'runway', 'taxiway', 'aerodrome', 'platform']),
+      paint: {
+        'fill-color': [
+          'match',
+          ['get', 'kind'],
+          ['park', 'nature_reserve', 'national_park', 'protected_area', 'garden', 'golf_course', 'recreation_ground', 'pitch', 'playground', 'dog_park', 'zoo', 'cemetery'], p.park,
+          ['wood', 'forest'], p.forest,
+          ['grass', 'grassland', 'meadow', 'scrub', 'heath'], p.grass,
+          ['farmland', 'farmyard', 'orchard', 'vineyard', 'allotments'], p.farm,
+          ['wetland', 'marsh', 'swamp', 'bog'], p.wetland,
+          ['beach', 'sand', 'bare_rock', 'scree', 'glacier'], p.rock,
+          ['industrial', 'commercial', 'retail', 'railway', 'military', 'quarry', 'landfill', 'brownfield'], p.industrial,
+          p.residential,
+        ],
+        'fill-opacity': ['match', ['get', 'kind'], ['national_park', 'protected_area', 'nature_reserve'], 0.35, 0.7],
+      },
+    },
+    { id: id('water'), type: 'fill', source, 'source-layer': 'water', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': p.water } },
+    {
+      id: id('waterway'),
+      type: 'line',
+      source,
+      'source-layer': 'water',
+      filter: ['==', ['geometry-type'], 'LineString'],
+      paint: {
+        'line-color': p.waterLine,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 8, ['match', ['get', 'kind'], 'river', 1, 0.3], 15, ['match', ['get', 'kind'], ['river', 'canal'], 4, 1.4]],
+      },
+    },
+    {
+      id: id('buildings'),
+      type: 'fill',
+      source,
+      'source-layer': 'buildings',
+      minzoom: 13,
+      filter: kindIn(['building', 'building_part']),
+      paint: { 'fill-color': p.building, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0.4, 15, 0.9] },
+    },
+    {
+      id: id('boundaries'),
+      type: 'line',
+      source,
+      'source-layer': 'boundaries',
+      filter: kindIn(['country', 'region']),
+      layout: { 'line-join': 'round' },
+      paint: {
+        'line-color': p.boundary,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 2, ['match', ['get', 'kind'], 'country', 0.7, 0.3], 12, ['match', ['get', 'kind'], 'country', 2, 1.2]],
+        'line-dasharray': ['literal', [3, 2]],
+        'line-opacity': ['match', ['get', 'kind'], 'country', 0.9, 0.6],
+      },
+    },
+    {
+      id: id('trails'),
+      type: 'line',
+      source,
+      'source-layer': 'roads',
+      filter: ['all', kindIn(['path']), shown] as FilterSpecification,
+      minzoom: 12,
+      paint: { 'line-color': p.trail, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 16, 1.6], 'line-dasharray': [2, 1.5] },
+    },
+    {
+      id: id('rail'),
+      type: 'line',
+      source,
+      'source-layer': 'roads',
+      filter: ['all', kindIn(['rail']), shown] as FilterSpecification,
+      paint: { 'line-color': p.rail, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.5, 15, 1.5], 'line-dasharray': [3, 2] },
+    },
+    {
+      id: id('road-casing'),
+      type: 'line',
+      source,
+      'source-layer': 'roads',
+      filter: ['all', kindIn(ROADS), shown] as FilterSpecification,
+      minzoom: 10,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['match', ['get', 'kind'], ['highway', 'major_road'], p.majorCasing, p.casing], 'line-width': roadWidth(1.35) as never },
+    },
+    {
+      id: id('roads'),
+      type: 'line',
+      source,
+      'source-layer': 'roads',
+      filter: ['all', kindIn(ROADS), shown] as FilterSpecification,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['match', ['get', 'kind'], 'highway', p.motorway, 'major_road', p.major, p.road], 'line-width': roadWidth(1) as never },
+    },
+    {
+      id: id('road-labels'),
+      type: 'symbol',
+      source,
+      'source-layer': 'roads',
+      filter: ['all', kindIn(ROADS), shown] as FilterSpecification,
+      minzoom: 13,
+      layout: {
+        'symbol-placement': 'line',
+        // Latin names only (the glyphs on the stick), else the road number.
+        'text-field': ['coalesce', ['get', 'name:en'], ['case', ['any', ['!', ['has', 'script']], ['==', ['get', 'script'], 'Latin']], ['get', 'name'], ['get', 'ref']], ['get', 'ref'], ''],
+        'text-font': FONT,
+        'text-size': 11,
+      },
+      paint: { 'text-color': p.textMuted, 'text-halo-color': p.halo, 'text-halo-width': 1.5 },
+    },
+    label('waterway-labels', 'water', ['all', ['has', 'name'], ['==', ['geometry-type'], 'LineString']] as FilterSpecification, 13, FONT_ITALIC, p.waterText, true),
+    label('water-labels', 'water', ['all', ['==', ['geometry-type'], 'Point'], shown] as FilterSpecification, 0, FONT_ITALIC, p.waterText, false),
+    ...circleLayers('pois', r.id, p, source, 'pois', p.poi, t.pois, ['all', kindIn(POI_KINDS), shown] as FilterSpecification),
+    ...circleLayers('water-sources', r.id, p, source, 'pois', p.waterSource, t.water, ['all', kindIn(WATER_KINDS), shown] as FilterSpecification),
+    ...circleLayers('shelters', r.id, p, source, 'pois', p.shelter, t.shelters, ['all', kindIn(['shelter']), shown] as FilterSpecification),
+    ...circleLayers('hospitals', r.id, p, source, 'pois', p.hospital, t.hospitals, ['all', kindIn(['hospital']), shown] as FilterSpecification),
+    label('peaks', 'pois', ['all', kindIn(['peak', 'volcano']), shown] as FilterSpecification, 10, FONT, p.contourText, false),
+    {
+      id: id('places'),
+      type: 'symbol',
+      source,
+      'source-layer': 'places',
+      filter: ['all', kindIn(['country', 'region', 'locality', 'macrohood', 'neighbourhood']), shown] as FilterSpecification,
+      layout: {
+        'text-field': LATIN_LABEL,
+        'text-font': ['match', ['get', 'kind'], 'locality', ['literal', FONT_MEDIUM], ['literal', FONT]] as never,
+        'text-size': [
+          'match',
+          ['get', 'kind'],
+          'country', 13,
+          'region', 11,
+          ['macrohood', 'neighbourhood'], 11,
+          ['interpolate', ['linear'], ['coalesce', ['get', 'population_rank'], 6], 6, 11, 15, 17],
+        ],
+        'text-transform': ['match', ['get', 'kind'], ['country', 'region', 'macrohood'], 'uppercase', 'none'],
+        'text-letter-spacing': ['match', ['get', 'kind'], ['country', 'region', 'macrohood'], 0.08, 0],
+        'text-max-width': 8,
+        'symbol-sort-key': ['coalesce', ['get', 'sort_key'], 100],
+      },
+      paint: {
+        'text-color': ['match', ['get', 'kind'], 'locality', p.text, p.textMuted],
+        'text-halo-color': p.halo,
+        'text-halo-width': 1.6,
+      },
+    },
+  ];
+}
+
+/**
+ * Drawing order: the world overview first, then the region add-ons (Protomaps,
+ * street level), then our topo regions, so the most detailed map covers the others.
+ */
 export function drawOrder(regions: MapRegion[]): MapRegion[] {
-  return [...regions.filter((r) => r.overview), ...regions.filter((r) => !r.overview)];
+  const addon = (r: MapRegion) => !r.overview && r.schema === 'protomaps';
+  return [...regions.filter((r) => r.overview), ...regions.filter(addon), ...regions.filter((r) => !r.overview && !addon(r))];
 }
 
 /** The whole style. Region layers in order, then pins, "I'm here", and the focus marker. */
@@ -686,7 +910,7 @@ export function buildStyle(input: StyleInput): StyleSpecification {
 
   const layers: LayerSpecification[] = [{ id: 'background', type: 'background', paint: { 'background-color': p.nodata } }];
   for (const r of drawOrder(input.regions)) {
-    layers.push(...(r.schema === 'protomaps' ? protomapsLayers(r, p) : regionLayers(r, p, input.toggles)));
+    layers.push(...(r.schema === 'protomaps' ? protomapsLayers(r, p, input.toggles) : regionLayers(r, p, input.toggles)));
   }
   layers.push(
     {

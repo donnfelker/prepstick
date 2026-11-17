@@ -183,7 +183,7 @@ impl CitationTracker {
         if self.general || answer.trim().is_empty() || self.shown.is_empty() {
             return Ok(Vec::new());
         }
-        let words = content_words(answer);
+        let words = content_words(&without_historical_notes(answer));
         if words.is_empty() {
             return Ok(Vec::new());
         }
@@ -201,6 +201,29 @@ impl CitationTracker {
     pub fn grounded_sources(&self, library: &Library, answer: &str) -> anyhow::Result<Vec<Source>> {
         let report = self.grounding(library, answer)?;
         sources_for(library, &report)
+    }
+}
+
+/// `answer` without its paragraphs that mention "historical". The system prompt asks
+/// the model to say when a method comes from a historical book
+/// ([`crate::tools::HISTORICAL_RULE`]); that note is not in the book, so it is left
+/// out of the match, or every answer built from a historical book would lose its
+/// sources (and with them the "historical book" label). The whole answer is used when
+/// every paragraph mentions it.
+pub fn without_historical_notes(answer: &str) -> String {
+    let normalized = answer.replace("\r\n", "\n");
+    let kept: Vec<&str> = normalized
+        .split("\n\n")
+        .filter(|p| {
+            !p.split(|c: char| !c.is_alphanumeric()).any(|w| {
+                w.eq_ignore_ascii_case("historical") || w.eq_ignore_ascii_case("historically")
+            })
+        })
+        .collect();
+    if kept.iter().all(|p| p.trim().is_empty()) {
+        answer.to_string()
+    } else {
+        kept.join("\n\n")
     }
 }
 
@@ -969,6 +992,24 @@ fn looks_like_entry(line: &str) -> bool {
     }
     // A short line such as a bare title.
     t.chars().count() <= 120
+}
+
+#[cfg(test)]
+mod historical_note_tests {
+    use super::without_historical_notes;
+
+    #[test]
+    fn historical_notes_are_left_out_of_the_match() {
+        let a = "Unlay the strands and tuck each one.\n\n*Note: This method comes from a historical book published in 1914. Modern rope work may differ.*";
+        assert_eq!(
+            without_historical_notes(a),
+            "Unlay the strands and tuck each one."
+        );
+        let only = "Historically, people tucked the strands.";
+        assert_eq!(without_historical_notes(only), only);
+        let plain = "Boil water for one minute.\n\nLet it cool.";
+        assert_eq!(without_historical_notes(plain), plain);
+    }
 }
 
 #[cfg(test)]

@@ -1,9 +1,12 @@
 // Quick topics: the big buttons at the top of the Library page.
 //
-// Edit this list to change them. Each button opens the first browse category in
+// The list is in `quickTopics.json` (edit it there). `library-build fallback` reads the
+// same file for the "Read Without the App" folder. Each button opens the first browse category in
 // `categories` that exists on the stick (any pack, matched without case), and
 // otherwise runs a library search for `query`. Keep labels short and plain: they
 // name a topic, they do not promise an answer.
+
+import topics from './quickTopics.json';
 
 export interface QuickTopic {
   /** Button text. */
@@ -14,20 +17,7 @@ export interface QuickTopic {
   categories?: string[];
 }
 
-export const QUICK_TOPICS: QuickTopic[] = [
-  { label: 'Bleeding', query: 'bleeding wound pressure bandage' },
-  { label: 'Burns', query: 'burns burn' },
-  { label: 'CPR and choking', query: 'cpr choking heimlich' },
-  { label: 'Water', query: 'water safe drinking storage', categories: ['Water'] },
-  { label: 'Food safety', query: 'food safety spoiled', categories: ['Food', 'Food safety'] },
-  { label: 'Carbon monoxide', query: 'carbon monoxide generator' },
-  { label: 'Power outage', query: 'power outage', categories: ['Power outages', 'Power outage'] },
-  { label: 'Shelter', query: 'shelter evacuation' },
-  { label: 'Hypothermia and heat', query: 'hypothermia frostbite heat stroke' },
-  { label: 'Medicines', query: 'medicine medication dose', categories: ['Medicines'] },
-  { label: 'Poisoning', query: 'poison poisoning', categories: ['Poisoning'] },
-  { label: 'Emergency kits', query: 'emergency kit supplies', categories: ['Emergency kits'] },
-];
+export const QUICK_TOPICS: QuickTopic[] = topics;
 
 /** Category names on the stick, keyed by lowercase name, to the pack holding the most articles. */
 export type CategoryLookup = Map<string, { pack: string; name: string }>;

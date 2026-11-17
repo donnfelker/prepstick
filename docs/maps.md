@@ -104,6 +104,49 @@ How the app treats it (`crates/maps`): it is a region pack with `overview: true`
 
 Decisions: `docs/decisions/2026-11-16-world-overview-and-map-budget.md`, `2026-11-16-protomaps-world-source.md`, `2026-11-16-geonames-world-gazetteer.md`.
 
+## Region add-ons
+
+Street-level maps for more of the world come as region add-ons, cut from the same pinned Protomaps build as the world overview. One add-on is the update component `map-<id>` (packed by W2's `make-update` as `PrepStick-addon-map-<id>-<version>.prepstick-update`) and holds:
+
+```
+maps/
+├── basemap-<id>.pmtiles     Protomaps basemap, z0 to z15 (roads, paths, buildings, land use, POIs)
+├── gazetteer-<id>.sqlite    GeoNames allCountries cut to the region, FTS5
+├── roads-<id>.bin           road graph for directions (US states only)
+└── region-<id>.json         "schema": "protomaps", "overview": false, boxes, sources, credits_md
+```
+
+The catalog `tools/map-build/regions.json` lists the 15 world regions and the 50 US states, with their boxes and measured sizes (`docs/decisions/2026-11-16-region-catalog.md`). Ids are world region names (`new-zealand`, `uk-ireland`) and `us-<postal code>` for states (`us-nc`).
+
+```
+cargo run --release -p map-build -- extract-region --list
+cargo run --release -p map-build -- extract-region us-nc --roads
+cargo run --release -p map-build -- extract-region new-zealand
+cargo run --release -p map-build -- extract-region --measure          # rewrite the catalog sizes
+```
+
+Needs `pmtiles`, `unzip`, and for `--roads` `osmium`. Output goes to `tools/map-build/out/addons/maps/` (`--out` to change), intermediates and the cut tiles to `tools/map-build/out/regions/<id>/`, GeoNames and Geofabrik downloads to `tools/map-build/out/downloads/`. Existing files in `--out` are not replaced without `--force`.
+
+| Step | What it does |
+|---|---|
+| `basemap` | `pmtiles extract https://build.protomaps.com/<build>.pmtiles --maxzoom=15` with `--bbox` (one box) or `--region` (a MultiPolygon of the boxes). The cut is cached by build, zoom, and a hash of the boxes; its SHA-256 is recorded |
+| `gazetteer` | GeoNames `allCountries.zip` (420 MB), read as a stream from `unzip -p` (about 9 s for 13.5 million lines), cut to the boxes: towns, hospitals, clinics, fire and police stations, schools, airports, huts, camps, lakes, springs, wells, streams, waterfalls, glaciers, peaks, passes, islands, beaches, parks. Historical and abandoned features are left out |
+| `roads` | only with `--roads` (or `--pbf <file>`): the Geofabrik extract named in the catalog, then the same `osmium` and contraction hierarchy step as the topo regions |
+| `manifest` | `region-<id>.json` and `ATTRIBUTION.md` for the output folder |
+
+Every step writes `region-<id>.json` before it installs its file, so the tiles never sit in `maps/` without the file that says they are in the Protomaps schema.
+
+How the app treats an add-on: it is a detailed region like a topo pack, so its places come before world ones in search, "Ask about this spot" lists its places, and directions work where it has a road graph. "Detailed" means inside one of its `boxes`. The map draws the world overview, then the add-ons, then the topo regions on top. It has no hillshade, contour lines, or flood zones; the layer toggles for hospitals, shelters, water sources, and other places work on its POIs. `ATTRIBUTION.md` as served by the app also lists each add-on's credits from its `credits_md`, so an add-on added by an update file is credited without changing the shared file.
+
+Samples built 2026-11-16 (Protomaps build 20261115, GeoNames of 2026-11-16, Geofabrik North Carolina of 2026-11-05), tested on a fixture stick beside the Buncombe topo pack and the world overview:
+
+| Add-on | basemap | gazetteer | roads | total |
+|---|---|---|---|---|
+| `us-nc` North Carolina | 900 MB | 7.8 MB (58,953 places) | 219 MB (2.06 million junctions, built in 85 s) | 1.13 GB |
+| `new-zealand` New Zealand | 635 MB | 5.2 MB (42,913 places) | none | 641 MB |
+
+Decision: `docs/decisions/2026-11-16-region-addons.md`.
+
 ## Measured sizes
 
 Two real 0.75 x 0.5 degree boxes (about 3,770 km² each), built 2026-11-05:
@@ -138,8 +181,8 @@ Extrapolated by area, mixing the two per-km² rates (see `docs/decisions/2026-11
 - USGS 3DEP elevation: public domain.
 - FEMA NFHL and National Shelter System: public domain.
 - Natural Earth: public domain.
-- Protomaps basemap (world overview tiles, from OpenStreetMap and Natural Earth): ODbL 1.0 for the OSM data.
-- GeoNames (world place search): CC BY 4.0.
+- Protomaps basemap (world overview and region add-on tiles, from OpenStreetMap and Natural Earth): ODbL 1.0 for the OSM data.
+- GeoNames (world place search, and place search in region add-ons): CC BY 4.0.
 - ESA WorldCover 2020 (land cover on the world map to zoom 7, through the Daylight landcover theme in the Protomaps basemap): CC BY 4.0, contains modified Copernicus Sentinel data.
 - Noto Sans glyphs: SIL Open Font License 1.1.
 - MapLibre GL JS and PMTiles: BSD-3-Clause. Planetiler (build only): Apache 2.0.

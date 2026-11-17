@@ -32,7 +32,7 @@ pub use hooks::{FailPoint, Hooks};
 pub use journal::{Journal, JournalState};
 pub use plan::{BackupChoice, Choices, Plan, SpaceCase};
 pub use prepare::{Mode, Prepared, prepare};
-pub use run::{Outcome, resume};
+pub use run::{AddonNotice, Outcome, resume, stick_addons_out_of_date};
 pub use volume::{FakeVolume, FsKind, OsVolume, Volume, VolumeInfo};
 
 /// Room kept free after an update: 512 MiB or 1% of the stick, whichever is larger. A

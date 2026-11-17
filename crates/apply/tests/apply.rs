@@ -648,6 +648,13 @@ fn optional_add_ons_on_the_stick_are_kept_by_a_full_update() {
     assert_eq!(out.addons_out_of_date.len(), 1);
     assert_eq!(out.addons_out_of_date[0].component, "map-nc");
     assert!(!out.addons_out_of_date[0].must_replace);
+    // At the next start the stick says the same, from its release.json.
+    assert_eq!(
+        prepstick_apply::stick_addons_out_of_date(&root),
+        out.addons_out_of_date
+    );
+    // A stick with no release.json has nothing to say.
+    assert!(prepstick_apply::stick_addons_out_of_date(dir.path()).is_empty());
 }
 
 #[test]

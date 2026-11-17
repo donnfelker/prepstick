@@ -428,24 +428,45 @@ impl Prepared {
         if self.mode == Mode::Addon {
             return Vec::new();
         }
-        let compat: &[AddonCompat] = &self.release.addons;
         new_release
             .components
             .iter()
             .filter(|c| self.release.component(&c.id).is_none())
-            .filter_map(|c| {
-                let a = compat.iter().find(|a| a.component == c.id)?;
-                let have = c.version.clone().unwrap_or_else(|| "unknown".into());
-                (!a.versions.contains(&have)).then(|| AddonNotice {
-                    component: c.id.clone(),
-                    title: c.title().to_string(),
-                    have,
-                    download: a.download.clone(),
-                    must_replace: a.must_replace,
-                })
-            })
+            .filter_map(|c| addon_notice(c, &self.release.addons))
             .collect()
     }
+}
+
+/// `c` as an out-of-date add-on, when `compat` names its component and not its version.
+fn addon_notice(c: &Component, compat: &[AddonCompat]) -> Option<AddonNotice> {
+    let a = compat.iter().find(|a| a.component == c.id)?;
+    let have = c.version.clone().unwrap_or_else(|| "unknown".into());
+    (!a.versions.contains(&have)).then(|| AddonNotice {
+        component: c.id.clone(),
+        title: c.title().to_string(),
+        have,
+        download: a.download.clone(),
+        must_replace: a.must_replace,
+    })
+}
+
+/// The add-ons on the stick at `root` that its `release.json` (the release last applied,
+/// with the add-ons merged in) does not list as compatible. Empty without a
+/// `release.json`. The Update screen lists these at start.
+pub fn stick_addons_out_of_date(root: &Path) -> Vec<AddonNotice> {
+    let Some(r) = fs::read(root.join(RELEASE_FILE))
+        .ok()
+        .and_then(|b| Release::parse(&b).ok())
+    else {
+        return Vec::new();
+    };
+    // A compat entry names an add-on, never a component of the release itself, so every
+    // component it matches came from an add-on file.
+    r.components
+        .iter()
+        .filter(|c| !c.required)
+        .filter_map(|c| addon_notice(c, &r.addons))
+        .collect()
 }
 
 /// Remove staged files the plan does not use (left from an older attempt).

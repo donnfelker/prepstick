@@ -111,6 +111,15 @@ pub struct RegionPack {
     /// Credits section for `ATTRIBUTION.md`, from `region-<id>.json`.
     #[serde(skip)]
     pub credits_md: Option<String>,
+    /// The gazetteer has the safety places (hospitals, pharmacies, shelters...)
+    /// from OpenStreetMap. False for an add-on built without an OSM extract: its
+    /// place list then has few of them. Listed only when false.
+    #[serde(skip_serializing_if = "is_true")]
+    pub safety_pois: bool,
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
 }
 
 impl RegionPack {
@@ -151,6 +160,10 @@ pub struct RegionMeta {
     /// Markdown credits section, added to `ATTRIBUTION.md` when it is not there.
     #[serde(default)]
     pub credits_md: Option<String>,
+    /// `false` when the gazetteer has no OpenStreetMap safety places (region
+    /// add-ons built without an OSM extract). Missing means it has them.
+    #[serde(default)]
+    pub safety_pois: Option<bool>,
 }
 
 pub struct Maps {
@@ -213,6 +226,7 @@ fn region<'a>(regions: &'a mut BTreeMap<String, RegionPack>, id: &str) -> &'a mu
         overview: false,
         boxes: Vec::new(),
         credits_md: None,
+        safety_pois: true,
     })
 }
 
@@ -338,6 +352,7 @@ impl Maps {
                                 .filter(|b| b[0] < b[2] && b[1] < b[3])
                                 .collect();
                             r.credits_md = meta.credits_md.filter(|m| !m.trim().is_empty());
+                            r.safety_pois = meta.safety_pois.unwrap_or(true);
                             match meta.schema.as_deref() {
                                 None | Some(SCHEMA_PREPSTICK) => {}
                                 Some(SCHEMA_PROTOMAPS) => r.schema = SCHEMA_PROTOMAPS.into(),
@@ -506,6 +521,20 @@ impl Maps {
     /// bounds when it lists none)?
     pub fn in_detail(&self, lat: f64, lon: f64, margin: f64) -> bool {
         self.detailed().any(|r| r.covers(lat, lon, margin))
+    }
+
+    /// The detailed region holding the point whose place list has few safety
+    /// places (no OSM hospitals, pharmacies, shelters), when no other detailed
+    /// region holding the point has them.
+    pub fn sparse_safety_at(&self, lat: f64, lon: f64) -> Option<&RegionPack> {
+        let holding: Vec<&RegionPack> = self
+            .detailed()
+            .filter(|r| r.covers(lat, lon, 0.0))
+            .collect();
+        if holding.iter().any(|r| r.safety_pois) {
+            return None;
+        }
+        holding.into_iter().next()
     }
 
     /// FTS candidates across every region's gazetteer, unranked.
@@ -693,6 +722,9 @@ impl Maps {
             let mut nearby = self.nearest_where(keep, lat, lon, &[], SPOT_NEARBY)?;
             nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
             spot.nearby = nearby;
+            if let Some(r) = self.sparse_safety_at(lat, lon) {
+                spot.notice = Some(sparse_safety_notice(&r.name));
+            }
             for (key, kinds) in SPOT_KINDS {
                 if let Some(p) = self
                     .nearest_where(keep, lat, lon, kinds, 1)?
@@ -706,7 +738,7 @@ impl Maps {
             // Outside every detailed region: towns from the world list only, no
             // hospitals, shelters or water (the world map does not have them).
             spot.overview = true;
-            spot.notice = Some(WORLD_ONLY_NOTICE);
+            spot.notice = Some(WORLD_ONLY_NOTICE.to_string());
             let mut nearby = self.nearest_in(true, lat, lon, &[], SPOT_NEARBY)?;
             nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
             spot.nearby = nearby;
@@ -721,6 +753,14 @@ impl Maps {
         // Far outside every region and no world map: no list of places far away.
         Ok(spot)
     }
+}
+
+/// Said for a point in a region add-on built without OpenStreetMap safety places:
+/// a far hospital or pharmacy in its place list may not be the nearest one.
+pub fn sparse_safety_notice(region: &str) -> String {
+    format!(
+        "The place list for {region} has few or no hospitals, pharmacies, or shelters (the map may still draw them), so one listed far away may not be the nearest."
+    )
 }
 
 /// A world-list town this close (km) to a regional match of the same name is the
@@ -800,8 +840,9 @@ pub struct Spot {
     /// Outside every detailed region, but on the world overview: `nearby` and the
     /// `settlement` entry of `nearest` come from the world list of towns.
     pub overview: bool,
-    /// [`WORLD_ONLY_NOTICE`] when `overview` is set.
-    pub notice: Option<&'static str>,
+    /// [`WORLD_ONLY_NOTICE`] when `overview` is set; [`sparse_safety_notice`]
+    /// inside a region whose place list has few safety places.
+    pub notice: Option<String>,
     pub nearby: Vec<NearPlace>,
     /// Keys from [`SPOT_KINDS`]; a group with no place on the map is left out.
     pub nearest: BTreeMap<&'static str, NearPlace>,
@@ -1196,6 +1237,39 @@ mod tests {
     }
 
     #[test]
+    fn addon_without_osm_safety_places_says_so() {
+        let (dir, maps) = with_addon();
+        let n = maps.regions().iter().find(|r| r.id == "nordic").unwrap();
+        assert!(n.safety_pois, "missing means it has them");
+        assert!(maps.sparse_safety_at(64.13, -21.9).is_none());
+        let region = dir.path().join("region-nordic.json");
+        let text = std::fs::read_to_string(&region).unwrap();
+        std::fs::write(&region, text.replacen('{', r#"{"safety_pois":false,"#, 1)).unwrap();
+        let maps = Maps::open(dir.path()).unwrap();
+        assert_eq!(
+            maps.sparse_safety_at(64.13, -21.9).map(|r| r.id.as_str()),
+            Some("nordic")
+        );
+        // The topo test region has its OSM places.
+        assert!(maps.sparse_safety_at(35.6, -82.55).is_none());
+        let s = maps.spot(64.13, -21.9).unwrap();
+        assert_eq!(
+            s.notice.as_deref(),
+            Some(sparse_safety_notice("Nordic and Baltic").as_str())
+        );
+        assert!(maps.spot(35.6, -82.55).unwrap().notice.is_none());
+        let out = tools::execute(&maps, r#"{"query":"hospital"}"#, Some((64.13, -21.9)));
+        assert!(
+            out.content
+                .contains("few or no hospitals, pharmacies, or shelters"),
+            "{}",
+            out.content
+        );
+        let out = tools::execute(&maps, r#"{"query":"hospital"}"#, Some((35.6, -82.55)));
+        assert!(!out.content.contains("few or no hospitals"));
+    }
+
+    #[test]
     fn region_addons_are_detailed_within_their_boxes() {
         let (_d, maps) = with_addon();
         let n = maps.regions().iter().find(|r| r.id == "nordic").unwrap();
@@ -1287,7 +1361,7 @@ mod tests {
         let (_d, maps) = with_world();
         let s = maps.spot(48.86, 2.35).unwrap();
         assert!(s.outside_region && s.overview);
-        assert_eq!(s.notice, Some(WORLD_ONLY_NOTICE));
+        assert_eq!(s.notice.as_deref(), Some(WORLD_ONLY_NOTICE));
         assert!(s.region.is_none());
         assert_eq!(s.nearest["settlement"].name, "Paris");
         assert_eq!(s.nearest.len(), 1, "no safety places from the world list");

@@ -125,6 +125,12 @@ describe('ask about this spot', () => {
     expect(lines.some((l) => l.includes('not inside a mapped FEMA flood zone'))).toBe(false);
   });
 
+  it('passes on a note about a sparse place list', () => {
+    const note = 'The place list for Ireland has few or no hospitals, pharmacies, or shelters (the map may still draw them), so one listed far away may not be the nearest.';
+    const lines = spotFactLines({ ...facts, spot: { ...facts.spot!, notice: note } });
+    expect(lines[1]).toBe(`Map region: ${note}`);
+  });
+
   it('puts the question first and the facts after', () => {
     const m = spotMessage(facts, '  Is this a safe place to camp?  ');
     const lines = m.split('\n');

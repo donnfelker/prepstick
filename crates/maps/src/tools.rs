@@ -357,6 +357,15 @@ pub fn execute(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> ToolOu
         ));
     }
 
+    if let Some((_, lat, lon)) = &origin
+        && let Some(r) = maps.sparse_safety_at(*lat, *lon)
+    {
+        notes.push(format!(
+            "{} Say so plainly if you give one.",
+            crate::sparse_safety_notice(&r.name)
+        ));
+    }
+
     let found = maps.find(
         &q,
         origin.as_ref().map(|(_, lat, lon)| (*lat, *lon)),

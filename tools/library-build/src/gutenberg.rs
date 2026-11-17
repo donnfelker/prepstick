@@ -21,7 +21,11 @@
 //! 3. Leaves out sections whose heading is about disease, medicine, poisons, spraying,
 //!    explosives, or firearms ([`SECTION_HAZARDS`]), and paragraphs that name a poison,
 //!    drug, or explosive ([`PARAGRAPH_HAZARDS`]). Old remedies and pesticides (arsenic,
-//!    Paris green, mercury) are the main dangerous methods in these books.
+//!    Paris green, mercury) are the main dangerous methods in these books. The same
+//!    heading rules apply to subheadings inside a chapter, and a book's
+//!    `drop_sections` names sections whose method current guidance rejects (oven and
+//!    cold-pack canning).
+//! 4. Refuses a text whose SHA-256 differs from the one recorded when it was reviewed.
 //!
 //! Every article is titled "<book> (<year>): <chapter>", carries the book's credit
 //! line, and is in the `self-reliance` pack, which the library marks as historical
@@ -31,6 +35,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
+
+use sha2::{Digest, Sha256};
 
 use crate::http::Http;
 use crate::pack::{NewArticle, PackWriter, slugify};
@@ -64,9 +70,11 @@ pub const TOPICS: &[&str] = &[
     "Household",
 ];
 
-/// A section whose heading holds one of these words is left out (whole words,
-/// lowercase; a word ending in `*` matches any word starting with it).
+/// A section or subsection whose heading holds one of these words is left out (whole
+/// words, lowercase; a word ending in `*` matches any word starting with it; an entry
+/// of two words matches them next to each other).
 pub const SECTION_HAZARDS: &[&str] = &[
+    "cold pack",
     "disease*",
     "ailment*",
     "remed*",
@@ -150,6 +158,7 @@ pub const PARAGRAPH_HAZARDS: &[&str] = &[
     "nitroglycerin",
     "nitroglycerine",
     "blasting powder",
+    "asbestos",
 ];
 
 /// Articles are cut to about this size: shorter sections are joined to the next one.
@@ -178,6 +187,16 @@ pub struct Book {
     pub year: u16,
     /// Browse category, one of [`TOPICS`].
     pub topic: String,
+    /// Headings of sections or subsections to leave out of this book (case does not
+    /// matter): methods current guidance rejects that no hazard word catches, such
+    /// as oven canning.
+    #[serde(default)]
+    pub drop_sections: Vec<String>,
+    /// SHA-256 of the text as reviewed. A text that differs is not used, so a changed
+    /// upstream file cannot ship text nobody reviewed (`fetch gutenberg --record-hashes`
+    /// prints the hashes of the texts read).
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -235,6 +254,11 @@ pub fn parse_list(json: &str) -> Result<BookList> {
                 LAST_YEAR + 1
             );
         }
+        if let Some(h) = &b.sha256
+            && (h.len() != 64 || !h.chars().all(|c| c.is_ascii_hexdigit()))
+        {
+            bail!("book {} has a bad sha256 {h:?}", b.gutenberg_id);
+        }
         if !TOPICS.contains(&b.topic.as_str()) {
             bail!("book {} has unknown topic {:?}", b.gutenberg_id, b.topic);
         }
@@ -258,19 +282,40 @@ pub struct Dropped {
     pub notices: usize,
 }
 
-/// Fetch every listed book into the pack.
-pub fn fetch(http: &mut Http, w: &mut PackWriter) -> Result<()> {
+/// Fetch every listed book into the pack. A book whose text does not match its
+/// recorded `sha256` (or has none) is skipped. With `record_hashes`, every text's hash
+/// is printed as a `"sha256"` entry to paste into the source list after review.
+pub fn fetch(http: &mut Http, w: &mut PackWriter, record_hashes: bool) -> Result<()> {
     let list = parse_list(BOOKS_JSON)?;
     let mut dropped = Dropped::default();
     let mut books = 0;
     for b in &list.books {
-        let text = match http.get_text(&b.text_url()) {
+        let bytes = match http.get_bytes(&b.text_url()) {
             Ok(t) => t,
             Err(e) => {
                 w.skipped.push((b.text_url(), format!("{e:#}")));
                 continue;
             }
         };
+        let hash = hex::encode(Sha256::digest(&bytes));
+        if record_hashes {
+            println!("gutenberg: hash {} \"sha256\": \"{hash}\"", b.gutenberg_id);
+        }
+        match &b.sha256 {
+            Some(h) if h.eq_ignore_ascii_case(&hash) => {}
+            Some(h) => {
+                w.skipped.push((
+                    b.text_url(),
+                    format!("text changed since review: sha256 {hash}, recorded {h}"),
+                ));
+                continue;
+            }
+            None => {
+                w.skipped.push((b.text_url(), "no recorded sha256".into()));
+                continue;
+            }
+        }
+        let text = String::from_utf8_lossy(&bytes).into_owned();
         let articles = book_articles(b, &text, &mut dropped)
             .with_context(|| format!("book {} ({})", b.gutenberg_id, b.title))?;
         let n = articles.len();
@@ -314,15 +359,16 @@ pub fn book_articles(b: &Book, text: &str, dropped: &mut Dropped) -> Result<Vec<
     let sections = split_sections(paras);
     let mut kept = Vec::new();
     for s in sections {
-        if let Some(word) = s.heading.as_deref().and_then(section_hazard) {
+        if let Some(why) = s.heading.as_deref().and_then(|h| heading_hazard(b, h)) {
             dropped.sections.push((
                 b.gutenberg_id,
                 s.heading.clone().unwrap_or_default(),
-                word.to_string(),
+                why.to_string(),
             ));
             continue;
         }
         let mut s = s;
+        s.paras = drop_hazard_subsections(b, std::mem::take(&mut s.paras), dropped);
         s.paras.retain(|p| match paragraph_hazard(p) {
             Some(word) => {
                 *dropped.paragraphs.entry(word.to_string()).or_default() += 1;
@@ -363,6 +409,42 @@ pub fn book_articles(b: &Book, text: &str, dropped: &mut Dropped) -> Result<Vec<
         });
     }
     Ok(out)
+}
+
+/// Why a section or subsection heading is left out: a [`SECTION_HAZARDS`] entry, or
+/// `drop_sections` when the book's list names it.
+fn heading_hazard(b: &Book, heading: &str) -> Option<&'static str> {
+    if b.drop_sections
+        .iter()
+        .any(|d| d.trim().eq_ignore_ascii_case(heading.trim()))
+    {
+        return Some("drop_sections");
+    }
+    section_hazard(heading)
+}
+
+/// Leave out every `## ` subsection (the subheading and its paragraphs, up to the next
+/// subheading) whose heading [`heading_hazard`] matches.
+fn drop_hazard_subsections(b: &Book, paras: Vec<String>, dropped: &mut Dropped) -> Vec<String> {
+    let mut out = Vec::with_capacity(paras.len());
+    let mut skipping = false;
+    for p in paras {
+        if let Some(h) = p.strip_prefix("## ") {
+            skipping = match heading_hazard(b, h) {
+                Some(why) => {
+                    dropped
+                        .sections
+                        .push((b.gutenberg_id, h.to_string(), why.to_string()));
+                    true
+                }
+                None => false,
+            };
+        }
+        if !skipping {
+            out.push(p);
+        }
+    }
+    out
 }
 
 /// The text between the `*** START OF ... ***` and `*** END OF ... ***` lines.
@@ -872,13 +954,12 @@ fn words(s: &str) -> Vec<String> {
 pub fn section_hazard(heading: &str) -> Option<&'static str> {
     let ws = words(heading);
     SECTION_HAZARDS.iter().copied().find(|h| {
-        let stem = h.trim_end_matches('*');
-        ws.iter().any(|w| {
-            if h.ends_with('*') {
-                w.starts_with(stem)
-            } else {
-                w == stem
-            }
+        let hw: Vec<&str> = h.split(' ').collect();
+        ws.windows(hw.len()).any(|win| {
+            win.iter().zip(&hw).all(|(w, e)| match e.strip_suffix('*') {
+                Some(stem) => w.starts_with(stem),
+                None => w == e,
+            })
         })
     })
 }
@@ -984,7 +1065,32 @@ mod tests {
             author: "A. Hyatt Verrill".into(),
             year: 1917,
             topic: "Knots".into(),
+            drop_sections: Vec::new(),
+            sha256: None,
         }
+    }
+
+    /// A book with three chapters, each about 3,000 characters of plain text; the
+    /// second chapter's subsections come from `subs` ((caps heading, text) pairs).
+    fn chapters(second: &str, subs: &[(&str, &str)]) -> String {
+        let mut s = String::from("*** START OF THE PROJECT GUTENBERG EBOOK HENS ***\n\n");
+        let body = |s: &mut String| {
+            for _ in 0..12 {
+                s.push_str(LONG);
+                s.push_str("\n\n");
+            }
+        };
+        s.push_str("CHAPTER I\n\nHOUSING\n\n");
+        body(&mut s);
+        s.push_str(&format!("CHAPTER II\n\n{second}\n\n"));
+        body(&mut s);
+        for (h, t) in subs {
+            s.push_str(&format!("{h}\n\n{t}\n\n{t}\n\n"));
+        }
+        s.push_str("CHAPTER III\n\nFEEDING\n\n");
+        body(&mut s);
+        s.push_str("*** END OF THE PROJECT GUTENBERG EBOOK HENS ***\n");
+        s
     }
 
     const LONG: &str = "Before taking up the matter of knots and splices in detail it may be well to give attention to cordage in general. Cordage, in its broadest sense, includes all forms and kinds of rope, string, twine, cable, and so on, formed of braided or twisted strands.";
@@ -1029,6 +1135,7 @@ mod tests {
                     .starts_with("https://www.gutenberg.org/ebooks/")
             );
             assert!(b.text_url().starts_with(MIRROR));
+            assert!(b.sha256.is_some(), "book {} has no sha256", b.gutenberg_id);
         }
     }
 
@@ -1094,7 +1201,76 @@ mod tests {
     }
 
     #[test]
+    fn hazard_subheadings_inside_a_chapter_are_left_out() {
+        let text = chapters(
+            "CARE OF THE FLOCK",
+            &[
+                (
+                    "DISEASES OF POULTRY",
+                    "Give each sick hen a spoonful of the remedy mixture.",
+                ),
+                ("THE ROOST", "Set the roost poles two feet from the floor."),
+            ],
+        );
+        let mut d = Dropped::default();
+        let arts = book_articles(&book(), &text, &mut d).unwrap();
+        let all: String = arts.iter().map(|a| a.body.as_str()).collect();
+        assert!(!all.contains("remedy mixture"), "{all}");
+        assert!(!all.contains("Diseases of Poultry"));
+        // The next subsection is kept.
+        assert!(all.contains("## The Roost"));
+        assert!(all.contains("roost poles"));
+        assert_eq!(d.sections.len(), 1);
+        assert_eq!(d.sections[0].1, "Diseases of Poultry");
+        assert_eq!(d.sections[0].2, "disease*");
+    }
+
+    #[test]
+    fn cold_pack_canning_and_listed_sections_are_left_out() {
+        let steps = "With vegetables add one level teaspoonful of salt to each quart and fill with boiling water.";
+        // A chapter named for cold-pack canning.
+        let text = chapters("HOME COLD-PACK CANNING", &[]);
+        let mut d = Dropped::default();
+        let arts = book_articles(&book(), &text, &mut d).unwrap();
+        assert!(arts.iter().all(|a| !a.title.contains("Cold-Pack")));
+        assert_eq!(d.sections[0].2, "cold pack");
+        // A subsection the book's drop_sections names, and one with the hazard words.
+        let text = chapters(
+            "CANNING FRUIT",
+            &[
+                (
+                    "CANNED FRUIT COOKED IN THE OVEN",
+                    "Set the jars in a moderate oven.",
+                ),
+                ("THE COLD PACK", steps),
+                (
+                    "CANNED FRUIT COOKED IN A WATER BATH",
+                    "Set the jars on a rack in the boiler.",
+                ),
+            ],
+        );
+        let mut b = book();
+        b.drop_sections = vec!["Canned Fruit Cooked in the Oven".into()];
+        let mut d = Dropped::default();
+        let arts = book_articles(&b, &text, &mut d).unwrap();
+        let all: String = arts.iter().map(|a| a.body.as_str()).collect();
+        assert!(!all.contains("moderate oven"), "{all}");
+        assert!(!all.contains("teaspoonful of salt"));
+        assert!(all.contains("rack in the boiler"));
+        let why: Vec<&str> = d.sections.iter().map(|s| s.2.as_str()).collect();
+        assert_eq!(why, ["drop_sections", "cold pack"]);
+    }
+
+    #[test]
+    fn hashes_are_checked_in_the_list() {
+        let bad = r#"{"version":1,"books":[{"gutenberg_id":1,"title":"A","author":"B","year":1900,"topic":"Knots","sha256":"abc"}]}"#;
+        assert!(parse_list(bad).is_err());
+    }
+
+    #[test]
     fn hazard_words_match_whole_words() {
+        assert_eq!(section_hazard("Home Cold-Pack Canning"), Some("cold pack"));
+        assert_eq!(section_hazard("A Cold Spring and a Pack Horse"), None);
         assert_eq!(section_hazard("Diseases of Poultry"), Some("disease*"));
         assert_eq!(section_hazard("Spraying the Orchard"), Some("spray*"));
         assert_eq!(section_hazard("Physical Properties of Soil"), None);

@@ -116,6 +116,11 @@ enum Command {
         /// (repeatable). The Full Wikipedia pack skips the WikiMed articles of Essentials.
         #[arg(long)]
         skip_urls_in: Vec<PathBuf>,
+        /// gutenberg: print each book text's SHA-256 (a `"sha256"` entry for the source
+        /// list, written after the text is reviewed). Books without a matching hash are
+        /// skipped.
+        #[arg(long)]
+        record_hashes: bool,
     },
     /// Embed every passage of a built index file (writes `<pack>.vectors.bin` beside
     /// `<pack>.sqlite`, for hybrid search).
@@ -208,6 +213,7 @@ fn main() -> Result<()> {
             work,
             no_images,
             skip_urls_in,
+            record_hashes,
         } => fetch::fetch(&fetch::FetchArgs {
             source,
             out,
@@ -219,6 +225,7 @@ fn main() -> Result<()> {
             work: work.unwrap_or_else(fetch::default_work_dir),
             no_images,
             skip_urls_in,
+            record_hashes,
         })?,
         Command::Embed(args) => embed::embed(args)?,
         Command::Split {

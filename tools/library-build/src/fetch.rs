@@ -53,6 +53,8 @@ pub struct FetchArgs {
     pub no_images: bool,
     /// Pack folders whose articles' source URLs a ZIM fetch skips.
     pub skip_urls_in: Vec<PathBuf>,
+    /// gutenberg: print each text's SHA-256 for the source list.
+    pub record_hashes: bool,
 }
 
 /// Default work folder (downloads cache, venv): `tools/library-build/out`.
@@ -97,7 +99,7 @@ pub fn fetch(a: &FetchArgs) -> Result<()> {
             medlineplus::lab_tests(&mut http, &mut w)?;
         }
         "dailymed" => dailymed::fetch(&mut http, &mut w)?,
-        "gutenberg" => gutenberg::fetch(&mut http, &mut w)?,
+        "gutenberg" => gutenberg::fetch(&mut http, &mut w, a.record_hashes)?,
         "wikimed" | "wikipedia" => {
             let Some(z) = &a.zim else {
                 bail!(

@@ -334,7 +334,8 @@ fn plan(a: &PlanArgs) -> Result<()> {
 
 fn stick_release(a: &StickReleaseArgs) -> Result<()> {
     let (mut image, history, previous) = load_inputs(&a.image)?;
-    image.hash(None)?;
+    // Run while the image is assembled, before its SHA256SUMS is written again.
+    image.hash(None, false)?;
     check_manifest_files(&image)?;
     let inputs = Inputs {
         image: &image,
@@ -471,7 +472,7 @@ fn build(a: &BuildArgs) -> Result<Vec<pack::Built>> {
     let mut hash_ids: BTreeSet<String> = image.required().map(|c| c.id.clone()).collect();
     hash_ids.extend(addons.iter().cloned());
     eprintln!("-- hashing the image");
-    image.hash(Some(&hash_ids))?;
+    image.hash(Some(&hash_ids), true)?;
     check_manifest_files(&image)?;
 
     let inputs = Inputs {

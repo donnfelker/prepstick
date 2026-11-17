@@ -100,12 +100,16 @@ impl Image {
         self.components.iter().filter(|c| !c.required)
     }
 
-    /// Hash every file (`components` filters which; `None` is all), checking against the
-    /// image's `SHA256SUMS` when it has a line for the file.
-    pub fn hash(&mut self, only: Option<&BTreeSet<String>>) -> Result<()> {
-        let sums = fs::read_to_string(self.root.join("SHA256SUMS"))
-            .map(|t| prepstick_common::release::parse_sums(&t))
-            .unwrap_or_default();
+    /// Hash every file (`only` filters components; `None` is all). With `check_sums`,
+    /// each hash must equal the image's `SHA256SUMS` line for the file, if it has one.
+    pub fn hash(&mut self, only: Option<&BTreeSet<String>>, check_sums: bool) -> Result<()> {
+        let sums = if check_sums {
+            fs::read_to_string(self.root.join("SHA256SUMS"))
+                .map(|t| prepstick_common::release::parse_sums(&t))
+                .unwrap_or_default()
+        } else {
+            BTreeMap::new()
+        };
         let total: u64 = self
             .components
             .iter()

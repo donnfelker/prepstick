@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Build the update files for one release: the full file and the add-on files, signed with
+# every signing key and wrapped for every launcher key (docs/plans/2026-11-15-stick-updater.md,
+# "Building and publishing"). Run by Donn on his own computer only: never in CI, which has
+# no keys. Keys: docs/update-keys-runbook.md. Publishing: docs/download-page.md.
+#
+# Usage:
+#   scripts/make-update.sh VERSION [options] [-- make-stick.sh options]
+#
+# Options:
+#   --image DIR      a stick image already built for VERSION (make-stick.sh --out DIR).
+#                    Without it, the image is built with make-stick.sh --require-all and
+#                    the make-stick options given after --.
+#   --out DIR        output folder (default: ~/prepstick-updates/VERSION). Earlier
+#                    releases' release.json in its parent folder are read, so files they
+#                    shipped that this release dropped are removed by the update.
+#   --keys DIR       folder holding signing.keys and launcher.keys
+#                    (default: $PREPSTICK_KEYS_DIR, else ~/.prepstick-keys)
+#   --addon ID       build only this add-on (repeatable; default: every add-on in the image)
+#   --no-addons      build the full file only
+#   --required ID    put an optional component in the full file (repeatable)
+#   --allow-unvetted-models, --allow-unvetted-vision
+#                    pack models or projectors that have not passed evals/gate.json
+#                    (pilot files only, never a file you publish)
+#
+# After it: apply the full file to a fixture stick of every released version on each OS
+# (docs/download-page.md, "Before publishing"), then upload.
+
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+
+die() { echo "error: $*" >&2; exit 1; }
+log() { echo "$*" >&2; }
+
+[[ $# -ge 1 && "$1" != -* ]] || { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+VERSION="$1"; shift
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must look like 1.7.0"
+
+IMAGE=""; OUT=""; KEYS="${PREPSTICK_KEYS_DIR:-$HOME/.prepstick-keys}"
+TOOL_ARGS=(); STICK_ARGS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --image) IMAGE="$2"; shift 2 ;;
+    --out) OUT="$2"; shift 2 ;;
+    --keys) KEYS="$2"; shift 2 ;;
+    --addon|--required) TOOL_ARGS+=("$1" "$2"); shift 2 ;;
+    --no-addons|--allow-unvetted-models|--allow-unvetted-vision) TOOL_ARGS+=("$1"); shift ;;
+    --) shift; STICK_ARGS=("$@"); break ;;
+    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown option: $1 (try --help)" ;;
+  esac
+done
+
+for v in CI GITHUB_ACTIONS; do
+  [[ -z "${!v:-}" || "${!v}" == false ]] || die "update files are built on Donn's computer only, never in CI ($v is set)"
+done
+[[ -f "$KEYS/signing.keys" && -f "$KEYS/launcher.keys" ]] \
+  || die "no signing.keys and launcher.keys in $KEYS (docs/update-keys-runbook.md, \"Making the keys\")"
+
+[[ -n "$OUT" ]] || OUT="$HOME/prepstick-updates/$VERSION"
+[[ ! -e "$OUT" || -z "$(ls -A "$OUT" 2>/dev/null)" ]] || die "$OUT is not empty; pick a new --out"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+
+log "== building make-update"
+cargo build --release --locked -p make-update --manifest-path "$ROOT/Cargo.toml" >&2
+TOOL="$ROOT/target/release/make-update"
+
+if [[ -z "$IMAGE" ]]; then
+  IMAGE="$OUT/.image"
+  log "== stick image (make-stick.sh --require-all)"
+  "$HERE/make-stick.sh" --out "$IMAGE" --require-all --version "$VERSION" \
+    --make-update "$TOOL" ${STICK_ARGS[@]+"${STICK_ARGS[@]}"}
+else
+  [[ ${#STICK_ARGS[@]} -eq 0 ]] || die "make-stick options after -- need no --image"
+  [[ -f "$IMAGE/VERSION" ]] || die "$IMAGE has no VERSION (not a stick image)"
+  have="$(head -1 "$IMAGE/VERSION")"
+  [[ "$have" == "$VERSION" ]] || die "$IMAGE is version $have, not $VERSION"
+  "$HERE/stick-sums.sh" --check "$IMAGE"
+fi
+
+# Earlier releases' release.json beside this one (~/prepstick-updates/<version>/release.json).
+PREVIOUS=()
+for r in "$(dirname "$OUT")"/*/release.json; do
+  [[ -f "$r" && "$(dirname "$r")" != "$OUT" ]] || continue
+  PREVIOUS+=(--previous "$r")
+done
+
+log "== update files -> $OUT/files"
+"$TOOL" build --image "$IMAGE" --out "$OUT/files" --version "$VERSION" \
+  --signing-keys "$KEYS/signing.keys" --launcher-keys "$KEYS/launcher.keys" \
+  --history "$ROOT/packaging/update/history.json" --gate "$ROOT/evals/gate.json" \
+  ${PREVIOUS[@]+"${PREVIOUS[@]}"} ${TOOL_ARGS[@]+"${TOOL_ARGS[@]}"}
+cp "$OUT/files/release.json" "$OUT/release.json"
+
+log "== done"
+log "   files:        $OUT/files (downloads.json and SHA256SUMS list them)"
+log "   next:         apply PrepStick-$VERSION.prepstick-update to a fixture stick of every"
+log "                 released version on Windows, macOS and Linux, run"
+log "                 scripts/stick-sums.sh --check on each, start the app, then upload"
+log "                 (docs/download-page.md)."

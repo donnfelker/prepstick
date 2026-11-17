@@ -322,6 +322,10 @@ jobs:
         # build output once tools/library-build produces it (plan, Phase 3).
         run: cargo run --release --locked -p library-build -- build --out build/library fixtures/library/seed
 
+      - name: Build make-update
+        # Writes the stick's release.json (make-stick.sh). It reads no keys.
+        run: cargo build --release --locked -p make-update
+
       - name: Assemble stick image
         env:
           # "Developer ID Application: <Name> (<TEAMID>)", or empty for ad hoc
@@ -360,6 +364,7 @@ jobs:
           rm "$key"
           # Stapling adds the ticket to the bundle, so the checksums change.
           find stick -name '._*' -delete
+          target/release/make-update stick-release --image stick --history packaging/update/history.json
           scripts/stick-sums.sh stick
           scripts/stick-sums.sh --check stick
 

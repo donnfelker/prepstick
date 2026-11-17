@@ -633,8 +633,20 @@ impl Maps {
         kinds: &[&str],
         limit: usize,
     ) -> anyhow::Result<Vec<NearPlace>> {
+        self.nearest_where(|g| g.overview == overview, lat, lon, kinds, limit)
+    }
+
+    /// [`Maps::nearest`] over the gazetteers `keep` accepts.
+    fn nearest_where(
+        &self,
+        keep: impl Fn(&Gazetteer) -> bool,
+        lat: f64,
+        lon: f64,
+        kinds: &[&str],
+        limit: usize,
+    ) -> anyhow::Result<Vec<NearPlace>> {
         let mut all = Vec::new();
-        for g in self.gazetteers.iter().filter(|g| g.overview == overview) {
+        for g in self.gazetteers.iter().filter(|g| keep(g)) {
             // A few extra: the same place mapped as a node and an area is one place.
             all.extend(g.nearest(lat, lon, kinds, limit * 2 + 2)?);
         }
@@ -670,11 +682,23 @@ impl Maps {
             nearest: BTreeMap::new(),
         };
         if inside {
-            let mut nearby = self.nearest(lat, lon, &[], SPOT_NEARBY)?;
+            // Only the regions around the point: with add-ons on two continents, the
+            // nearest pharmacy must not come from the other one.
+            let around: Vec<&str> = self
+                .detailed()
+                .filter(|r| !has_bounds || r.covers(lat, lon, SPOT_OUTSIDE_MARGIN_DEG))
+                .map(|r| r.id.as_str())
+                .collect();
+            let keep = |g: &Gazetteer| !g.overview && around.contains(&g.region.as_str());
+            let mut nearby = self.nearest_where(keep, lat, lon, &[], SPOT_NEARBY)?;
             nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
             spot.nearby = nearby;
             for (key, kinds) in SPOT_KINDS {
-                if let Some(p) = self.nearest(lat, lon, kinds, 1)?.into_iter().next() {
+                if let Some(p) = self
+                    .nearest_where(keep, lat, lon, kinds, 1)?
+                    .into_iter()
+                    .next()
+                {
                     spot.nearest.insert(*key, p);
                 }
             }
@@ -1187,6 +1211,8 @@ mod tests {
         let s = maps.spot(64.13, -21.9).unwrap();
         assert_eq!(s.region.as_deref(), Some("Nordic and Baltic"));
         assert_eq!(s.nearest["settlement"].name, "Reykjavik");
+        // The test region's hospital in North Carolina is not "nearest" to Iceland.
+        assert!(!s.nearest.contains_key("hospital"), "{:?}", s.nearest);
         // Search lists the add-on's places as regional matches, before world ones.
         let hits = maps.search("oslo", 5).unwrap();
         assert_eq!(hits[0].region, "nordic");

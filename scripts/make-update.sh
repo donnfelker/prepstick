@@ -12,13 +12,23 @@
 #                    It must hold every add-on that earlier releases shipped, so their
 #                    pack credits stay in library/LICENSES.md. Without it, the image is
 #                    built with make-stick.sh --require-all --include-pack wikipedia-full
-#                    (add --include-pack for other add-on packs, such as self-reliance,
-#                    after --) and the make-stick options given after --.
+#                    --include-pack self-reliance (both are add-on packs, never in the
+#                    full file; add --include-pack for other add-on packs after --) and
+#                    the make-stick options given after --. The image's "Read Without
+#                    the App" folder goes in the full file (component fallback) and each
+#                    map region in maps/ but the world overview becomes an add-on
+#                    (map-<region>). The self-reliance add-on is built but not published
+#                    until Donn's three calls on it are made (launch plan, "For Donn").
 #   --out DIR        output folder (default: ~/prepstick-updates/VERSION). Earlier
 #                    releases' folders beside it are read: their release.json, so files
 #                    they shipped that this release dropped are removed by the update,
 #                    and their files/downloads.json, so an add-on published already under
 #                    the same name is listed again, not built again (keep those folders).
+#   --region-addons DIR
+#                    map region add-ons to pack (map-build extract-region output, such
+#                    as tools/map-build/out/addons/maps), passed to make-stick.sh when it
+#                    builds the image (repeatable). With --image, the image's maps/ must
+#                    hold them already (make-stick.sh --region-addons).
 #   --keys DIR       folder holding signing.keys and launcher.keys
 #                    (default: $PREPSTICK_KEYS_DIR, else ~/.prepstick-keys)
 #   --addon ID       build only this add-on (repeatable; default: every add-on in the image)
@@ -49,12 +59,13 @@ VERSION="$1"; shift
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must look like 1.7.0"
 
 IMAGE=""; OUT=""; KEYS="${PREPSTICK_KEYS_DIR:-$HOME/.prepstick-keys}"
-TOOL_ARGS=(); STICK_ARGS=()
+TOOL_ARGS=(); STICK_ARGS=(); REGION_ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --image) IMAGE="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
     --keys) KEYS="$2"; shift 2 ;;
+    --region-addons) REGION_ARGS+=("$1" "$2"); shift 2 ;;
     --addon|--required|--allow-missing-addon|--rebuild-addon) TOOL_ARGS+=("$1" "$2"); shift 2 ;;
     --no-addons|--allow-unvetted-models|--allow-unvetted-vision) TOOL_ARGS+=("$1"); shift ;;
     --) shift; STICK_ARGS=("$@"); break ;;
@@ -80,12 +91,13 @@ TOOL="$ROOT/target/release/make-update"
 
 if [[ -z "$IMAGE" ]]; then
   IMAGE="$OUT/.image"
-  log "== stick image (make-stick.sh --require-all --include-pack wikipedia-full)"
+  log "== stick image (make-stick.sh --require-all --include-pack wikipedia-full --include-pack self-reliance)"
   "$HERE/make-stick.sh" --out "$IMAGE" --require-all --version "$VERSION" \
-    --include-pack wikipedia-full \
-    --make-update "$TOOL" ${STICK_ARGS[@]+"${STICK_ARGS[@]}"}
+    --include-pack wikipedia-full --include-pack self-reliance \
+    --make-update "$TOOL" ${REGION_ARGS[@]+"${REGION_ARGS[@]}"} ${STICK_ARGS[@]+"${STICK_ARGS[@]}"}
 else
   [[ ${#STICK_ARGS[@]} -eq 0 ]] || die "make-stick options after -- need no --image"
+  [[ ${#REGION_ARGS[@]} -eq 0 ]] || die "--region-addons builds the image; with --image, build it with make-stick.sh --region-addons"
   [[ -f "$IMAGE/VERSION" ]] || die "$IMAGE has no VERSION (not a stick image)"
   have="$(head -1 "$IMAGE/VERSION")"
   [[ "$have" == "$VERSION" ]] || die "$IMAGE is version $have, not $VERSION"

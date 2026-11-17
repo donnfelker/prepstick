@@ -872,3 +872,146 @@ fn inspect_prints_the_header_without_keys() {
     assert_eq!(h["kind"], "addon");
     assert_eq!(h["components"][0], "map-nc");
 }
+
+/// What `map-build extract-region us-ri` leaves in `maps/` (W4), small: a Protomaps
+/// basemap header, a gazetteer with two places, and the region file with its box.
+fn fixture_region(maps: &Path) {
+    let bbox = [-71.9, 41.1, -71.1, 42.1];
+    let mut tiles = prepstick_maps::pmtiles::fake_header(1, 0, 15, bbox);
+    tiles.extend_from_slice(&[14u8; 6_000]);
+    write(maps, "basemap-us-ri.pmtiles", tiles);
+    let g = prepstick_maps::GazetteerWriter::create(&maps.join("gazetteer-us-ri.sqlite")).unwrap();
+    g.add("Providence", "city", 41.824, -71.413).unwrap();
+    g.add("Rhode Island Hospital", "hospital", 41.810, -71.410)
+        .unwrap();
+    g.set_meta("built", "2026-11-18").unwrap();
+    g.finish().unwrap();
+    let region = serde_json::json!({
+        "name": "Rhode Island",
+        "built": "2026-11-18",
+        "schema": "protomaps",
+        "overview": false,
+        "component": "map-us-ri",
+        "bbox": bbox,
+        "boxes": [bbox],
+        "max_zoom": 15,
+        "safety_pois": true,
+        "attribution": ["© OpenStreetMap contributors", "GeoNames (CC BY 4.0)"],
+        "credits_md": "## Region add-on: Rhode Island\n\n- Tiles: Protomaps basemap.\n",
+    });
+    write(
+        maps,
+        "region-us-ri.json",
+        serde_json::to_vec_pretty(&region).unwrap(),
+    );
+}
+
+/// The merged launch work together: the full file carries the fallback folder (W6),
+/// a Protomaps region from map-build (W4) and the self-reliance book pack (W8) become
+/// add-on files (W2), and each reaches the stick in a form the app reads.
+#[test]
+fn packs_the_fallback_a_fixture_region_and_the_book_pack() {
+    let fx = Fx::new();
+    let image = fx.image();
+    write(
+        &image,
+        "Read Without the App/topics/water.html",
+        "<h1>Water</h1>",
+    );
+    fixture_region(&image.join("maps"));
+    write(&image, "library/index/self-reliance.sqlite", [15u8; 20_000]);
+    write(
+        &image,
+        "library/index/self-reliance.vectors.bin",
+        [16u8; 2_000],
+    );
+    write(
+        &image,
+        "library/packs/self-reliance-2026-11-16/pack.toml",
+        "id = \"self-reliance\"\nname = \"Self-reliance books\"\ndate = \"2026-11-16\"\n",
+    );
+    write_sums(&image);
+
+    let out = fx.p("out");
+    ok(&build_args(&fx, &out, &[]));
+    let full = out.join("PrepStick-1.1.0.prepstick-update");
+    let ri = out.join("PrepStick-addon-map-us-ri-2026-11-18.prepstick-update");
+    let books = out.join("PrepStick-addon-pack-self-reliance-2026-11-16.prepstick-update");
+    for f in [&full, &ri, &books] {
+        assert!(f.is_file(), "{} built", f.display());
+    }
+
+    // The fallback is required and in the full file; the region and the books are not.
+    let h = UpdateFile::open(&full).unwrap().header;
+    assert!(h.components.iter().any(|c| c == "fallback"));
+    assert!(!h.components.iter().any(|c| c == "map-us-ri"));
+    assert!(!h.components.iter().any(|c| c == "pack-self-reliance"));
+    let r = Release::parse(&fs::read(out.join("release.json")).unwrap()).unwrap();
+    let fb = r.component("fallback").unwrap();
+    assert!(fb.required);
+    assert_eq!(
+        fb.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+        [
+            "Read Without the App/index.html",
+            "Read Without the App/topics/water.html"
+        ]
+    );
+    let ri_compat = r
+        .addons
+        .iter()
+        .find(|a| a.component == "map-us-ri")
+        .unwrap();
+    assert_eq!(ri_compat.versions, ["2026-11-18"]);
+    assert!(r.addons.iter().any(|a| a.component == "pack-self-reliance"));
+
+    // Install the full file onto an empty drive, then the two add-ons.
+    let stick = fx.p("drive");
+    fs::create_dir_all(&stick).unwrap();
+    let o = apply(&full, &stick, &keys_1());
+    assert_eq!(o.mode, Mode::Install);
+    assert_eq!(
+        fs::read_to_string(stick.join("Read Without the App/topics/water.html")).unwrap(),
+        "<h1>Water</h1>"
+    );
+    assert!(!stick.join("maps/basemap-us-ri.pmtiles").exists());
+    for f in [&ri, &books] {
+        assert_eq!(apply(f, &stick, &keys_1()).mode, Mode::Addon);
+    }
+    for p in [
+        "maps/basemap-us-ri.pmtiles",
+        "maps/gazetteer-us-ri.sqlite",
+        "maps/region-us-ri.json",
+        "library/index/self-reliance.sqlite",
+        "library/index/self-reliance.vectors.bin",
+        "library/packs/self-reliance-2026-11-16/pack.toml",
+    ] {
+        assert_eq!(
+            fs::read(stick.join(p)).unwrap(),
+            fs::read(image.join(p)).unwrap(),
+            "{p} on the stick"
+        );
+    }
+    let sr = Release::parse(&fs::read(stick.join("release.json")).unwrap()).unwrap();
+    assert!(sr.component("fallback").unwrap().required);
+    assert_eq!(
+        sr.component("map-us-ri").unwrap().title(),
+        "Map: Rhode Island"
+    );
+    assert!(!sr.component("pack-self-reliance").unwrap().required);
+
+    // The app reads the region off the stick as a Protomaps add-on above the world
+    // overview, with its box and its places.
+    let maps = prepstick_maps::Maps::open(&stick.join("maps")).unwrap();
+    let region = maps.regions().iter().find(|r| r.id == "us-ri").unwrap();
+    assert_eq!(region.schema, prepstick_maps::SCHEMA_PROTOMAPS);
+    assert!(!region.overview);
+    assert_eq!(region.boxes, [[-71.9, 41.1, -71.1, 42.1]]);
+    assert_eq!(region.gazetteer.as_ref().unwrap().place_count, 2);
+    assert!(maps.in_detail(41.82, -71.41, 0.0));
+    let hits = maps.search("Providence", 5).unwrap();
+    assert_eq!(hits[0].name, "Providence");
+    assert!(
+        maps.attribution_md()
+            .contains("Region add-on: Rhode Island")
+    );
+}

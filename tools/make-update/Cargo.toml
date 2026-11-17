@@ -23,3 +23,5 @@ tar.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 prepstick-apply.workspace = true
+# Reads a region add-on back from a stick in the end-to-end test.
+prepstick-maps.workspace = true

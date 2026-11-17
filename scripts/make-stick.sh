@@ -60,6 +60,11 @@
 #   --library-build PATH     library-build binary for LICENSES.md, an older library's
 #                            rebuild, and missing vectors (default: target/release/library-build)
 #   --maps DIR               default: dev-stick/maps if it exists, else an empty maps/ folder
+#   --region-addons DIR      also copy the map region add-ons in DIR (map-build
+#                            extract-region output: <kind>-<id>.* and region-<id>.json)
+#                            into maps/, each one whole; DIR's ATTRIBUTION.md and README.txt
+#                            are not copied (the app adds each add-on's credits_md).
+#                            Repeatable. Each region is the add-on map-<id> in update files.
 #   --fallback DIR           copy this prebuilt "Read Without the App" folder instead of
 #                            building it. By default it is built from the stick's library/
 #                            with library-build fallback (the essentials pack, or every
@@ -108,7 +113,7 @@ ENGINES="$ROOT/dev-stick"; MODELS="$ROOT/dev-stick/models"; VCRT="$PKG/windows/v
 LIBRARY=""; MAPS=""; VERSION=""; EXFAT_IMAGE=""; FALLBACK=""; NO_FALLBACK=0
 LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0; REQUIRE_ALL=0
 GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0; ALLOW_UNVETTED_VISION=0
-INCLUDE_PACKS=(); LIBRARY_BUILD="$ROOT/target/release/library-build"
+INCLUDE_PACKS=(); REGION_ADDONS=(); LIBRARY_BUILD="$ROOT/target/release/library-build"
 MAKE_UPDATE="$ROOT/target/release/make-update"
 # Packs left off a stick unless --include-pack names them.
 DEFAULT_EXCLUDED_PACKS=(medlineplus wikipedia-full self-reliance)
@@ -133,6 +138,7 @@ while [[ $# -gt 0 ]]; do
     --library-build) LIBRARY_BUILD="$2"; shift 2 ;;
     --make-update) MAKE_UPDATE="$2"; shift 2 ;;
     --maps) MAPS="$2"; shift 2 ;;
+    --region-addons) REGION_ADDONS+=("$2"); shift 2 ;;
     --fallback) FALLBACK="$2"; shift 2 ;;
     --no-fallback) NO_FALLBACK=1; shift ;;
     --version) VERSION="$2"; shift 2 ;;
@@ -551,6 +557,27 @@ PY
   fi
 fi
 if [[ -n "$MAPS" ]]; then log "-- maps from $MAPS"; copy_dir "$MAPS" "$OUT/maps"; fi
+for dir in ${REGION_ADDONS[@]+"${REGION_ADDONS[@]}"}; do
+  [[ -d "$dir" ]] || die "--region-addons $dir is not a folder"
+  found=0
+  for meta in "$dir"/region-*.json; do
+    [[ -f "$meta" ]] || continue
+    rid="$(basename "$meta" .json)"; rid="${rid#region-}"
+    [[ -n "$rid" && "$rid" != world ]] || die "--region-addons $dir: $(basename "$meta") is not a region add-on"
+    [[ ! -e "$OUT/maps/region-$rid.json" ]] || die "--region-addons $dir: region $rid is already in maps/"
+    mkdir -p "$OUT/maps"
+    # The region's own files by kind (crates/maps reads these), so region "nc" never
+    # takes "basemap-us-nc.pmtiles".
+    for kind in basemap hillshade contours overlays gazetteer roads region; do
+      for f in "$dir/$kind-$rid".*; do
+        [[ ! -f "$f" ]] || "${CP[@]}" "$f" "$OUT/maps/"
+      done
+    done
+    log "-- maps: region add-on $rid from $dir (map-$rid)"
+    found=1
+  done
+  [[ "$found" == 1 ]] || die "--region-addons $dir holds no region-<id>.json (map-build extract-region writes it)"
+done
 if [[ -z "$(ls -A "$OUT/maps" 2>/dev/null)" ]]; then
   log "-- maps: no map packs yet, writing an empty maps/ folder"
   mkdir -p "$OUT/maps"

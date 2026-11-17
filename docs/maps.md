@@ -106,7 +106,7 @@ Decisions: `docs/decisions/2026-11-16-world-overview-and-map-budget.md`, `2026-1
 
 ## Region add-ons
 
-Street-level maps for more of the world come as region add-ons, cut from the same pinned Protomaps build as the world overview. One add-on is the update component `map-<id>` (packed by W2's `make-update` as `PrepStick-addon-map-<id>-<version>.prepstick-update`) and holds:
+Street-level maps for more of the world come as region add-ons, cut from the same pinned Protomaps build as the world overview. One add-on is the update component `map-<id>` (packed by `make-update` as `PrepStick-addon-map-<id>-<version>.prepstick-update`: `scripts/make-update.sh VERSION --region-addons tools/map-build/out/addons/maps`, which puts each region in the image with `make-stick.sh --region-addons`) and holds:
 
 ```
 maps/

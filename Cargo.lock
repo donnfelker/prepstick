@@ -1480,6 +1480,7 @@ dependencies = [
  "hex",
  "prepstick-apply",
  "prepstick-common",
+ "prepstick-maps",
  "prepstick-update",
  "rand",
  "serde",

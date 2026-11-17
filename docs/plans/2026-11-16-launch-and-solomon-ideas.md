@@ -74,6 +74,7 @@ Each workstream runs on its own branch in its own git worktree under `.claude/wo
 
 - A first-run card in the chat (shown once, dismissible, saved in settings): every answer shows its source, and a tap opens the page it came from. The chat empty state carries one line of the same. No medical, legal or survival claims (AGENTS.md rule).
 - `docs/marketing/cited-answers.md`: product page copy answering "AI makes things up", for the marketing agent.
+- Done: setting `citations_card_seen` (4a14e35), the card and the home screen line (fd7f82f), decision `2026-11-16-cited-answers-card.md` and `docs/api.md` (efbffbc), the copy (fdd7c1f). The card says "answers from the library" rather than "every answer", since a general answer has no source (see the decision).
 
 ### W8. I8: self-reliance book pack (branch `build/i8-books`)
 

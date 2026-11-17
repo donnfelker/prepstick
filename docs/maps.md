@@ -94,13 +94,13 @@ cargo run --release -p map-build -- world
 
 | Step | What it does |
 |---|---|
-| `basemap` | `pmtiles extract https://build.protomaps.com/<build>.pmtiles --maxzoom=8` (range requests, about 560 MB transferred). The build is pinned in `tools/map-build/src/world.rs` (`PROTOMAPS_BUILD`, now `20261115`); its `builds.json` entry (size, MD5, BLAKE3, schema version) is saved with the pack and the extract's SHA-256 is recorded. Protomaps deletes daily builds after a few weeks, so the extract is cached in `tools/map-build/out/world/`; `--build YYYYMMDD` picks another build |
+| `basemap` | `pmtiles extract https://build.protomaps.com/<build>.pmtiles --maxzoom=8` (range requests, about 560 MB transferred). The build is pinned in `tools/map-build/src/world.rs` (`PROTOMAPS_BUILD`, now `20261115`); its `builds.json` entry (size, MD5, BLAKE3, schema version) is saved with the pack and the extract's SHA-256 is recorded and, for the pinned build at zoom 8, checked against `PROTOMAPS_EXTRACT_SHA256` before install. Protomaps deletes daily builds after a few weeks, so the extract is cached in `tools/map-build/out/world/`; `--build YYYYMMDD` picks another build |
 | `gazetteer` | GeoNames `cities500.zip`, `admin1CodesASCII.txt`, `countryInfo.txt`: populated places become `city`, `town`, `village`, or `suburb` by feature code and population, with `area` = region and country. Historical and abandoned places are left out. Bigger places rank higher |
-| `manifest` | `region-world.json` and `ATTRIBUTION.md` (the world credits after the regional ones) |
+| `manifest` | `region-world.json` and `ATTRIBUTION.md` (the world credits after the regional ones). `basemap` and `gazetteer` also write `region-world.json` (through a `.part` file and a rename) before installing their files, so the world files never sit on the stick without the file that marks them as the overview |
 
 Existing files in `--out` are not replaced without `--force`.
 
-How the app treats it (`crates/maps`): it is a region pack with `overview: true`. Place search and `find_place` list regional matches first, then world ones (marked "world map only", with their area). "Ask about this spot" outside every detailed region says "No detailed map here. The world map shows towns and main roads only.", lists only world-list towns, and does not check flood zones. Directions to or from such a point return `no_detail` with the same words. Pins and "I'm here" can go anywhere on the world map.
+How the app treats it (`crates/maps`): it is a region pack with `overview: true`. Place search and `find_place` list regional matches first, then world ones (marked "world map only", with their area). "Ask about this spot" outside every detailed region says "No detailed map here. The world map shows towns and main roads only.", lists only world-list towns, and does not check flood zones. Directions to or from such a point return `no_detail` with the same words, and `find_place` from such a point ("I'm here" or a `near` town) says so and that places from a detailed region are far away. Near a point, regional matches stay nearest first; only world matches put exact names first (`docs/decisions/2026-11-16-place-order-near-a-point.md`). Pins and "I'm here" can go anywhere on the world map.
 
 Decisions: `docs/decisions/2026-11-16-world-overview-and-map-budget.md`, `2026-11-16-protomaps-world-source.md`, `2026-11-16-geonames-world-gazetteer.md`.
 
@@ -140,5 +140,6 @@ Extrapolated by area, mixing the two per-km² rates (see `docs/decisions/2026-11
 - Natural Earth: public domain.
 - Protomaps basemap (world overview tiles, from OpenStreetMap and Natural Earth): ODbL 1.0 for the OSM data.
 - GeoNames (world place search): CC BY 4.0.
+- ESA WorldCover 2020 (land cover on the world map to zoom 7, through the Daylight landcover theme in the Protomaps basemap): CC BY 4.0, contains modified Copernicus Sentinel data.
 - Noto Sans glyphs: SIL Open Font License 1.1.
 - MapLibre GL JS and PMTiles: BSD-3-Clause. Planetiler (build only): Apache 2.0.

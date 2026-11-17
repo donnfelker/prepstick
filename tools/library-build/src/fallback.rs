@@ -19,7 +19,8 @@
 //! topics/<slug>.html    one per Quick Topic: its articles
 //! articles/<id>.html    one per article
 //! images/<pack>/<file>  pictures used by the articles
-//! pdf/<file>.pdf        the original PDFs
+//! pdf/<pack>/<file>.pdf the original PDFs
+//! licenses/             the CC BY-SA notice, when a page holds CC BY-SA text
 //! .prepstick-fallback   what was built (JSON); marks the folder as ours
 //! ```
 
@@ -29,7 +30,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use prepstick_library::{Article, ArticleQuery, Library, bundled};
+use prepstick_library::{Article, ArticleQuery, Library, bundled, hybrid};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +41,10 @@ pub const COMPONENT_ID: &str = "fallback";
 
 const QUICK_TOPICS_JSON: &str = include_str!("../../../ui/src/lib/quickTopics.json");
 const STYLE_CSS: &str = include_str!("fallback.css");
+/// The CC BY-SA 4.0 notice for the WikiMed text, copied into the folder when a page
+/// holds CC BY-SA text (the folder may be copied off the stick on its own).
+const CC_BY_SA_FILE: &str = "licenses/Wikipedia-CC-BY-SA-4.0.txt";
+const CC_BY_SA_TEXT: &str = include_str!("../../../packaging/licenses/Wikipedia-CC-BY-SA-4.0.txt");
 
 #[derive(Args, Debug, Clone)]
 pub struct FallbackArgs {
@@ -50,7 +55,8 @@ pub struct FallbackArgs {
     /// run is replaced; any other non-empty folder is refused.
     #[arg(long)]
     pub out: PathBuf,
-    /// Packs to take articles and PDFs from (repeatable). Default: essentials.
+    /// Packs to take articles and PDFs from (repeatable). Default: essentials when the
+    /// library has it, else every pack except the general reference packs (Full Wikipedia).
     #[arg(long = "pack")]
     pub packs: Vec<String>,
     /// Fewest articles per topic: a topic whose category has fewer gets the best
@@ -136,6 +142,8 @@ struct Pdf {
     /// `originals/<file>.pdf` inside the pack folder.
     path: String,
     file: String,
+    /// `pdf/<pack>/<file>.pdf` in the output folder, safe to put in a link.
+    href: String,
     title: String,
     credit: Option<String>,
     license: Option<String>,
@@ -143,16 +151,19 @@ struct Pdf {
     bytes: u64,
 }
 
+/// The pack used when no `--pack` is given and the library has it.
+pub const DEFAULT_PACK: &str = "essentials";
+
 pub fn run(args: &FallbackArgs) -> Result<Report> {
-    let packs = if args.packs.is_empty() {
-        vec!["essentials".to_string()]
-    } else {
-        args.packs.clone()
-    };
     let topics_in = quick_topics(args.topics.as_deref())?;
     let index_dir = args.library.join("index");
-    let open_path = match packs.as_slice() {
-        [one] if bundled::pack_index_file(&index_dir, one).is_file() => {
+    let one = match args.packs.as_slice() {
+        [one] => Some(one.as_str()),
+        [] => Some(DEFAULT_PACK),
+        _ => None,
+    };
+    let open_path = match one {
+        Some(one) if bundled::pack_index_file(&index_dir, one).is_file() => {
             bundled::pack_index_file(&index_dir, one)
         }
         _ => index_dir.clone(),
@@ -162,12 +173,33 @@ pub fn run(args: &FallbackArgs) -> Result<Report> {
         std::process::id()
     ));
     let lib = Library::open(&open_path, &docs)?;
-    let result = build(args, &packs, &topics_in, &lib);
+    let result = default_packs(args, &lib).and_then(|packs| build(args, &packs, &topics_in, &lib));
     drop(lib);
     for ext in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{ext}", docs.display()));
     }
     result
+}
+
+/// `--pack` as given, else essentials when the library has it, else every pack except
+/// the general reference packs.
+fn default_packs(args: &FallbackArgs, lib: &Library) -> Result<Vec<String>> {
+    if !args.packs.is_empty() {
+        return Ok(args.packs.clone());
+    }
+    let known = lib.packs()?;
+    if known.iter().any(|k| k.id == DEFAULT_PACK) {
+        return Ok(vec![DEFAULT_PACK.to_string()]);
+    }
+    let packs: Vec<String> = known
+        .into_iter()
+        .map(|k| k.id)
+        .filter(|id| !hybrid::REFERENCE_PACKS.contains(&id.as_str()))
+        .collect();
+    if packs.is_empty() {
+        bail!("{} has no packs to build from", args.library.display());
+    }
+    Ok(packs)
 }
 
 fn build(
@@ -291,27 +323,103 @@ fn build(
 
     // Write into a fresh folder beside the output, then swap it in.
     let out = &args.out;
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = out
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    remove_stale(parent, &name)?;
     if out.exists() && !out.join(MARKER).is_file() && std::fs::read_dir(out)?.next().is_some() {
         bail!(
             "{} is not empty and was not made by library-build fallback; refusing to replace it",
             out.display()
         );
     }
-    let parent = out
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent)?;
-    let tmp = parent.join(format!(
-        ".{}.tmp-{}",
-        out.file_name()
-            .map(|n| n.to_string_lossy())
-            .unwrap_or_default(),
-        std::process::id()
-    ));
+    let pid = std::process::id();
+    let tmp = parent.join(format!(".{name}.tmp-{pid}"));
     if tmp.exists() {
         std::fs::remove_dir_all(&tmp)?;
     }
+    let report = match fill(&tmp, args, packs, &topics, &pdfs, &pack_dirs, lib) {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err(e);
+        }
+    };
+
+    // Old folder aside, new one in, then the old one removed: a stop at any point
+    // leaves either a whole folder at `out` or one that the next run cleans up.
+    let old = parent.join(format!(".{name}.old-{pid}"));
+    if out.exists()
+        && let Err(e) = std::fs::rename(out, &old)
+    {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(e).with_context(|| format!("moving {} aside", out.display()));
+    }
+    if let Err(e) = std::fs::rename(&tmp, out) {
+        if old.exists() {
+            let _ = std::fs::rename(&old, out);
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(e).with_context(|| format!("moving into {}", out.display()));
+    }
+    if old.exists()
+        && let Err(e) = std::fs::remove_dir_all(&old)
+    {
+        eprintln!("warning: could not remove {}: {e}", old.display());
+    }
+    Ok(report)
+}
+
+/// Remove `.<name>.tmp-<pid>` and `.<name>.old-<pid>` folders left by a run that was
+/// stopped.
+fn remove_stale(parent: &Path, name: &str) -> Result<()> {
+    let Ok(rd) = std::fs::read_dir(parent) else {
+        return Ok(());
+    };
+    for e in rd {
+        let e = e?;
+        let n = e.file_name().to_string_lossy().into_owned();
+        let Some(rest) = n.strip_prefix(&format!(".{name}.")) else {
+            continue;
+        };
+        let pid = rest
+            .strip_prefix("tmp-")
+            .or_else(|| rest.strip_prefix("old-"));
+        if pid.is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            && e.file_type()?.is_dir()
+        {
+            std::fs::remove_dir_all(e.path())
+                .with_context(|| format!("removing {}", e.path().display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// A picture copied into the folder, for the credits page.
+struct PictureCredit {
+    rel: String,
+    article_file: String,
+    article_title: String,
+    source_url: Option<String>,
+}
+
+/// Write the whole folder into `tmp` and return what it holds. Fails when it is over
+/// the budget.
+fn fill(
+    tmp: &Path,
+    args: &FallbackArgs,
+    packs: &[String],
+    topics: &[Topic],
+    pdfs: &[Pdf],
+    pack_dirs: &HashMap<String, PathBuf>,
+    lib: &Library,
+) -> Result<Report> {
     for d in ["topics", "articles", "images", "pdf"] {
         std::fs::create_dir_all(tmp.join(d))?;
     }
@@ -327,6 +435,7 @@ fn build(
     };
     let mut written: BTreeMap<String, (String, Article)> = BTreeMap::new(); // id -> (file, article)
     let mut images_done: HashSet<String> = HashSet::new();
+    let mut picture_credits: Vec<PictureCredit> = Vec::new();
     let mut first_topic: HashMap<String, usize> = HashMap::new();
     for (ti, t) in topics.iter().enumerate() {
         for id in &t.articles {
@@ -334,7 +443,7 @@ fn build(
         }
     }
     let mut file_names: HashSet<String> = HashSet::new();
-    for t in &topics {
+    for t in topics {
         for id in &t.articles {
             if written.contains_key(id) {
                 continue;
@@ -349,6 +458,9 @@ fn build(
             written.insert(id.clone(), (file, a));
         }
     }
+    let share_alike = written
+        .values()
+        .any(|(_, a)| is_share_alike(a.license.as_deref()));
     for (id, (file, a)) in &written {
         let pack = a.pack.clone().unwrap_or_default();
         let pack_dir = pack_dirs.get(&pack);
@@ -361,8 +473,8 @@ fn build(
         let html = article_page(a, topic, pdf, |path| {
             // Copy each picture once; leave out any that is missing.
             let dir = pack_dir?;
-            let name = Path::new(path).file_name()?.to_string_lossy().into_owned();
-            let rel = format!("images/{}/{}", file_stem(&pack), name);
+            let inner = path.strip_prefix("images/").unwrap_or(path);
+            let rel = format!("images/{}/{}", file_stem(&pack), file_stem(inner));
             if images_done.contains(&rel) {
                 return Some(format!("../{rel}"));
             }
@@ -373,6 +485,12 @@ fn build(
             }
             pics.push((src, rel.clone()));
             images_done.insert(rel.clone());
+            picture_credits.push(PictureCredit {
+                rel: rel.clone(),
+                article_file: file.clone(),
+                article_title: a.title.clone(),
+                source_url: a.source_url.clone(),
+            });
             Some(format!("../{rel}"))
         });
         for (src, rel) in pics {
@@ -386,7 +504,7 @@ fn build(
     report.articles = written.len();
     report.images = images_done.len();
 
-    for t in &topics {
+    for t in topics {
         let rows: Vec<(&str, &Article)> = t
             .articles
             .iter()
@@ -404,19 +522,27 @@ fn build(
         });
     }
 
-    for p in &pdfs {
+    for p in pdfs {
         let src = pack_dirs[&p.pack].join(&p.path);
-        std::fs::copy(&src, tmp.join("pdf").join(&p.file))
-            .with_context(|| format!("copying {}", src.display()))?;
+        let dst = tmp.join(&p.href);
+        std::fs::create_dir_all(dst.parent().unwrap())?;
+        std::fs::copy(&src, &dst).with_context(|| format!("copying {}", src.display()))?;
         report.pdf_bytes += p.bytes;
-        report.pdfs.push(p.file.clone());
+        report.pdfs.push(p.href.clone());
     }
 
+    if share_alike {
+        std::fs::create_dir_all(tmp.join("licenses"))?;
+        std::fs::write(tmp.join(CC_BY_SA_FILE), CC_BY_SA_TEXT)?;
+    }
     std::fs::write(tmp.join("style.css"), STYLE_CSS)?;
-    std::fs::write(tmp.join("index.html"), index_page(&report, &pdfs))?;
-    std::fs::write(tmp.join("credits.html"), credits_page(&written, &pdfs))?;
+    std::fs::write(tmp.join("index.html"), index_page(&report, pdfs))?;
+    std::fs::write(
+        tmp.join("credits.html"),
+        credits_page(&written, pdfs, &picture_credits, share_alike),
+    )?;
 
-    let (files, bytes) = folder_size(&tmp)?;
+    let (files, bytes) = folder_size(tmp)?;
     report.files = files + 1;
     report.bytes = bytes;
     let marker = serde_json::to_string_pretty(&report)?;
@@ -426,17 +552,12 @@ fn build(
 
     let budget = args.budget_mb * 1_000_000;
     if report.bytes > budget {
-        std::fs::remove_dir_all(&tmp)?;
         bail!(
             "the folder would be {:.1} MB, over the {} MB budget",
             report.bytes as f64 / 1e6,
             args.budget_mb
         );
     }
-    if out.exists() {
-        std::fs::remove_dir_all(out).with_context(|| format!("replacing {}", out.display()))?;
-    }
-    std::fs::rename(&tmp, out).with_context(|| format!("moving into {}", out.display()))?;
     Ok(report)
 }
 
@@ -505,7 +626,9 @@ fn originals_in(index: &Path, packs: &[String]) -> Result<Vec<Pdf>> {
         let group = category.unwrap_or_else(|| title.clone());
         // One article per PDF: its title names the PDF. Many: the manual's category does.
         let title = if n == 1 { title } else { group };
+        let href = format!("pdf/{}/{}", file_stem(&pack), file_stem(&file));
         out.push(Pdf {
+            href,
             pack,
             path,
             file,
@@ -593,6 +716,22 @@ fn license_label(l: Option<&str>) -> String {
     }
 }
 
+fn is_share_alike(l: Option<&str>) -> bool {
+    l.is_some_and(|l| l.to_ascii_uppercase().starts_with("CC-BY-SA"))
+}
+
+/// The deed URL of a CC BY or CC BY-SA license id (`CC-BY-SA-4.0`), shown as text.
+fn license_url(l: Option<&str>) -> Option<String> {
+    let l = l?.to_ascii_uppercase();
+    let (kind, ver) = if let Some(v) = l.strip_prefix("CC-BY-SA-") {
+        ("by-sa", v)
+    } else {
+        ("by", l.strip_prefix("CC-BY-")?)
+    };
+    (!ver.is_empty() && ver.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+        .then(|| format!("https://creativecommons.org/licenses/{kind}/{ver}/"))
+}
+
 /// Short source name for lists: the host of the source URL without `www.`.
 fn source_name(url: Option<&str>) -> Option<String> {
     let u = url?;
@@ -612,7 +751,9 @@ fn page(title: &str, depth: usize, body: &str) -> String {
 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src 'self' file:; style-src 'self' file:\">\n\
 <meta name=\"referrer\" content=\"no-referrer\">\n\
 <title>{t}</title>\n<link rel=\"stylesheet\" href=\"{up}style.css\">\n</head>\n<body>\n\
-<header class=\"top\"><a class=\"brand\" href=\"{up}index.html\">PREP <b>STICK</b></a>\
+<header class=\"top\"><a class=\"brand\" href=\"{up}index.html\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\">\
+<path d=\"M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6l7-3zM9 12l2 2 4-4\"/></svg>\
+<span>PREP <b>STICK</b></span></a>\
 <span class=\"chip\"><span class=\"sq\"></span>READ WITHOUT THE APP</span></header>\n\
 <main>\n{body}</main>\n\
 <footer class=\"foot\"><p>This text can be out of date, or wrong for your situation. It is not \
@@ -659,8 +800,8 @@ computer a PDF reader may be needed.</p>\n<ul class=\"list\">\n",
         for p in pdfs {
             let _ = writeln!(
                 b,
-                "<li><a href=\"pdf/{f}\">{t}</a><span class=\"meta\">PDF · {mb:.1} MB</span></li>",
-                f = escape(&p.file),
+                "<li><a href=\"{f}\">{t}</a><span class=\"meta\">PDF · {mb:.1} MB</span></li>",
+                f = escape(&p.href),
                 t = escape(&p.title),
                 mb = p.bytes as f64 / 1e6,
             );
@@ -730,8 +871,8 @@ fn article_page(
         let first = a.passages.iter().find_map(|p| p.page);
         let _ = writeln!(
             b,
-            "<p><a class=\"button\" href=\"../pdf/{f}{pg}\">Open the original PDF</a></p>",
-            f = escape(&p.file),
+            "<p><a class=\"button\" href=\"../{f}{pg}\">Open the original PDF</a></p>",
+            f = escape(&p.href),
             pg = first.map(|n| format!("#page={n}")).unwrap_or_default(),
         );
     }
@@ -743,17 +884,19 @@ fn article_page(
         {
             let _ = writeln!(
                 b,
-                "<p class=\"page\"><a href=\"../pdf/{f}#page={pg}\">PAGE {pg}</a></p>",
-                f = escape(&pdf.file)
+                "<p class=\"page\"><a href=\"../{f}#page={pg}\">PAGE {pg}</a></p>",
+                f = escape(&pdf.href)
             );
             last_page = Some(pg);
         }
-        let text = if i == 0 {
-            strip_title_heading(&p.text, &a.title)
-        } else {
-            p.text.as_str()
-        };
-        let paras: Vec<&str> = text.split("\n\n").collect();
+        // Pictures sit before paragraph `at` of the stored text, so split it as stored
+        // and only then drop a first paragraph that repeats the page title.
+        let mut paras: Vec<&str> = p.text.split("\n\n").collect();
+        if i == 0
+            && let Some(first) = paras.first_mut()
+        {
+            *first = strip_title_heading(first, &a.title);
+        }
         let mut pics: Vec<_> = p.images.iter().collect();
         pics.sort_by_key(|im| im.at);
         let mut from = 0usize;
@@ -781,8 +924,18 @@ fn article_page(
         let _ = writeln!(b, "<p class=\"url\">{}</p>", escape(u));
     }
     let _ = writeln!(b, "<p>{}</p>", escape(&license_label(a.license.as_deref())));
+    if let Some(u) = license_url(a.license.as_deref()) {
+        let _ = writeln!(b, "<p class=\"url\">{}</p>", escape(&u));
+    }
     if let Some(c) = &a.credit {
         let _ = writeln!(b, "<p>{}</p>", escape(c));
+    }
+    if is_share_alike(a.license.as_deref()) {
+        let _ = writeln!(
+            b,
+            "<p>Changed: converted to plain text and HTML. Shared under the same license. \
+Full notice: <a href=\"../{CC_BY_SA_FILE}\">{CC_BY_SA_FILE}</a>.</p>"
+        );
     }
     b.push_str("</section>\n");
     page(&a.title, 1, &b)
@@ -852,20 +1005,35 @@ fn demote(l: HeadingLevel) -> HeadingLevel {
     }
 }
 
-fn credits_page(written: &BTreeMap<String, (String, Article)>, pdfs: &[Pdf]) -> String {
+fn credits_page(
+    written: &BTreeMap<String, (String, Article)>,
+    pdfs: &[Pdf],
+    pictures: &[PictureCredit],
+    share_alike: bool,
+) -> String {
     let mut b = String::from(
         "<nav class=\"crumbs\"><a href=\"index.html\">All topics</a></nav>\n\
 <h1>Sources and licenses</h1>\n\
 <p>Every page in this folder is made from public material. Each one is listed here with \
-its source, license and credit line.</p>\n",
+its source, license and credit line. The full list for the whole library is in \
+library/LICENSES.md on the stick.</p>\n",
     );
+    if share_alike {
+        let _ = writeln!(
+            b,
+            "<p>Pages marked CC-BY-SA-4.0 are WikiMed (Wikipedia) text under the Creative \
+Commons Attribution-ShareAlike 4.0 license, https://creativecommons.org/licenses/by-sa/4.0/. \
+They were converted to plain text and HTML and are shared under the same license. The full \
+notice is in <a href=\"{CC_BY_SA_FILE}\">{CC_BY_SA_FILE}</a> (also licenses/ on the stick).</p>"
+        );
+    }
     if !pdfs.is_empty() {
         b.push_str("<h2>Original guides (PDF)</h2>\n<ul class=\"credits\">\n");
         for p in pdfs {
             let _ = writeln!(
                 b,
-                "<li><a href=\"pdf/{f}\">{t}</a><br>{u}{l}{c}</li>",
-                f = escape(&p.file),
+                "<li><a href=\"{f}\">{t}</a><br>{u}{l}{c}</li>",
+                f = escape(&p.href),
                 t = escape(&p.title),
                 u = p
                     .source_url
@@ -905,6 +1073,27 @@ its source, license and credit line.</p>\n",
         );
     }
     b.push_str("</ul>\n");
+    if !pictures.is_empty() {
+        b.push_str(
+            "<h2>Pictures</h2>\n<p>Each picture comes from the page its article was made \
+from.</p>\n<ul class=\"credits\">\n",
+        );
+        for p in pictures {
+            let _ = writeln!(
+                b,
+                "<li><a href=\"{r}\">{r}</a><br>In <a href=\"articles/{f}\">{t}</a>{u}</li>",
+                r = escape(&p.rel),
+                f = escape(&p.article_file),
+                t = escape(&p.article_title),
+                u = p
+                    .source_url
+                    .as_deref()
+                    .map(|u| format!("<br><span class=\"url\">{}</span>", escape(u)))
+                    .unwrap_or_default(),
+            );
+        }
+        b.push_str("</ul>\n");
+    }
     page("Sources and licenses", 0, &b)
 }
 
@@ -975,10 +1164,12 @@ and ![a cat](https://example.com/cat.png).\nNext line <b>x</b>",
         let library = tmp.path().join("library");
         prepstick_library::build::build_library(&[seed], &library).unwrap();
         let out = tmp.path().join("Read Without the App");
+        // No --pack and no essentials pack: every non-reference pack (seed) is used, as
+        // make-stick.sh does for the release build's seed library.
         let args = FallbackArgs {
             library,
             out: out.clone(),
-            packs: vec!["seed".into()],
+            packs: Vec::new(),
             per_topic: 3,
             max_per_topic: 400,
             search_skip_category: vec!["Medicines".into()],
@@ -987,6 +1178,7 @@ and ![a cat](https://example.com/cat.png).\nNext line <b>x</b>",
             budget_mb: 300,
         };
         let r = run(&args).unwrap();
+        assert_eq!(r.packs, ["seed"]);
         assert!(r.articles > 0, "{r:?}");
         assert!(out.join(MARKER).is_file());
         let water = r.topics.iter().find(|t| t.label == "Water").unwrap();
@@ -1046,5 +1238,186 @@ and ![a cat](https://example.com/cat.png).\nNext line <b>x</b>",
         .unwrap_err();
         assert!(err.to_string().contains("budget"), "{err}");
         assert!(!small.exists());
+        let left: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".tmp-") || n.contains(".old-"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    fn write_pack(root: &Path, id: &str, articles: &[(&str, &str)], files: &[&str]) -> PathBuf {
+        let dir = root.join(id);
+        std::fs::create_dir_all(dir.join("images")).unwrap();
+        std::fs::create_dir_all(dir.join("originals")).unwrap();
+        std::fs::write(
+            dir.join("pack.toml"),
+            format!("id = \"{id}\"\nname = \"{id}\"\ndate = \"2026-11-16\"\n"),
+        )
+        .unwrap();
+        for (name, body) in articles {
+            std::fs::write(dir.join(format!("{name}.md")), body).unwrap();
+        }
+        for f in files {
+            std::fs::write(dir.join(f), format!("bytes of {id}/{f}")).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn pictures_pdfs_and_licenses_land_in_the_right_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let pics = write_pack(
+            &src,
+            "pics",
+            &[
+                (
+                    "jug",
+                    "---\nid: pics-jug\ntitle: Water\nsource_url: https://www.ready.gov/water\n\
+license: public-domain\ncategory: Water\noriginal: originals/guide.pdf\n---\n\
+<!-- page 3 -->\n\n# Water\n\nFirst paragraph.\n\n\
+![A water jug](images/jug.png \"https://www.ready.gov/jug.png\")\n\nSecond paragraph.\n",
+                ),
+                (
+                    "wiki",
+                    "---\nid: pics-wiki\ntitle: Dehydration\n\
+source_url: https://en.wikipedia.org/wiki/Dehydration\nlicense: CC-BY-SA-4.0\n\
+credit: Wikipedia contributors\ncategory: Water\n---\n# Dehydration\n\nDrink water.\n",
+                ),
+            ],
+            &["images/jug.png", "originals/guide.pdf"],
+        );
+        let more = write_pack(
+            &src,
+            "more",
+            &[(
+                "food",
+                "---\nid: more-food\ntitle: Food\nsource_url: https://www.ready.gov/food\n\
+license: public-domain\ncategory: Food\noriginal: originals/guide.pdf\n---\n\
+# Food\n\nStore food.\n",
+            )],
+            &["originals/guide.pdf"],
+        );
+        let library = tmp.path().join("library");
+        prepstick_library::build::build_library(&[pics, more], &library).unwrap();
+        let out = tmp.path().join("Read Without the App");
+        let r = run(&FallbackArgs {
+            library,
+            out: out.clone(),
+            packs: vec!["pics".into(), "more".into()],
+            per_topic: 1,
+            max_per_topic: 400,
+            search_skip_category: Vec::new(),
+            topics: None,
+            pdfs: Vec::new(),
+            budget_mb: 300,
+        })
+        .unwrap();
+
+        // The picture is copied once and placed before the second paragraph, after the
+        // first (its `at` counts the title heading as paragraph 0).
+        assert_eq!(r.images, 1, "{r:?}");
+        let jug = out.join("images/pics/jug.png");
+        assert_eq!(
+            std::fs::read_to_string(&jug).unwrap(),
+            "bytes of pics/images/jug.png"
+        );
+        let page = std::fs::read_to_string(out.join("articles/pics-jug.html")).unwrap();
+        let fig = page.find("<figure>").expect(&page);
+        assert!(page.find("First paragraph.").unwrap() < fig, "{page}");
+        assert!(fig < page.find("Second paragraph.").unwrap(), "{page}");
+        assert!(page.contains("src=\"../images/pics/jug.png\""), "{page}");
+
+        // Two packs with the same PDF name each keep their own file.
+        let mut pdfs = r.pdfs.clone();
+        pdfs.sort();
+        assert_eq!(pdfs, ["pdf/more/guide.pdf", "pdf/pics/guide.pdf"]);
+        assert_eq!(
+            std::fs::read_to_string(out.join("pdf/pics/guide.pdf")).unwrap(),
+            "bytes of pics/originals/guide.pdf"
+        );
+        assert_eq!(
+            std::fs::read_to_string(out.join("pdf/more/guide.pdf")).unwrap(),
+            "bytes of more/originals/guide.pdf"
+        );
+        assert!(
+            page.contains("href=\"../pdf/pics/guide.pdf#page=3\""),
+            "{page}"
+        );
+        let index = std::fs::read_to_string(out.join("index.html")).unwrap();
+        assert!(index.contains("href=\"pdf/pics/guide.pdf\""), "{index}");
+        assert!(index.contains("href=\"pdf/more/guide.pdf\""), "{index}");
+
+        // CC BY-SA pages carry the license link and the notice file.
+        let wiki = std::fs::read_to_string(out.join("articles/pics-wiki.html")).unwrap();
+        assert!(
+            wiki.contains("https://creativecommons.org/licenses/by-sa/4.0/"),
+            "{wiki}"
+        );
+        assert!(wiki.contains("Shared under the same license"), "{wiki}");
+        assert!(out.join(CC_BY_SA_FILE).is_file());
+        let credits = std::fs::read_to_string(out.join("credits.html")).unwrap();
+        assert!(credits.contains("images/pics/jug.png"), "{credits}");
+        assert!(credits.contains(CC_BY_SA_FILE), "{credits}");
+
+        // Every page has the no-network policy and no scripts.
+        let mut pages = 0;
+        let mut stack = vec![out.clone()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "html") {
+                    pages += 1;
+                    let html = std::fs::read_to_string(&p).unwrap();
+                    assert!(
+                        html.contains(
+                            "http-equiv=\"Content-Security-Policy\" content=\"default-src 'none';"
+                        ),
+                        "{}",
+                        p.display()
+                    );
+                    assert!(!html.contains("<script"), "{}", p.display());
+                }
+            }
+        }
+        assert!(pages >= 3 + r.articles);
+    }
+
+    #[test]
+    fn stale_temporary_folders_are_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let name = "Read Without the App";
+        for n in [
+            ".Read Without the App.tmp-123",
+            ".Read Without the App.old-9",
+        ] {
+            std::fs::create_dir_all(tmp.path().join(n).join("x")).unwrap();
+        }
+        std::fs::create_dir_all(tmp.path().join(".Read Without the App.tmp-abc")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("keep")).unwrap();
+        remove_stale(tmp.path(), name).unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, [".Read Without the App.tmp-abc", "keep"]);
+    }
+
+    #[test]
+    fn license_urls() {
+        assert_eq!(
+            license_url(Some("CC-BY-SA-4.0")).as_deref(),
+            Some("https://creativecommons.org/licenses/by-sa/4.0/")
+        );
+        assert_eq!(
+            license_url(Some("CC-BY-3.0")).as_deref(),
+            Some("https://creativecommons.org/licenses/by/3.0/")
+        );
+        assert_eq!(license_url(Some("public-domain")), None);
+        assert_eq!(license_url(None), None);
     }
 }

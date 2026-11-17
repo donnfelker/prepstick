@@ -465,8 +465,9 @@ impl Maps {
 
     /// Place search: matches from the detailed regions first, then from the world
     /// overview. Within each group the best text match comes first; with an `origin`,
-    /// exact names first, then names that start with the query, then the rest, each
-    /// nearest first (with its straight-line distance in km). Every
+    /// regional matches are nearest first (with their straight-line distance in km),
+    /// and world matches are exact names first, then names that start with the query,
+    /// then the rest, each nearest first. Every
     /// word must match; when no place in any group matches them all, any word may.
     /// `skip` drops candidates (for example the town measured from).
     pub fn find(
@@ -486,7 +487,8 @@ impl Maps {
             }
         }
         let mut out: Vec<(Place, Option<f64>)> = Vec::new();
-        for hits in groups {
+        for (group, hits) in groups.into_iter().enumerate() {
+            let world = group == 1;
             let mut v: Vec<(Place, Option<f64>)> = gazetteer::rank(query, hits, usize::MAX)
                 .into_iter()
                 .filter(|p| !skip(p))
@@ -496,11 +498,21 @@ impl Maps {
                 })
                 .collect();
             if origin.is_some() {
-                // A place named exactly so comes before a longer name that starts the
-                // same ("Paris" before "Paris 12e Arrondissement"), then the nearest.
+                // In the world list a town named exactly so comes before a longer name
+                // that starts the same ("Paris" before "Paris 12e Arrondissement"),
+                // then the nearest. Regional places stay nearest first: unnamed POIs
+                // carry their kind as a name ("Gas station"), and a nearer named one
+                // must not drop below them.
                 v.sort_by(|a, b| {
-                    gazetteer::name_tier(query, &a.0.name)
-                        .cmp(&gazetteer::name_tier(query, &b.0.name))
+                    let tier = |p: &Place| {
+                        if world {
+                            gazetteer::name_tier(query, &p.name)
+                        } else {
+                            0
+                        }
+                    };
+                    tier(&a.0)
+                        .cmp(&tier(&b.0))
                         .then(a.1.unwrap_or(0.0).total_cmp(&b.1.unwrap_or(0.0)))
                 });
             }
@@ -1190,6 +1202,79 @@ mod tests {
                 "map of Test County, plus a world map that shows towns and main roads only"
             ),
             "{prompt}"
+        );
+    }
+
+    #[test]
+    fn find_place_says_when_origin_is_outside_detail() {
+        let (_d, maps) = with_world();
+        let out = tools::execute(&maps, r#"{"query":"hospital"}"#, Some((48.86, 2.35)));
+        assert!(
+            out.content
+                .contains("The user's marked spot is outside every detailed region"),
+            "{}",
+            out.content
+        );
+        assert!(out.content.contains(WORLD_ONLY_NOTICE), "{}", out.content);
+        let out = tools::execute(&maps, r#"{"query":"hospital","near":"Lyon"}"#, None);
+        assert!(
+            out.content
+                .contains("Lyon is outside every detailed region"),
+            "{}",
+            out.content
+        );
+        // Inside the region: no such note.
+        let out = tools::execute(&maps, r#"{"query":"hospital"}"#, Some((35.6, -82.55)));
+        assert!(!out.content.contains("outside every"), "{}", out.content);
+    }
+
+    /// A region on the road grid with unnamed gas stations (named for their kind by
+    /// map-build) farther from the start than a named one.
+    fn gas_fixture() -> (tempfile::TempDir, Maps) {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let g = GazetteerWriter::create(&d.join("gazetteer-gas.sqlite")).unwrap();
+        for (name, kind, lat, lon) in [
+            ("Gas station", "fuel", 35.61, -82.53),
+            ("Gas station", "fuel", 35.60, -82.53),
+            ("Gas station", "fuel", 35.61, -82.54),
+            ("Ingles Gas Express", "fuel", 35.60, -82.54),
+        ] {
+            g.add(name, kind, lat, lon).unwrap();
+        }
+        g.set_meta("region", "gas").unwrap();
+        g.finish().unwrap();
+        std::fs::write(
+            d.join("basemap-gas.pmtiles"),
+            pmtiles::fake_header(1, 0, 13, [-82.6, 35.55, -82.5, 35.65]),
+        )
+        .unwrap();
+        std::fs::write(d.join("roads-gas.bin"), roads::tests::town_bytes()).unwrap();
+        let maps = Maps::open(d).unwrap();
+        (dir, maps)
+    }
+
+    #[test]
+    fn kind_search_near_a_point_is_nearest_first() {
+        let (_d, maps) = gas_fixture();
+        let start = (35.6002, -82.5501);
+        let near = maps
+            .search_near("gas station", start.0, start.1, 5)
+            .unwrap();
+        assert_eq!(near[0].0.name, "Ingles Gas Express", "{near:?}");
+        assert!(near.windows(2).all(|w| w[0].1 <= w[1].1), "{near:?}");
+        let out = tools::execute(&maps, r#"{"query":"gas station"}"#, Some(start));
+        assert_eq!(
+            out.show.unwrap().name,
+            "Ingles Gas Express",
+            "{}",
+            out.content
+        );
+        let out = tools::directions(&maps, r#"{"to":"gas station"}"#, Some(start));
+        assert!(
+            out.content.contains("to Ingles Gas Express"),
+            "{}",
+            out.content
         );
     }
 

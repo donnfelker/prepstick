@@ -343,6 +343,19 @@ pub fn execute(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> ToolOu
         },
         None => here.map(|(lat, lon)| ("the user's marked spot".to_string(), lat, lon)),
     };
+    if let Some((oname, lat, lon)) = &origin
+        && maps.has_overview()
+        && !maps.in_detail(*lat, *lon, crate::SPOT_OUTSIDE_MARGIN_DEG)
+    {
+        let mut who = oname.clone();
+        if let Some(c) = who.get(..1) {
+            who = c.to_uppercase() + &who[1..];
+        }
+        notes.push(format!(
+            "{who} is outside every detailed region on this stick. {} The map has no hospitals, shelters, water sources or flood zones near it, so any listed from a detailed region are far away: give the distance and say so plainly.",
+            crate::WORLD_ONLY_NOTICE
+        ));
+    }
 
     let found = maps.find(
         &q,

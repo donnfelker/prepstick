@@ -73,6 +73,37 @@ Downloads and intermediates go to `tools/map-build/out/` (gitignored); the pack 
 
 A source that cannot be reached is skipped and noted in `region-<region>.json` (`notes`). HIFLD Open is no longer online, so hospitals come from OSM.
 
+## World overview
+
+Every stick also carries a world overview pack, so the map is never blank past the edge of the detailed region:
+
+```
+maps/
+├── basemap-world.pmtiles     Protomaps basemap, z0 to z8 (561 MB)
+├── gazetteer-world.sqlite    GeoNames cities500, FTS5 (27 MB, 237,105 places)
+└── region-world.json         "schema": "protomaps", "overview": true, sources and hashes
+```
+
+It shows land, water, land cover, borders, main roads, and place labels. Labels use the English name, or the local name when it is in Latin script; other names are left blank because the glyphs on the stick are Latin only. There is no terrain, no POIs, no flood zones, and no road graph. The UI draws it first, so a detailed region covers it where both exist, and opens the map on the detailed regions.
+
+Build it (needs `pmtiles` and `unzip`):
+
+```
+cargo run --release -p map-build -- world
+```
+
+| Step | What it does |
+|---|---|
+| `basemap` | `pmtiles extract https://build.protomaps.com/<build>.pmtiles --maxzoom=8` (range requests, about 560 MB transferred). The build is pinned in `tools/map-build/src/world.rs` (`PROTOMAPS_BUILD`, now `20261115`); its `builds.json` entry (size, MD5, BLAKE3, schema version) is saved with the pack and the extract's SHA-256 is recorded. Protomaps deletes daily builds after a few weeks, so the extract is cached in `tools/map-build/out/world/`; `--build YYYYMMDD` picks another build |
+| `gazetteer` | GeoNames `cities500.zip`, `admin1CodesASCII.txt`, `countryInfo.txt`: populated places become `city`, `town`, `village`, or `suburb` by feature code and population, with `area` = region and country. Historical and abandoned places are left out. Bigger places rank higher |
+| `manifest` | `region-world.json` and `ATTRIBUTION.md` (the world credits after the regional ones) |
+
+Existing files in `--out` are not replaced without `--force`.
+
+How the app treats it (`crates/maps`): it is a region pack with `overview: true`. Place search and `find_place` list regional matches first, then world ones (marked "world map only", with their area). "Ask about this spot" outside every detailed region says "No detailed map here. The world map shows towns and main roads only.", lists only world-list towns, and does not check flood zones. Directions to or from such a point return `no_detail` with the same words. Pins and "I'm here" can go anywhere on the world map.
+
+Decisions: `docs/decisions/2026-11-16-world-overview-and-map-budget.md`, `2026-11-16-protomaps-world-source.md`, `2026-11-16-geonames-world-gazetteer.md`.
+
 ## Measured sizes
 
 Two real 0.75 x 0.5 degree boxes (about 3,770 km² each), built 2026-11-05:
@@ -107,5 +138,7 @@ Extrapolated by area, mixing the two per-km² rates (see `docs/decisions/2026-11
 - USGS 3DEP elevation: public domain.
 - FEMA NFHL and National Shelter System: public domain.
 - Natural Earth: public domain.
+- Protomaps basemap (world overview tiles, from OpenStreetMap and Natural Earth): ODbL 1.0 for the OSM data.
+- GeoNames (world place search): CC BY 4.0.
 - Noto Sans glyphs: SIL Open Font License 1.1.
 - MapLibre GL JS and PMTiles: BSD-3-Clause. Planetiler (build only): Apache 2.0.

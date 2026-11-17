@@ -39,7 +39,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 - `crates/library`: FTS5 and hybrid search over the bundled library and user documents, model tools, citations.
 - `crates/maps`: map packs, gazetteer, pins, road graph and routing, map chat tools.
 - `crates/update`: the frozen update file reader (`prepstick-update`): envelope format 1, keys, the scan for update files, the hand-off to the new launcher. Format: `docs/update-file-format.md`.
-- `tools/library-build`: builds library packs, the prebuilt index, and the vector file.
+- `tools/library-build`: builds library packs, the prebuilt index, the vector file, and the `Read Without the App/` fallback folder (`library-build fallback`, `docs/fallback-folder.md`).
 - `tools/map-build`: builds a map region (PMTiles, gazetteer, overlays, road graph) from OpenStreetMap and public data.
 - `tools/eval`: safety eval, vision eval, and the retrieval benchmark (`eval retrieval`).
 - `ui/`: the SPA.

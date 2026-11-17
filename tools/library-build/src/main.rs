@@ -11,6 +11,7 @@
 //!     --model-file dev-stick/models/bge-small-en-v1.5-q8_0.gguf --model-id bge-small-en-v1.5-q8_0 \
 //!     --query-prefix "Represent this sentence for searching relevant passages: "
 //! library-build split --index old/library.sqlite --vectors old/vectors.bin --out dev-stick/library/index
+//! library-build fallback --library dev-stick/library --out "dev-stick/Read Without the App"
 //! ```
 //!
 //! `build` writes one index file per pack (`<out>/index/<pack>.sqlite`) and `embed`
@@ -30,6 +31,7 @@ use prepstick_library::build;
 
 mod dailymed;
 mod embed;
+mod fallback;
 mod fetch;
 mod gov;
 mod html;
@@ -135,6 +137,10 @@ enum Command {
         #[arg(long)]
         pack: Vec<String>,
     },
+    /// Write the "Read Without the App" folder: plain HTML pages for the Quick Topics
+    /// and their articles with pictures, and the original PDFs, for a computer where the
+    /// app will not start (no scripts, no network; see docs/fallback-folder.md).
+    Fallback(fallback::FallbackArgs),
     /// Search a built index and print the top passages with timings.
     Search {
         /// The index folder (`library/index`) or one index file.
@@ -219,6 +225,37 @@ fn main() -> Result<()> {
             skip_urls_in,
         })?,
         Command::Embed(args) => embed::embed(args)?,
+        Command::Fallback(args) => {
+            let t = Instant::now();
+            let r = fallback::run(&args)?;
+            println!(
+                "fallback built in {:.0} s: {}",
+                t.elapsed().as_secs_f64(),
+                args.out.display()
+            );
+            for tp in &r.topics {
+                println!(
+                    "  {}: {} articles{}",
+                    tp.label,
+                    tp.articles,
+                    tp.category
+                        .as_deref()
+                        .map(|c| format!(" (category {c})"))
+                        .unwrap_or_default()
+                );
+            }
+            println!(
+                "{} articles, {} pictures ({:.1} MB), {} PDFs ({:.1} MB), {} files, {:.1} MB in all (budget {} MB)",
+                r.articles,
+                r.images,
+                r.image_bytes as f64 / 1e6,
+                r.pdfs.len(),
+                r.pdf_bytes as f64 / 1e6,
+                r.files,
+                r.bytes as f64 / 1e6,
+                args.budget_mb
+            );
+        }
         Command::Split {
             index,
             vectors,

@@ -55,6 +55,22 @@ Keep the stick plugged in while you use it.
 
 
 ---------------------------------------------------------------------
+  IF PREP STICK WILL NOT START
+---------------------------------------------------------------------
+
+  Some computers block programs that run from a USB stick, or are
+  too old for Prep Stick. You can still read part of the library:
+
+  1. Open the folder   Read Without the App   on the stick.
+  2. Double-click   index.html   It opens in your web browser.
+
+  It holds the Quick Topics with their articles and pictures, and the
+  original guides as PDF files. It needs no internet and installs
+  nothing. Search, chat, maps and the rest of the library need the
+  Prep Stick app.
+
+
+---------------------------------------------------------------------
   WHEN YOU ARE DONE
 ---------------------------------------------------------------------
 

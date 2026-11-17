@@ -33,7 +33,7 @@ JSON object, `snake_case`. It is signed but not encrypted, so the launcher can s
 | `version` | string | release version, semver (`1.7.0`) |
 | `released` | string | release date, `YYYY-MM-DD` |
 | `kind` | string | `full` or `addon`. Another value is a kind added later: treated like a newer format |
-| `components` | [string] | component ids in this file (`app`, `model-standard`, `library-essentials`, ...) |
+| `components` | [string] | component ids in this file (`app`, `model-standard`, `library-essentials`, `fallback`, ...). `fallback` is the `Read Without the App/` folder, a required component of every full file (`docs/fallback-folder.md`) |
 | `body_bytes` | u64 | bytes of the encrypted body |
 | `plain_bytes` | u64 | bytes of the plain tar stream; must equal `body_bytes - 16 * chunk_count` |
 | `chunk_size` | u32 | plain bytes per chunk, 1024 to 16,777,216; 1,048,576 (1 MiB) in every real file |

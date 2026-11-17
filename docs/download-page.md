@@ -9,8 +9,8 @@ What `https://updates.prepstick.ai` lists, how the files are named and stored on
 | File | What it is |
 |---|---|
 | `PrepStick-<version>.prepstick-update` | The full update file: every required component (the app for all three OSes, the Standard model, the Essentials library, the world map, the no-app folder). Brings any earlier stick to this version, and repairs a stick of the same version. |
-| `PrepStick-addon-<id>-<addon version>.prepstick-update` | One per optional component in the image (`docs/decisions/2026-11-16-update-file-components.md`). |
-| `downloads.json` | The listing the page is made from (below). |
+| `PrepStick-addon-<id>-<addon version>.prepstick-update` | One per optional component in the image that no earlier release published under the same name (`docs/decisions/2026-11-16-update-file-components.md`, `docs/decisions/2026-11-16-addon-files-built-once.md`). |
+| `downloads.json` | The listing the page is made from (below), with the published add-ons this release reads. |
 | `SHA256SUMS` | `sha256sum` lines for the files above, for owners who want to check a download. |
 | `release.json` | The full release's file list with hashes. For Donn's records; not published. |
 
@@ -81,10 +81,12 @@ downloads.json                         copy of the newest release's listing
 releases/<version>/PrepStick-<version>.prepstick-update
 releases/<version>/downloads.json
 releases/<version>/SHA256SUMS
-addons/<id>/PrepStick-addon-<id>-<addon version>.prepstick-update
+addons/<id>/<version built in>/PrepStick-addon-<id>-<addon version>.prepstick-update
 ```
 
-- Add-ons live by id, not by release: an unchanged add-on keeps its name (its version comes from its content), so it is uploaded once and every release that reads it links the same file. A release built with an add-on of the same name need not upload it again.
+- Add-ons live by id, not by release: an unchanged add-on keeps its name (its version comes from its content), so it is uploaded once and every release that reads it links the same file. Each build seals a file with a new random key, so building the same add-on twice gives other bytes and another SHA-256. `make-update build --published DIR` (which `make-update.sh` passes for every earlier release folder) therefore does not build an add-on whose file name an earlier `downloads.json` lists: it checks the published file (its SHA-256, and that the current keys verify and open it) and copies its entry into the new `downloads.json` and `SHA256SUMS`. Only add-ons the new `files/` folder holds need uploading. Keep every release folder under `~/prepstick-updates/`.
+- `<version built in>` is the add-on's `version` in `downloads.json` (the release it was built with), so the page links `addons/<component>/<version>/<file>` for every add-on, published or new.
+- An add-on built with keys that were rotated since fails that check. `make-update.sh VERSION --rebuild-addon <id>` builds it again; upload it to `addons/<id>/VERSION/`. The old file stays where it is for the launchers that hold the old keys.
 - Keep every full file the page lists (the newest and three older). Older ones can move to a "past releases" listing or be deleted.
 - Never replace a published file under the same name: a new build gets a new version.
 
@@ -117,7 +119,7 @@ and download it in full once and compare it with `SHA256SUMS`.
 
 ## Uploading
 
-From Donn's computer, after "Before publishing": `rclone copy ~/prepstick-updates/1.7.0/files r2:prepstick-updates/releases/1.7.0 --exclude 'PrepStick-addon-*' --exclude release.json`, each add-on to `addons/<id>/`, then the newest `downloads.json` to the bucket root and the page. `rclone` uploads large files in parts. The R2 API token used for this has write access to the two buckets only.
+From Donn's computer, after "Before publishing": `rclone copy ~/prepstick-updates/1.7.0/files r2:prepstick-updates/releases/1.7.0 --exclude 'PrepStick-addon-*' --exclude release.json`, each add-on file in that `files/` folder (the new ones; published ones are not there) to `addons/<id>/1.7.0/`, then the newest `downloads.json` to the bucket root and the page. `rclone` uploads large files in parts. The R2 API token used for this has write access to the two buckets only.
 
 ## Before publishing
 

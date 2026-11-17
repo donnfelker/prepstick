@@ -62,12 +62,14 @@ It prints `PREPSTICK_SIGNING_PUBKEYS=...` (public, every signing key) and `PREPS
 1. `make-update keygen --launcher launch-2027a --file ~/.prepstick-keys/launcher.keys --append`
 2. Update the password manager and the offline copy.
 3. From now on `pubkeys` prints the new key for new launchers. Every later update file still wraps the content key for every older launcher key.
+4. Add-ons published before the new key don't open in launchers that hold only the new key. The next `make-update.sh` stops at each one; pass `--rebuild-addon <id>` for each and upload them as `docs/download-page.md` says ("R2 layout").
 
 **A new signing key:**
 
 1. `make-update keygen --signing sign-2027a --file ~/.prepstick-keys/signing.keys --append`
 2. Update the copies, then give the new `PREPSTICK_SIGNING_PUBKEYS` (all keys) to the next launcher build.
 3. Keep signing with the old keys too. Drop a signing key only when it leaked.
+4. As with a new launcher key, the next `make-update.sh` stops at each published add-on (it is not signed by the new key); pass `--rebuild-addon <id>` for each.
 
 ## A launcher key leaked
 

@@ -22,6 +22,8 @@ rusqlite.workspace = true
 scraper = "0.26"
 roxmltree = "0.21"
 ego-tree = "0.11"
+# The "Read Without the App" pages: library markdown to HTML (no raw HTML passed through).
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 
 [dev-dependencies]
 tempfile.workspace = true

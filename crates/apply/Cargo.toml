@@ -16,14 +16,14 @@ thiserror.workspace = true
 sha2.workspace = true
 hex.workspace = true
 tracing.workspace = true
-# Same version as prepstick-update's: the update body is a plain tar stream.
-tar = { version = "0.4.46", default-features = false }
+# The update body is a plain tar stream.
+tar.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile.workspace = true

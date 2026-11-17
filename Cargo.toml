@@ -67,6 +67,12 @@ argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "ze
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "zeroize"] }
 zeroize = "1.9.1"
 base64 = "0.23.1"
+# The update body is a plain tar stream (crates/update, crates/apply). No xattr feature:
+# nothing reads extended attributes.
+tar = { version = "0.4.46", default-features = false }
+# OS calls: free space, file system names, locks (crates/launcher, crates/apply).
+libc = "0.2.191"
+windows-sys = "0.61"
 
 [profile.release]
 lto = "thin"

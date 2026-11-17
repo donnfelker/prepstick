@@ -41,6 +41,8 @@ Done: commits a10781c to 412b937 (`crates/apply`, launcher `--apply` and Update 
 
 ### W2. U3: building update files (branch `build/u3-make-update`, after W1)
 
+Done: commits 8668f03 (the builder streams and takes a list of entries), c0bb541 (`tools/make-update` and its end-to-end tests with the apply engine), 3992ba4 (`scripts/make-update.sh`, `packaging/update/history.json`, `release.json` on new sticks from `make-stick.sh` and `release.yml`), dd465b9 (a model whose add-on is not on the stick is not offered), 7bdb829 (decision records 2026-11-16-update-file-components and -make-update-keys, `docs/update-keys-runbook.md`, `docs/download-page.md`). Left for Donn: making the production keys and giving them to the launcher build (U1, D1).
+
 - `tools/make-update` (Rust, uses `prepstick-update`'s builder) and `scripts/make-update.sh VERSION`: writes release.json from a stick image, packs the full file and add-ons (`large-model`, `wikipedia-full`, `map-<region>`, `pack-<id>`), signs with every trusted key, wraps for every launcher key. Private keys are read from files outside the repo; never committed, never in CI. Tests with the test keys only.
 - A generic add-on: any component folder of files becomes `PrepStick-addon-<id>-<version>.prepstick-update`.
 - A test that applies a built full file to a fixture stick (W1's engine) end to end.

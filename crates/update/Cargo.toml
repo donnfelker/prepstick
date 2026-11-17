@@ -27,7 +27,7 @@ chacha20poly1305.workspace = true
 # Update file signatures. Pure Rust (BSD-3-Clause), no network.
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
 # The update body is a plain tar stream. No xattr feature: nothing reads extended attributes.
-tar = { version = "0.4.46", default-features = false }
+tar.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

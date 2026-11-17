@@ -33,11 +33,16 @@ pub struct Cli {
     #[arg(long, default_value = "info")]
     pub log_level: String,
 
-    /// Apply an update file to the stick. An older launcher runs the new launcher from
-    /// the update file with `--apply <file> --stick-root <root>`; every future launcher
-    /// must accept these two flags. Not built yet (phase U2).
+    /// Apply an update file to the stick, then start Prep Stick. An older launcher runs
+    /// the new launcher from the update file with `--apply <file> --stick-root <root>`;
+    /// every future launcher must accept these two flags.
     #[arg(long, value_name = "FILE")]
     pub apply: Option<PathBuf>,
+
+    /// With `--apply`: no Update screen. Apply in the terminal, agreeing to replace
+    /// files one at a time when space is short, then exit.
+    #[arg(long, requires = "apply")]
+    pub yes: bool,
 }
 
 pub const ALL_BACKENDS: [EngineBackend; 5] = [
@@ -91,7 +96,14 @@ mod tests {
         assert!(!cli.no_browser);
         assert!(cli.backend.is_none());
         assert!(cli.apply.is_none());
+        assert!(!cli.yes);
         assert!(Cli::try_parse_from(["prepstick", "--backend", "opencl"]).is_err());
+        assert!(
+            Cli::try_parse_from(["prepstick", "--yes"]).is_err(),
+            "--yes needs --apply"
+        );
+        let cli = Cli::try_parse_from(["prepstick", "--apply", "f", "--yes"]).unwrap();
+        assert!(cli.yes);
     }
 
     #[test]

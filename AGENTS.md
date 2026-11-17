@@ -20,6 +20,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 | Vision projector | `mmproj-*.gguf` (F16, Apache 2.0) per chat model, loaded by `llama-server --mmproj`; chat photos are re-encoded JPEGs sent as `data:` URLs on loopback. Ships only when its entry in `evals/gate.json` → `vision` passes (none does yet) or with `make-stick.sh --allow-unvetted-vision` |
 | Speech sidecar | whisper.cpp `whisper-server` with `ggml-base.en` (MIT), one build per OS, on 127.0.0.1, started on the first `POST /api/transcribe` and stopped after 5 idle minutes; the server decodes uploads with symphonia |
 | Embedding sidecar | a second `llama-server --embedding` with bge-small-en-v1.5 Q8_0 (MIT) for hybrid search: BM25 plus int8 passage vectors (`library/index/<pack>.vectors.bin`, one file per pack), fused by reciprocal rank |
+| Updates | update files read by the frozen `crates/update`; applied by `crates/apply` from `prepstick --apply` behind the launcher's Update screen; `release.json` (schema 1) in the body, `VERSION`, `SHA256SUMS` and `release.json` at the stick root |
 | App server | Rust, axum, SSE streaming, reqwest (no TLS, loopback only) to the engines |
 | Storage | SQLite via rusqlite (bundled, WAL) for chats and notes; `data/settings.json` for settings; optional passphrase lock (Argon2id key, XChaCha20-Poly1305 sealed fields, photos and pins) |
 | Search | SQLite FTS5 with BM25 over ~1,500-character passages, one index file per pack (`library/index/<pack>.sqlite`, each searched on its own connection and merged; an older single `library.sqlite` is still read), plus vectors (above); the Full Wikipedia pack ranks below the emergency packs; model tools `search_library`, `read_article`, `show_article`, `find_place`, `get_directions` |
@@ -38,6 +39,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 - `crates/server`: axum app server (library crate).
 - `crates/library`: FTS5 and hybrid search over the bundled library and user documents, model tools, citations.
 - `crates/maps`: map packs, gazetteer, pins, road graph and routing, map chat tools.
+- `crates/apply`: applies update files (`prepstick-apply`): check, plan and the four space cases, `data/` backup, staged extract, the `.update/journal.json` commit and resume. Used by `--apply` and the Update screen in the launcher.
 - `crates/update`: the frozen update file reader (`prepstick-update`): envelope format 1, keys, the scan for update files, the hand-off to the new launcher. Format: `docs/update-file-format.md`.
 - `tools/library-build`: builds library packs, the prebuilt index, the vector file, and the `Read Without the App/` fallback folder (`library-build fallback`, `docs/fallback-folder.md`).
 - `tools/map-build`: builds a map region (PMTiles, gazetteer, overlays, road graph) from OpenStreetMap and public data.

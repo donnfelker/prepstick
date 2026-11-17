@@ -164,6 +164,22 @@ impl StickPaths {
     pub fn update_journal(&self) -> PathBuf {
         self.root.join(".update").join("journal.json")
     }
+    /// `.update/`: staging and the journal while an update is applied.
+    pub fn update_dir(&self) -> PathBuf {
+        self.root.join(".update")
+    }
+    /// `backups/`: `pre-update-<from>-<to>/` copies of `data/`.
+    pub fn backups(&self) -> PathBuf {
+        self.root.join("backups")
+    }
+    /// `release.json`: the release on this stick (written by `--apply`).
+    pub fn release_file(&self) -> PathBuf {
+        self.root.join(crate::release::RELEASE_FILE)
+    }
+    /// `SHA256SUMS`: every file but `data/`, for checking the stick.
+    pub fn sums_file(&self) -> PathBuf {
+        self.root.join("SHA256SUMS")
+    }
     /// `bin/<platform>/`.
     pub fn bin(&self) -> PathBuf {
         self.root.join("bin").join(PLATFORM_DIR)

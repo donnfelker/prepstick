@@ -8,6 +8,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod apply_mode;
 mod backend;
 mod cli;
 mod engine;
@@ -20,6 +21,7 @@ mod procguard;
 mod profile;
 mod selection;
 mod speech;
+mod update_screen;
 mod updates;
 
 use std::process::ExitCode;
@@ -28,11 +30,6 @@ use clap::Parser;
 
 fn main() -> ExitCode {
     let cli = cli::Cli::parse();
-    if cli.apply.is_some() {
-        // The flag exists so the hand-off contract is fixed; applying comes in U2.
-        eprintln!("prepstick: {}", updates::MSG_APPLY_NOT_BUILT);
-        return ExitCode::from(2);
-    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -43,7 +40,11 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let result = runtime.block_on(app::run(cli));
+    let result = if cli.apply.is_some() {
+        runtime.block_on(apply_mode::run(cli))
+    } else {
+        runtime.block_on(app::run(cli))
+    };
     // Do not wait on blocking tasks (a hash in progress) at exit.
     runtime.shutdown_timeout(std::time::Duration::from_secs(2));
     match result {

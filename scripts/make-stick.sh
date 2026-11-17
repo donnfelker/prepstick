@@ -40,12 +40,11 @@
 #   --models DIR             folder holding manifest.json and the GGUFs (default: dev-stick/models)
 #   --library DIR            default: dev-stick/library if it exists
 #   --include-pack ID        keep a library pack that is left out by default (repeatable).
-#   --with-pack ID           the same as --include-pack.
 #                            Left out by default: medlineplus (pending legal review, not in
 #                            the safety eval), wikipedia-full (Full Wikipedia, about
 #                            1 million articles, CC BY-SA 4.0; --include-pack wikipedia-full),
-#                            and self-reliance (pre-1931 books, an optional pack;
-#                            --with-pack self-reliance).
+#                            and self-reliance (pre-1931 books, an optional pack pending a
+#                            second safety grader; --with-pack self-reliance).
 #                            The library index is one file per pack (index/<pack>.sqlite and
 #                            index/<pack>.vectors.bin): only the kept packs' files are
 #                            copied, and LICENSES.md is written again for the kept packs.
@@ -54,6 +53,7 @@
 #                            are built from the kept pack folders with library-build.
 #                            Article markdown copies in library/packs/ are not put on the
 #                            stick (the app reads the index only).
+#   --with-pack ID           the same as --include-pack.
 #   --library-build PATH     library-build binary for LICENSES.md, an older library's
 #                            rebuild, and missing vectors (default: target/release/library-build)
 #   --maps DIR               default: dev-stick/maps if it exists, else an empty maps/ folder
@@ -333,14 +333,14 @@ PY
   while IFS=$'\t' read -r what pid dir; do
     case "$what" in
       keep) keep_dirs+=("$dir"); keep_ids+=("$pid"); log "   pack $pid: included" ;;
-      drop) log "   pack $pid: left out by default (pass --include-pack $pid to keep it)" ;;
+      drop) log "   pack $pid: left out (not cleared for the stick yet; pass --include-pack $pid to keep it)" ;;
       layout) layout="$pid" ;;
       index) index_ids="$pid" ;;
     esac
   done <<< "$plan"
   [[ "$layout" != none ]] || die "$LIBRARY/index has no index (library-build build makes <pack>.sqlite)"
   for want in ${INCLUDE_PACKS[@]+"${INCLUDE_PACKS[@]}"}; do
-    [[ " ${keep_ids[*]:-} " == *" $want "* ]] || die "--include-pack $want: no such pack in $LIBRARY/packs"
+    [[ " ${keep_ids[*]:-} " == *" $want "* ]] || die "--include-pack/--with-pack $want: no such pack in $LIBRARY/packs"
   done
   [[ ${#keep_dirs[@]} -gt 0 ]] || die "no library packs left to put on the stick"
   kept_sorted="$(printf '%s\n' "${keep_ids[@]}" | sort | paste -sd, -)"

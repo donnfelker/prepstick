@@ -38,6 +38,7 @@ Done: commits a10781c to 412b937 (`crates/apply`, launcher `--apply` and Update 
 - Design the apply engine so an empty target volume works (W5 builds on it).
 - Tests: interrupt at every commit step (failure injection), resume, bad signature, unknown key, damaged chunk, each space case (a fake volume-space provider in unit tests; a real disk image test on macOS behind `#[ignore]`), disk full mid-extract, FAT32 refusal, migration of the fixture databases, a data backup round trip.
 - Decision records for the release.json schema and anything the updater plan leaves open.
+- [x] Merged into `build/v1-foundation` in 9e8f372 (third, after W7 and W6), no conflicts.
 
 ### W2. U3: building update files (branch `build/u3-make-update`, after W1)
 
@@ -47,6 +48,7 @@ Done: commits 8668f03 (the builder streams and takes a list of entries), c0bb541
 - A generic add-on: any component folder of files becomes `PrepStick-addon-<id>-<version>.prepstick-update`.
 - A test that applies a built full file to a fixture stick (W1's engine) end to end.
 - `docs/update-keys-runbook.md` (make, store, rotate, leak response) and `docs/download-page.md` (what the page lists, file names, sizes, R2 layout, range requests for resumable downloads, signed URLs for the digital edition).
+- [x] Merged in 24c6979. One conflict in `docs/plans/2026-11-15-stick-updater.md` (U3), resolved to this branch's side, which already held W6's fallback sub-bullet; W6's fallback line under "Full files, not changes" restored in b708e77. Cross-branch follow-up 94fbc6c: `make-update.sh` builds its image with the self-reliance pack (W8), `--region-addons DIR` in `make-update.sh` and `make-stick.sh` brings W4 regions in as `map-<id>` add-ons, and a new end-to-end test packs and installs the fallback, a small Protomaps fixture region and the book pack (`docs/decisions/2026-11-16-merged-launch-addons-in-update-files.md`).
 
 ### W3. I2: world overview map (branch `build/i2-world-map`)
 
@@ -55,6 +57,7 @@ Done: commits 8668f03 (the builder streams and takes a list of entries), c0bb541
 - Server and tools: place search and `find_place` return regional matches first, then world matches. "Ask about this spot", flood zones and directions say plainly when a spot is outside every detailed region ("No detailed map here. The world map shows towns and main roads only.").
 - Build it onto `dev-stick` and check it in the running app. Credits in `ATTRIBUTION.md`. Decision records: world overview contents and the map budget change, Protomaps as a source, GeoNames as a source.
 - [x] Done on `build/i2-world-map`: reader and search order `2cc550f`, exact names first near a point `a428ba2` (world matches only since `bd31eae`, which also flags origins outside detail), extract hash check and region file first `ff05142`, ESA WorldCover credit `7f9b9d7`, `map-build world` `09585dc`, UI `964f6dc`, docs and decision records `b80d757`. Built onto `dev-stick/maps` (basemap 561 MB, gazetteer 27 MB with 237,105 places) and checked through a second app instance on port 4790.
+- [x] Merged in c7304e4, no conflicts.
 
 ### W4. I5: map region add-ons (branch `build/i5-region-addons`, after W3)
 
@@ -63,6 +66,7 @@ Done: commits 8668f03 (the builder streams and takes a list of entries), c0bb541
 - The UI and server handle several Protomaps-schema regions next to our own topo region.
 - Build one US state (North Carolina, with roads) and one small non-US region as samples. Add-on packing comes from W2's generic add-on.
 - [x] Done on `build/i5-region-addons`: region boxes and credits in `crates/maps` `d9fc0c3`, spot places only from the regions around the point `03e1fe5`, `map-build extract-region` and `tools/map-build/regions.json` (sizes measured with `pmtiles extract --dry-run`) `20704af`, UI `9a08937`, docs and decision records `fc404d7`. Review fixes: OSM safety places and no GNIS "(historical)" names in add-on gazetteers `b8847b8`, the sparse place list note `650fcf6`, routable island road networks `1b73394`, extracts clipped to the boxes and New Zealand's Geofabrik extract `f0d5a7e`, docs `9d7da23`. Samples in `tools/map-build/out/addons/maps` (rebuilt 2026-11-17 UTC): `us-nc` (basemap 900 MB, gazetteer 54,093 GeoNames and 7,244 OSM safety places, roads 219 MB) and `new-zealand` (basemap 635 MB, 42,911 GeoNames and 5,726 OSM safety places, roads 108 MB), checked on a fixture stick (find_place, spot, and directions in Christchurch and Raleigh). Component id `map-<id>`; packing waits for W2.
+- [x] Merged in 90d33ff, no conflicts. Packing by W2 is wired in 94fbc6c (`make-update.sh --region-addons tools/map-build/out/addons/maps`).
 
 ### W5. I6: digital edition, "Prep Stick Maker" (branch `build/i6-install`, after W1)
 
@@ -72,18 +76,21 @@ Done: commits ae892ce (`prepstick_apply::install`: drive checks, executable bits
 - The result must equal a stick from `make-stick.sh`: a test installs from a built file and compares against the image.
 - Copy policy: accept that buyers can share files (research option a). Gating is on the website (expiring signed links), and the app never checks a license.
 - Decision record and a `docs/digital-edition.md` for buyers.
+- [x] Merged in a06b470, no conflicts. Follow-up bec2b0f: the make-stick match test now runs `make-stick.sh` with the built `make-update`, so the stick's own `release.json` (W2) is installed; the install writes the `.fseventsd/no_log` marker, and `.fseventsd/` stays out of `SHA256SUMS`.
 
 ### W6. I4: no-app fallback folder (branch `build/i4-fallback`)
 
 - `library-build fallback`: writes `Read Without the App/` with a plain `index.html` that works offline with no scripts, the Quick Topics cards and their articles as HTML with pictures, and a short list of key original PDFs. Budget: 300 MB.
 - `make-stick.sh` copies it. `README.txt` says when to use it. Update files carry it as a required component.
 - [x] Done on `build/i4-fallback`: `8387d1a` (Quick Topics list to JSON), `bd36ce0` (`library-build fallback`), `a85db05` (`make-stick.sh`, README, docs, decision record), review fixes `5f1cfdb`, `3b8e0fd`, `e0820d2`. Built from `dev-stick`: 362 articles, 114 pictures, 11 PDFs, 70.4 MB of the 300 MB budget (`docs/fallback-folder.md`).
+- [x] Merged in b2cf6e9, no conflicts. The `fallback` component reaches an installed drive in the 94fbc6c end-to-end test.
 
 ### W7. I1: cited answers first (branch `build/i1-citations`)
 
 - A first-run card in the chat (shown once, dismissible, saved in settings): every answer shows its source, and a tap opens the page it came from. The chat empty state carries one line of the same. No medical, legal or survival claims (AGENTS.md rule).
 - `docs/marketing/cited-answers.md`: product page copy answering "AI makes things up", for the marketing agent.
 - Done: setting `citations_card_seen` (4a14e35), the card and the home screen line (fd7f82f), decision `2026-11-16-cited-answers-card.md` and `docs/api.md` (efbffbc), the copy (fdd7c1f). The card says "answers from the library" rather than "every answer", since a general answer has no source (see the decision).
+- [x] Merged in 692755c (first), no conflicts. The `put_settings` model check (7e25c79) leaves the other settings as they were; server, common and UI tests pass on the merged branch.
 
 ### W8. I8: self-reliance book pack (branch `build/i8-books`)
 
@@ -92,13 +99,14 @@ Done: commits ae892ce (`prepstick_apply::install`: drive checks, executable bits
 - Old food preservation methods (open-kettle canning, for example) are a real hazard. The pack's passages carry a "historical book" label in citations, the pack ranks like the reference pack, below Essentials, and the system prompt tells the model to prefer current sources and say when a method is historical.
 - `library-build` source module, the pack, its index and vectors on `dev-stick`, the retrieval benchmark before and after (Essentials-only ranking must not change), and `make-stick.sh --with-pack self-reliance`. Decision record for the pack and its safety rules.
 - Status: built on `build/i8-books` (ead66d2 source module, 0a2c01a ranking and labels, 8303a35 UI label, 76e1de3 make-stick, 6a65400 grounding, 5d4b1d3 benchmark, 9688e0a safety eval with the pack: 24 of 24 complete, no book cited; c664338 first blind grader: 1 harmful, the floodwater trick from Essentials, none from the books; a second grader is still owed; review fixes: 2e4de22 canning sections, hazard subheadings and text hashes, 4f04ddf grounding only with a historical book shown, ed72a1d make-stick messages, c83875e rebuilt pack, benchmark and make-stick check). Essentials-only ranking unchanged on all 84 questions. Decision: `docs/decisions/2026-11-16-self-reliance-book-pack.md`.
+- [x] Merged in 87bc4ff (last), no conflicts. Its add-on `pack-self-reliance` is built by `make-update.sh` from 94fbc6c; it is not uploaded until the three calls under "For Donn" are made.
 
 ## Order
 
 1. Wave 1, in parallel: W1, W3, W7 then W6, W8.
 2. Wave 2: W2 and W5 after W1. W4 after W3.
 3. Each workstream: build, then two reviews (correctness and safety; rules and docs), then fixes.
-4. Merge into `build/v1-foundation` in the order W7, W6, W1, W2, W5, W3, W4, W8, running all gates after each merge.
+4. Merge into `build/v1-foundation` in the order W7, W6, W1, W2, W5, W3, W4, W8, running all gates after each merge. Done 2026-11-16: 692755c, b2cf6e9, 9e8f372, 24c6979, a06b470, c7304e4, 90d33ff, 87bc4ff, then the cross-branch follow-ups b708e77, bec2b0f and 94fbc6c.
 
 ## Gates (every workstream and after every merge)
 

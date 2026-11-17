@@ -7,8 +7,12 @@
 //!   a person looks for on a map: towns, hospitals and clinics, fire and police
 //!   stations, schools, airports, huts, peaks and passes, lakes, springs, wells,
 //!   streams, waterfalls, islands, beaches, parks (`gazetteer-<id>.sqlite`).
-//! - `roads` (only with `--roads`; US states): the road graph from the Geofabrik
-//!   state extract, so directions work there (`roads-<id>.bin`).
+//!   Features GNIS marks "(historical)" are left out. With an OSM extract
+//!   (`--pbf`, or `--roads`), hospitals, clinics, pharmacies, fuel, police and fire
+//!   stations, shelters, and drinking water come from OSM instead, as in the topo
+//!   packs; without one, `region-<id>.json` says `"safety_pois": false`.
+//! - `roads` (with `--roads`, US states, or `--pbf`): the road graph from the
+//!   extract, so directions work there (`roads-<id>.bin`).
 //! - `manifest`: `region-<id>.json` with `"schema": "protomaps"`, the boxes, the
 //!   sources, and the credits section, and `ATTRIBUTION.md` for the output folder.
 //!
@@ -40,7 +44,7 @@ enum Step {
     Basemap,
     /// GeoNames allCountries cut to the boxes, as an FTS5 gazetteer.
     Gazetteer,
-    /// Road graph from the Geofabrik extract (needs --roads or this step named).
+    /// Road graph from the OSM extract (needs --roads or --pbf).
     Roads,
     /// region-<id>.json and ATTRIBUTION.md.
     Manifest,
@@ -73,10 +77,12 @@ struct AddonCli {
     /// Highest zoom kept. Default: the catalog's (15).
     #[arg(long)]
     max_zoom: Option<u8>,
-    /// Build the road graph from the region's Geofabrik extract.
+    /// Build the road graph (and take safety places) from the region's Geofabrik
+    /// extract.
     #[arg(long)]
     roads: bool,
-    /// A local .osm.pbf for the road graph instead of the catalog's Geofabrik URL.
+    /// A local .osm.pbf for the road graph and safety places, instead of the
+    /// catalog's Geofabrik URL. Adds the roads step to the default steps.
     #[arg(long)]
     pbf: Option<PathBuf>,
     /// Output maps folder (the add-on's files).
@@ -86,7 +92,7 @@ struct AddonCli {
     #[arg(long, default_value = "tools/map-build/out")]
     work: PathBuf,
     /// Steps to run, comma separated. Default: basemap, gazetteer, manifest (and
-    /// roads with --roads).
+    /// roads with --roads or --pbf).
     #[arg(long, value_delimiter = ',')]
     steps: Vec<Step>,
     /// Replace files already in the output folder.
@@ -310,19 +316,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     let dir = cli.work.join("regions").join(&id);
     std::fs::create_dir_all(&dir)?;
     std::fs::create_dir_all(&cli.out)?;
-    let steps = if cli.steps.is_empty() {
-        let mut s = vec![Step::Basemap, Step::Gazetteer];
-        if cli.roads {
-            s.push(Step::Roads);
-        }
-        s.push(Step::Manifest);
-        s
-    } else {
-        let mut s = cli.steps.clone();
-        s.sort();
-        s.dedup();
-        s
-    };
+    let steps = steps_to_run(&cli.steps, cli.roads || cli.pbf.is_some());
     let a = Addon {
         cli,
         region,
@@ -458,6 +452,24 @@ fn measure(cli: &AddonCli, mut catalog: Catalog) -> anyhow::Result<()> {
     world::write_atomic(&cli.catalog, catalog.to_text()?.as_bytes())
 }
 
+/// The steps a run does, in order: the named ones, or by default basemap,
+/// gazetteer, manifest, and roads when a road graph was asked for (`--roads` or
+/// `--pbf`).
+fn steps_to_run(named: &[Step], roads: bool) -> Vec<Step> {
+    let mut s = if named.is_empty() {
+        let mut s = vec![Step::Basemap, Step::Gazetteer, Step::Manifest];
+        if roads {
+            s.push(Step::Roads);
+        }
+        s
+    } else {
+        named.to_vec()
+    };
+    s.sort();
+    s.dedup();
+    s
+}
+
 /// Gazetteer kind for a GeoNames feature (class and code), or `None` to leave it
 /// out. Historical and abandoned features (codes ending in `Q`, `PPLH`, `PPLW`)
 /// are not listed.
@@ -498,13 +510,30 @@ struct Feature {
     area: String,
 }
 
-/// One `allCountries.txt` line, kept when it is inside the region and of a kind
-/// we list.
+/// Kinds the gazetteer takes from OpenStreetMap when the run has an OSM extract
+/// (the same tags the topo packs use, `osm::classify`). GeoNames has few of them
+/// (two hospitals in all of New Zealand), so its entries of these kinds are then
+/// left out.
+pub const SAFETY_KINDS: &[&str] = &[
+    "hospital",
+    "clinic",
+    "pharmacy",
+    "fuel",
+    "police",
+    "fire_station",
+    "shelter",
+    "drinking_water",
+];
+
+/// One `allCountries.txt` line, kept when it is inside the region, current (not
+/// historical), and of a kind we list. With `safety_from_osm`, the
+/// [`SAFETY_KINDS`] come from OpenStreetMap instead and are left out here.
 fn parse_feature(
     line: &str,
     region: &CatalogRegion,
     countries: &std::collections::HashMap<String, String>,
     admin1: &std::collections::HashMap<String, String>,
+    safety_from_osm: bool,
 ) -> Option<Feature> {
     let f: Vec<&str> = line.split('\t').collect();
     if f.len() < 15 {
@@ -514,8 +543,19 @@ fn parse_feature(
     if !region.contains(lat, lon) {
         return None;
     }
+    // GNIS features that are gone keep a current code and say so in the name:
+    // "Highland Hospital (historical)".
+    if [f[1], f[2]]
+        .iter()
+        .any(|n| n.to_ascii_lowercase().contains("(historical)"))
+    {
+        return None;
+    }
     let population: u64 = f[14].parse().unwrap_or(0);
     let kind = kind_for(f[6], f[7], population)?;
+    if safety_from_osm && SAFETY_KINDS.contains(&kind) {
+        return None;
+    }
     let name = if world::is_latin(f[1]) { f[1] } else { f[2] }.trim();
     if name.is_empty() {
         return None;
@@ -566,20 +606,69 @@ impl Addon {
         Ok(())
     }
 
-    /// Source records, kept across separate step runs (`sources.json`).
-    fn record(&self, key: &str, value: Value) -> anyhow::Result<()> {
+    /// Source records, kept across separate step runs (`sources.json`). `None`
+    /// removes the entry.
+    fn set_records(&self, entries: &[(&str, Option<Value>)]) -> anyhow::Result<()> {
         let path = self.work("sources.json");
         let mut all = self.records();
-        eprintln!("  {key}: {value}");
-        all.insert(key.to_string(), value);
-        std::fs::write(&path, serde_json::to_vec_pretty(&all)?)?;
-        self.write_region().map(|_| ())
+        for (key, value) in entries {
+            match value {
+                Some(v) => {
+                    eprintln!("  {key}: {v}");
+                    all.insert(key.to_string(), v.clone());
+                }
+                None => {
+                    all.remove(*key);
+                }
+            }
+        }
+        world::write_atomic(&path, &serde_json::to_vec_pretty(&all)?)
     }
     fn records(&self) -> BTreeMap<String, Value> {
         std::fs::read(self.work("sources.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default()
+    }
+
+    /// Record a step's sources, write `region-<id>.json` with them, then install
+    /// the step's file and rewrite the region file with its size. The region file
+    /// (schema, credits) is complete before the file it describes appears.
+    fn finish_step(
+        &self,
+        kind: &str,
+        built: &Path,
+        dest: &Path,
+        entries: &[(&str, Option<Value>)],
+    ) -> anyhow::Result<()> {
+        self.set_records(entries)?;
+        self.write_region(Some(kind))?;
+        world::install(built, dest)?;
+        self.write_region(None).map(|_| ())
+    }
+
+    /// The OSM extract for this run: `--pbf`, or the catalog's Geofabrik extract
+    /// (downloaded when missing) with `--roads`. `None` without either.
+    fn pbf(&self) -> anyhow::Result<Option<(PathBuf, String)>> {
+        if let Some(p) = &self.cli.pbf {
+            if !p.is_file() {
+                bail!("{} is not a file", p.display());
+            }
+            return Ok(Some((p.clone(), p.display().to_string())));
+        }
+        if !self.cli.roads {
+            return Ok(None);
+        }
+        let Some(url) = &self.region.geofabrik else {
+            bail!(
+                "{} has no Geofabrik extract in the catalog; pass --pbf for a road graph",
+                self.id()
+            );
+        };
+        let name = url.rsplit('/').next().unwrap_or("extract.osm.pbf");
+        let p = self.cli.work.join("downloads").join(name);
+        fetch(url, &p)?;
+        Ok(Some((p, url.clone())))
     }
 
     fn basemap(&self) -> anyhow::Result<()> {
@@ -604,24 +693,44 @@ impl Addon {
         } else {
             eprintln!("  using the cached extract {}", cut.display());
         }
-        let sha = world::sha256_file(&cut)?;
-        // The region file marks the tiles as the Protomaps schema; it exists first.
-        self.write_region()?;
-        world::install(&cut, &dest)?;
-        self.record(
-            "protomaps",
-            json!({
-                "build": self.build,
-                "url": url,
-                "schema_version": listing["version"],
-                "planet_bytes": listing["size"],
-                "planet_b3sum": listing["b3sum"],
-                "max_zoom": self.max_zoom,
-                "boxes": self.region.boxes,
-                "extract_bytes": file_size(&dest),
-                "extract_sha256": sha,
-            }),
-        )
+        let entry = json!({
+            "build": self.build,
+            "url": url,
+            "schema_version": listing["version"],
+            "planet_bytes": listing["size"],
+            "planet_b3sum": listing["b3sum"],
+            "max_zoom": self.max_zoom,
+            "boxes": self.region.boxes,
+            "extract_bytes": file_size(&cut),
+            "extract_sha256": world::sha256_file(&cut)?,
+        });
+        self.finish_step("basemap", &cut, &dest, &[("protomaps", Some(entry))])
+    }
+
+    /// Safety places from the OSM extract, through GDAL's OSM driver like the topo
+    /// packs. Returns the places inside the region, with their kinds.
+    fn osm_pois(&self, pbf: &Path) -> anyhow::Result<Vec<crate::osm::Feature>> {
+        let conf = Path::new(env!("CARGO_MANIFEST_DIR")).join("profile/osmconf.ini");
+        let filter = "amenity IS NOT NULL OR healthcare IS NOT NULL OR emergency IS NOT NULL OR social_facility IS NOT NULL OR man_made IS NOT NULL OR \"natural\" = 'spring'";
+        let mut out = Vec::new();
+        for (layer, polygon) in [("points", false), ("multipolygons", true)] {
+            let file = self.work(&format!("osm-pois-{layer}.geojsons"));
+            let _ = std::fs::remove_file(&file);
+            run(Command::new("ogr2ogr")
+                .args(["-f", "GeoJSONSeq", "-oo"])
+                .arg(format!("CONFIG_FILE={}", conf.display()))
+                .arg("-where")
+                .arg(filter)
+                .arg(&file)
+                .arg(pbf)
+                .arg(layer))?;
+            crate::osm::read_seq(&file, polygon, |f| {
+                if SAFETY_KINDS.contains(&f.kind) && self.region.contains(f.lat, f.lon) {
+                    out.push(f);
+                }
+            })?;
+        }
+        Ok(out)
     }
 
     fn gazetteer(&self) -> anyhow::Result<()> {
@@ -642,8 +751,27 @@ impl Addon {
         let countries = world::parse_countries(&std::fs::read_to_string(&countries)?);
         let admin1 = world::parse_admin1(&std::fs::read_to_string(&admin1)?);
 
+        let pbf = self.pbf()?;
+        let pois = match &pbf {
+            Some((p, _)) => self.osm_pois(p)?,
+            None => Vec::new(),
+        };
+        let safety_from_osm = !pois.is_empty();
+
         let built = self.work(&format!("gazetteer-{}.sqlite", self.id()));
         let g = GazetteerWriter::create(&built)?;
+        let mut osm_kinds: BTreeMap<&str, u64> = BTreeMap::new();
+        for f in &pois {
+            g.add_place(
+                &f.name,
+                f.kind,
+                f.lat,
+                f.lon,
+                prepstick_maps::gazetteer::importance(f.kind),
+                Some(&self.region.name),
+            )?;
+            *osm_kinds.entry(f.kind).or_default() += 1;
+        }
         // allCountries.txt is about 1.6 GB: read it as a stream from unzip.
         let mut child = Command::new("unzip")
             .arg("-p")
@@ -658,7 +786,9 @@ impl Addon {
         for line in std::io::BufReader::with_capacity(1 << 20, stdout).lines() {
             let line = line.context("allCountries.txt is not UTF-8")?;
             read += 1;
-            if let Some(f) = parse_feature(&line, &self.region, &countries, &admin1) {
+            if let Some(f) =
+                parse_feature(&line, &self.region, &countries, &admin1, safety_from_osm)
+            {
                 g.add_place(&f.name, f.kind, f.lat, f.lon, f.importance, Some(&f.area))?;
                 *kinds.entry(f.kind).or_default() += 1;
             }
@@ -670,68 +800,66 @@ impl Addon {
         g.set_meta("region", self.id())?;
         g.set_meta("name", &self.region.name)?;
         g.set_meta("built", &chrono::Utc::now().format("%Y-%m-%d").to_string())?;
-        g.set_meta("source", "GeoNames allCountries (CC BY 4.0)")?;
+        g.set_meta(
+            "source",
+            if safety_from_osm {
+                "GeoNames allCountries (CC BY 4.0), OpenStreetMap safety places (ODbL)"
+            } else {
+                "GeoNames allCountries (CC BY 4.0)"
+            },
+        )?;
         g.finish()?;
-        self.write_region()?;
-        world::install(&built, &dest)?;
         let downloaded = zip.metadata().and_then(|m| m.modified()).ok().map(|t| {
             chrono::DateTime::<chrono::Utc>::from(t)
                 .format("%Y-%m-%d")
                 .to_string()
         });
-        self.record(
-            "geonames",
-            json!({
-                "file": format!("{GEONAMES_BASE}/allCountries.zip"),
-                "downloaded": downloaded,
-                "zip_sha256": world::sha256_file(&zip)?,
-                "lines_read": read,
-                "places": kinds.values().sum::<u64>(),
-                "kinds": kinds,
-                "gazetteer_bytes": file_size(&dest),
-            }),
+        let geonames = json!({
+            "file": format!("{GEONAMES_BASE}/allCountries.zip"),
+            "downloaded": downloaded,
+            "zip_sha256": world::sha256_file(&zip)?,
+            "lines_read": read,
+            "places": kinds.values().sum::<u64>(),
+            "kinds": kinds,
+            "gazetteer_bytes": file_size(&built),
+        });
+        let osm = match (&pbf, safety_from_osm) {
+            (Some((p, source)), true) => Some(json!({
+                "source": source,
+                "pbf_downloaded": modified_utc(p),
+                "places": osm_kinds.values().sum::<u64>(),
+                "kinds": osm_kinds,
+            })),
+            _ => None,
+        };
+        self.finish_step(
+            "gazetteer",
+            &built,
+            &dest,
+            &[("geonames", Some(geonames)), ("osm_pois", osm)],
         )
     }
 
     fn roads(&self) -> anyhow::Result<()> {
         let dest = self.out("roads", "bin");
         self.refuse_overwrite(&dest)?;
-        let (pbf, source) = match (&self.cli.pbf, &self.region.geofabrik) {
-            (Some(p), _) => (p.clone(), p.display().to_string()),
-            (None, Some(url)) => {
-                let name = url.rsplit('/').next().unwrap_or("extract.osm.pbf");
-                let p = self.cli.work.join("downloads").join(name);
-                fetch(url, &p)?;
-                (p, url.clone())
-            }
-            (None, None) => bail!(
-                "{} has no Geofabrik extract in the catalog; pass --pbf for a road graph",
-                self.id()
-            ),
+        let Some((pbf, source)) = self.pbf()? else {
+            bail!("the roads step needs --roads (the catalog's Geofabrik extract) or --pbf");
         };
-        let pbf_date = pbf.metadata().and_then(|m| m.modified()).ok().map(|t| {
-            chrono::DateTime::<chrono::Utc>::from(t)
-                .format("%Y-%m-%d")
-                .to_string()
-        });
         let built = self.work(&format!("roads-{}.bin", self.id()));
         let stats = roads::build_file(&pbf, &self.dir, self.region.bbox(), &built)?;
-        self.write_region()?;
-        world::install(&built, &dest)?;
-        self.record(
-            "roads",
-            json!({
-                "source": source,
-                "pbf_bytes": file_size(&pbf),
-                "pbf_downloaded": pbf_date,
-                "summary": roads::describe(&stats),
-                "roads_bytes": file_size(&dest),
-            }),
-        )
+        let entry = json!({
+            "source": source,
+            "pbf_bytes": file_size(&pbf),
+            "pbf_downloaded": modified_utc(&pbf),
+            "summary": roads::describe(&stats),
+            "roads_bytes": file_size(&built),
+        });
+        self.finish_step("roads", &built, &dest, &[("roads", Some(entry))])
     }
 
     fn manifest(&self) -> anyhow::Result<()> {
-        let sizes = self.write_region()?;
+        let sizes = self.write_region(None)?;
         crate::write_attribution(&self.cli.out)?;
         eprintln!(
             "component map-{}: {sizes:?}, total {}",
@@ -742,10 +870,14 @@ impl Addon {
     }
 
     /// `region-<id>.json`, written atomically. Each step writes it before it
-    /// installs its file, so the tiles are never in the folder without the file
-    /// that says they are in the Protomaps schema. Returns the sizes listed.
-    fn write_region(&self) -> anyhow::Result<BTreeMap<String, u64>> {
+    /// installs its file (`pending` is that file's kind), so the tiles are never in
+    /// the folder without the file that says they are in the Protomaps schema and
+    /// names their credits. Sources are listed only for files in the output folder
+    /// (or `pending`), so an older run's records do not add credits for files this
+    /// folder does not have. Returns the sizes listed.
+    fn write_region(&self, pending: Option<&str>) -> anyhow::Result<BTreeMap<String, u64>> {
         let mut sizes = BTreeMap::new();
+        let mut present: Vec<&str> = pending.into_iter().collect();
         for (kind, ext) in [
             ("basemap", "pmtiles"),
             ("gazetteer", "sqlite"),
@@ -754,9 +886,14 @@ impl Addon {
             let p = self.out(kind, ext);
             if p.is_file() {
                 sizes.insert(kind.to_string(), file_size(&p));
+                present.push(kind);
             }
         }
-        let sources = self.records();
+        let sources: BTreeMap<String, Value> = self
+            .records()
+            .into_iter()
+            .filter(|(key, _)| source_file_kind(key).is_some_and(|k| present.contains(&k)))
+            .collect();
         let meta = region_json(&self.region, &self.build, self.max_zoom, &sizes, &sources);
         world::write_atomic(
             &self.out("region", "json"),
@@ -764,6 +901,25 @@ impl Addon {
         )?;
         Ok(sizes)
     }
+}
+
+/// The output file kind a `sources.json` entry describes.
+fn source_file_kind(key: &str) -> Option<&'static str> {
+    match key {
+        "protomaps" => Some("basemap"),
+        "geonames" | "osm_pois" => Some("gazetteer"),
+        "roads" => Some("roads"),
+        _ => None,
+    }
+}
+
+/// A file's modification date, as a UTC `YYYY-MM-DD`.
+fn modified_utc(p: &Path) -> Option<String> {
+    p.metadata().and_then(|m| m.modified()).ok().map(|t| {
+        chrono::DateTime::<chrono::Utc>::from(t)
+            .format("%Y-%m-%d")
+            .to_string()
+    })
 }
 
 /// The contents of `region-<id>.json` for an add-on.
@@ -797,6 +953,7 @@ fn region_json(
         "bbox": region.bbox(),
         "boxes": region.boxes,
         "max_zoom": max_zoom,
+        "safety_pois": sources.contains_key("osm_pois"),
         "attribution": attribution,
         "credits_md": credits_md(&region.name, max_zoom, sources),
         "size_bytes": sizes,
@@ -819,6 +976,16 @@ pub fn credits_md(name: &str, max_zoom: u8, sources: &BTreeMap<String, Value>) -
     }
     if sources.contains_key("geonames") {
         md.push_str("- Place search: GeoNames, https://www.geonames.org, the allCountries list cut to this region. Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. Changed for Prep Stick: limited to the region and to current places (towns, hospitals, schools, peaks, lakes, parks, and other named places), sorted into kinds, with region and country names added. GeoNames lists can be out of date.\n");
+    }
+    if let Some(o) = sources.get("osm_pois") {
+        let source = o["source"].as_str().unwrap_or("an OpenStreetMap extract");
+        let date = o["pbf_downloaded"]
+            .as_str()
+            .map(|d| format!(", downloaded {d}"))
+            .unwrap_or_default();
+        md.push_str(&format!(
+            "- Hospitals, clinics, pharmacies, gas stations, police and fire stations, shelters, and drinking water in place search: OpenStreetMap data from {source}{date}, © OpenStreetMap contributors, ODbL 1.0. A derived database.\n"
+        ));
     }
     if let Some(r) = sources.get("roads") {
         let source = r["source"].as_str().unwrap_or("an OpenStreetMap extract");
@@ -958,7 +1125,7 @@ mod tests {
         let countries: HashMap<String, String> = [("US".into(), "United States".into())].into();
         let admin1: HashMap<String, String> = [("US.NC".into(), "North Carolina".into())].into();
         let mission = "4460243\tMission Hospital\tMission Hospital\t\t35.57594\t-82.54999\tS\tHSP\tUS\t\tNC\t021\t\t\t0\t\t650\tAmerica/New_York\t2020-01-01";
-        let f = parse_feature(mission, nc, &countries, &admin1).unwrap();
+        let f = parse_feature(mission, nc, &countries, &admin1, false).unwrap();
         assert_eq!((f.name.as_str(), f.kind), ("Mission Hospital", "hospital"));
         assert_eq!(f.area, "North Carolina, United States");
         assert_eq!(
@@ -967,12 +1134,47 @@ mod tests {
         );
         let paris = "2988507\tParis\tParis\t\t48.85341\t2.3488\tP\tPPLC\tFR\t\t11\t75\t751\t75056\t2138551\t\t42\tEurope/Paris\t2024-09-05";
         assert!(
-            parse_feature(paris, nc, &countries, &admin1).is_none(),
+            parse_feature(paris, nc, &countries, &admin1, false).is_none(),
             "outside"
         );
         let church = mission.replace("\tS\tHSP\t", "\tS\tCH\t");
-        assert!(parse_feature(&church, nc, &countries, &admin1).is_none());
-        assert!(parse_feature("short\tline", nc, &countries, &admin1).is_none());
+        assert!(parse_feature(&church, nc, &countries, &admin1, false).is_none());
+        assert!(parse_feature("short\tline", nc, &countries, &admin1, false).is_none());
+        // GNIS marks closed places in the name, not the code.
+        let highland = mission.replace("Mission Hospital", "Highland Hospital (Historical)");
+        assert!(parse_feature(&highland, nc, &countries, &admin1, false).is_none());
+        let school = mission
+            .replace("Mission Hospital", "Oak Grove School (historical)")
+            .replace("\tS\tHSP\t", "\tS\tSCH\t");
+        assert!(parse_feature(&school, nc, &countries, &admin1, false).is_none());
+        // With safety places from OSM, GeoNames hospitals are left out; peaks stay.
+        assert!(parse_feature(mission, nc, &countries, &admin1, true).is_none());
+        let peak = mission
+            .replace("Mission Hospital", "Mount Mitchell")
+            .replace("\tS\tHSP\t", "\tT\tPK\t");
+        assert_eq!(
+            parse_feature(&peak, nc, &countries, &admin1, true).map(|f| f.kind),
+            Some("peak")
+        );
+    }
+
+    #[test]
+    fn default_steps_add_roads_with_roads_or_pbf() {
+        assert_eq!(
+            steps_to_run(&[], false),
+            [Step::Basemap, Step::Gazetteer, Step::Manifest]
+        );
+        assert_eq!(
+            steps_to_run(&[], true),
+            [Step::Basemap, Step::Gazetteer, Step::Roads, Step::Manifest]
+        );
+        assert_eq!(
+            steps_to_run(&[Step::Manifest, Step::Gazetteer, Step::Manifest], true),
+            [Step::Gazetteer, Step::Manifest]
+        );
+        assert_eq!(source_file_kind("osm_pois"), Some("gazetteer"));
+        assert_eq!(source_file_kind("protomaps"), Some("basemap"));
+        assert_eq!(source_file_kind("other"), None);
     }
 
     #[test]
@@ -1002,8 +1204,23 @@ mod tests {
         );
         assert!(!md.contains('\u{2014}') && !md.contains('\u{2013}'));
         // The app reads the same file.
+        assert_eq!(v["safety_pois"], false);
+        assert!(!md.contains("Hospitals, clinics"));
+        sources.insert(
+            "osm_pois".to_string(),
+            json!({ "source": "https://download.geofabrik.de/north-america/us/north-carolina-latest.osm.pbf", "places": 5 }),
+        );
+        let v = region_json(nc, "20261115", 15, &BTreeMap::new(), &sources);
+        assert_eq!(v["safety_pois"], true);
+        assert!(
+            v["credits_md"]
+                .as_str()
+                .unwrap()
+                .contains("Hospitals, clinics")
+        );
         let meta: prepstick_maps::RegionMeta = serde_json::from_value(v).unwrap();
         assert_eq!(meta.boxes, nc.boxes);
         assert!(!meta.overview);
+        assert_eq!(meta.safety_pois, Some(true));
     }
 }

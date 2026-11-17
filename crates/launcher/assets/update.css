@@ -1,5 +1,9 @@
-/* Field Kit (docs/design-system.md). Self-contained: served by the launcher before the
-   app starts, so it uses system fallbacks for the bundled fonts. */
+/* Field Kit (docs/design-system.md). Served by the launcher before the app starts, with
+   the three bundled fonts it needs. Night by default; the theme follows the app's setting
+   (data-theme on <html>), as in ui/src/app.css. */
+@font-face { font-family: Barlow; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/barlow-400.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 700; font-display: swap; src: url(/fonts/barlow-condensed-700.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url(/fonts/jetbrains-mono-500.woff2) format("woff2"); }
 :root {
   --ground: #141512; --panel: #1c1d19; --raised: #23241f; --line: #33342d;
   --line-strong: #4a4b42; --text: #ecebe2; --muted: #a3a396; --dim: #8a8a7c;
@@ -7,13 +11,21 @@
   --display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
   --body: Barlow, "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
-  :root {
+  :root[data-theme='system'] {
     --ground: #dcdcc6; --panel: #e9e9d8; --raised: #e2e2cf; --line: #b9b9a2; --line-strong: #1b1c18;
     --text: #1b1c18; --muted: #4d4e44; --dim: #5d5e53; --accent: #b4470c; --on-accent: #f4f3e8;
     --ok: #3d5a1e; --caution: #8a6200; --danger: #b3261e;
+    color-scheme: light;
   }
+}
+:root[data-theme='light'] {
+  --ground: #dcdcc6; --panel: #e9e9d8; --raised: #e2e2cf; --line: #b9b9a2; --line-strong: #1b1c18;
+  --text: #1b1c18; --muted: #4d4e44; --dim: #5d5e53; --accent: #b4470c; --on-accent: #f4f3e8;
+  --ok: #3d5a1e; --caution: #8a6200; --danger: #b3261e;
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--ground); color: var(--text); font: 17px/1.55 var(--body); }
@@ -24,7 +36,7 @@ body { margin: 0; background: var(--ground); color: var(--text); font: 17px/1.55
 .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 10px; border: 1px solid var(--line); font: 500 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
 .chip .sq { width: 8px; height: 8px; background: var(--ok); }
 main { max-width: 760px; margin: 0 auto; padding: 40px 16px 64px; }
-.label { font: 500 12px/1.4 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+.label { font: 500 12px/1.4 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); margin: 0 0 10px; }
 h1 { font: 700 44px/1 var(--display); text-transform: uppercase; letter-spacing: 0.02em; margin: 0 0 20px; overflow-wrap: anywhere; }
 h2 { font: 700 26px/1.1 var(--display); text-transform: uppercase; letter-spacing: 0.03em; margin: 28px 0 10px; }
 p { margin: 0 0 12px; }

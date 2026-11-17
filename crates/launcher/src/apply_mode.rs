@@ -128,6 +128,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
             bytes: std::fs::metadata(&file).map_or(0, |m| m.len()),
             kind: "update".into(),
         }),
+        theme: crate::update_screen::theme_from(&paths.data().settings()),
         ..ScreenState::default()
     })
     .await

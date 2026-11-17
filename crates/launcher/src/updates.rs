@@ -546,6 +546,7 @@ pub async fn offer(
         message: is_no_keys.then(|| prepstick_update::error::MSG_NO_KEYS.to_string()),
         can_start: true,
         addons_out_of_date: stale,
+        theme: crate::update_screen::theme_from(&data_dir.join("settings.json")),
         ..ScreenState::default()
     })
     .await

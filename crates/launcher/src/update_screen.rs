@@ -27,8 +27,23 @@ use tokio_util::sync::CancellationToken;
 const PAGE: &str = include_str!("../assets/update.html");
 const CSS: &str = include_str!("../assets/update.css");
 const JS: &str = include_str!("../assets/update.js");
+/// The fonts the page uses, from the UI's bundle (OFL; `packaging/licenses/`).
+const FONTS: [(&str, &[u8]); 3] = [
+    (
+        "/fonts/barlow-400.woff2",
+        include_bytes!("../assets/fonts/barlow-400.woff2"),
+    ),
+    (
+        "/fonts/barlow-condensed-700.woff2",
+        include_bytes!("../assets/fonts/barlow-condensed-700.woff2"),
+    ),
+    (
+        "/fonts/jetbrains-mono-500.woff2",
+        include_bytes!("../assets/fonts/jetbrains-mono-500.woff2"),
+    ),
+];
 const TOKEN_HEADER: &str = "x-prepstick-token";
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// Version and date of the stick or of an update.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -75,6 +90,19 @@ pub struct ScreenState {
     pub next_url: Option<String>,
     /// Add-ons on the stick that its release does not list as compatible.
     pub addons_out_of_date: Vec<prepstick_apply::AddonNotice>,
+    /// The app's theme setting: `dark` (also when empty), `light` or `system`.
+    pub theme: String,
+}
+
+/// The theme setting in `settings` (`data/settings.json`), for [`ScreenState::theme`].
+pub fn theme_from(settings: &std::path::Path) -> String {
+    use prepstick_common::settings::{Settings, Theme};
+    match Settings::load(settings).theme {
+        Theme::Dark => "dark",
+        Theme::Light => "light",
+        Theme::System => "system",
+    }
+    .into()
 }
 
 /// What the user chose on the screen.
@@ -139,7 +167,7 @@ impl Screen {
             state: Mutex::new(initial),
             actions: tx,
         });
-        let app = Router::new()
+        let mut app = Router::new()
             .route("/", get(page))
             .route(
                 "/update.css",
@@ -150,7 +178,16 @@ impl Screen {
                 get(|| async { asset(JS, "text/javascript; charset=utf-8") }),
             )
             .route("/api/state", get(state))
-            .route("/api/action", post(action))
+            .route("/api/action", post(action));
+        for (path, bytes) in FONTS {
+            app = app.route(
+                path,
+                get(move || async move {
+                    ([(header::CONTENT_TYPE, "font/woff2")], bytes).into_response()
+                }),
+            );
+        }
+        let app = app
             .layer(axum::middleware::from_fn_with_state(shared.clone(), guard))
             .with_state(shared.clone());
         let stop = CancellationToken::new();
@@ -293,7 +330,23 @@ async fn page(State(sh): State<Arc<Shared>>, Query(q): Query<PageQuery>) -> Resp
         )
             .into_response();
     }
-    Html(PAGE).into_response()
+    let theme = match sh
+        .state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .theme
+        .as_str()
+    {
+        "light" => "light",
+        "system" => "system",
+        _ => "dark",
+    };
+    Html(PAGE.replacen(
+        "<html lang=\"en\">",
+        &format!("<html lang=\"en\" data-theme=\"{theme}\">"),
+        1,
+    ))
+    .into_response()
 }
 
 async fn state(State(sh): State<Arc<Shared>>) -> Response {
@@ -341,6 +394,17 @@ mod tests {
         assert!(body.contains("update.js"));
         assert_eq!(h.get(header::CACHE_CONTROL).unwrap(), "no-store");
         assert!(h.get(header::CONTENT_SECURITY_POLICY).is_some());
+        // Night unless the setting says otherwise; the fonts come from here.
+        assert!(body.contains(r#"<html lang="en" data-theme="dark">"#));
+        screen.update(|s| s.theme = "light".into());
+        let (_, body, _) = get_text(&screen.url, None).await;
+        assert!(body.contains(r#"data-theme="light""#));
+        let r = reqwest::get(format!("{base}/fonts/barlow-400.woff2"))
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "font/woff2");
+        assert!(r.bytes().await.unwrap().starts_with(b"wOF2"));
         let (s, _, _) = get_text(&format!("{base}/?t=wrong"), None).await;
         assert_eq!(s, 401);
         let (s, _, _) = get_text(&format!("{base}/api/state"), None).await;

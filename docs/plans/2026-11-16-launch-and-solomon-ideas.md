@@ -62,6 +62,8 @@ Done: commits a10781c to 412b937 (`crates/apply`, launcher `--apply` and Update 
 
 ### W5. I6: digital edition, "Prep Stick Maker" (branch `build/i6-install`, after W1)
 
+Done: commits ae892ce (`prepstick_apply::install`: drive checks, executable bits after every commit, the test against a real `make-stick.sh` image), a54f77d (`--install` and the Install screen), 970d496 (decision record 2026-11-16-digital-edition-install, `docs/digital-edition.md`, the Install screen in `docs/api.md`).
+
 - `prepstick --install --stick-root <drive> <update file>`, and an Install screen when the launcher starts outside a stick with an update file beside it: pick a removable drive, check the filesystem (exFAT, NTFS or APFS; refuse FAT32 with plain steps to reformat), check space against `min_stick_bytes`, install through W1's engine, copy the launchers and `README.txt` to the stick root, write `VERSION` and `SHA256SUMS`.
 - The result must equal a stick from `make-stick.sh`: a test installs from a built file and compares against the image.
 - Copy policy: accept that buyers can share files (research option a). Gating is on the website (expiring signed links), and the app never checks a license.

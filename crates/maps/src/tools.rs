@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::Maps;
-use crate::gazetteer::{Place, distance_km, is_settlement, rank};
+use crate::gazetteer::{Place, is_settlement};
 use crate::roads::{Profile, format_distance, format_duration};
 
 pub const FIND_PLACE: &str = "find_place";
@@ -131,11 +131,24 @@ fn normalize(name: &str) -> String {
 
 /// System prompt section about the map.
 pub fn system_prompt(maps: &Maps) -> String {
-    let names: Vec<&str> = maps.regions().iter().map(|r| r.name.as_str()).collect();
-    format!(
-        "You also have an offline map of {}. When the user asks where a place is, or for the nearest hospital, pharmacy, gas station, police or fire station, shelter, or drinking water, call find_place with the place or kind as query and the town as near. Give the name and the straight-line distance from the result, and say distances are straight-line, not by road. Do not invent places or addresses. When a message lists \"Map facts for this spot\", answer only from those facts and the library: say what the facts show, what the library says about it, and what the map does not show. Do not add places, hazards, or conditions the facts do not list.\n{}",
+    let names: Vec<&str> = maps.detailed().map(|r| r.name.as_str()).collect();
+    let world = if maps.has_overview() {
         if names.is_empty() {
-            "the region on this stick".to_string()
+            "the world that shows towns and main roads only"
+        } else {
+            ", plus a world map that shows towns and main roads only"
+        }
+    } else {
+        ""
+    };
+    format!(
+        "You also have an offline map of {}{world}. When the user asks where a place is, or for the nearest hospital, pharmacy, gas station, police or fire station, shelter, or drinking water, call find_place with the place or kind as query and the town as near. Give the name and the straight-line distance from the result, and say distances are straight-line, not by road. Do not invent places or addresses. When a message lists \"Map facts for this spot\", answer only from those facts and the library: say what the facts show, what the library says about it, and what the map does not show. Do not add places, hazards, or conditions the facts do not list.\n{}",
+        if names.is_empty() {
+            if world.is_empty() {
+                "the region on this stick".to_string()
+            } else {
+                String::new()
+            }
         } else {
             names.join(", ")
         },
@@ -256,10 +269,34 @@ fn show(p: &Place) -> ShowPlace {
         kind: p.kind.clone(),
         lat: p.lat,
         lon: p.lon,
-        zoom: zoom_for(&p.kind),
+        // The world map has nothing to show closer in.
+        zoom: if p.overview {
+            zoom_for(&p.kind).min(OVERVIEW_ZOOM)
+        } else {
+            zoom_for(&p.kind)
+        },
         route: None,
     }
 }
+
+/// Map zoom for a place from the world overview.
+const OVERVIEW_ZOOM: f64 = 10.0;
+
+/// "Paris, Île-de-France, France (city, world map only)" or "Weaverville (town)".
+fn place_line(p: &Place) -> String {
+    let name = match &p.area {
+        Some(a) => format!("{}, {a}", p.name),
+        None => p.name.clone(),
+    };
+    if p.overview {
+        format!("{name} ({}, world map only)", kind_label(&p.kind))
+    } else {
+        format!("{name} ({})", kind_label(&p.kind))
+    }
+}
+
+/// Added when a result comes from the world overview.
+const WORLD_RESULT_NOTE: &str = "Results marked world map only are outside every detailed region on this stick: the world map shows towns and main roads only, with no hospitals, shelters, water sources or flood zones there.";
 
 /// The kind as the model sees it. Water labels say what the map knows: it cannot
 /// tell whether water is safe to drink.
@@ -307,35 +344,24 @@ pub fn execute(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> ToolOu
         None => here.map(|(lat, lon)| ("the user's marked spot".to_string(), lat, lon)),
     };
 
-    let candidates = match maps.candidates(&q) {
-        Ok(c) => c,
+    let found = maps.find(
+        &q,
+        origin.as_ref().map(|(_, lat, lon)| (*lat, *lon)),
+        |p| {
+            origin
+                .as_ref()
+                .is_some_and(|(o, _, _)| p.name.eq_ignore_ascii_case(o) && is_settlement(&p.kind))
+        },
+        RESULTS,
+    );
+    let results = match found {
+        Ok(r) => r,
         Err(e) => {
             return ToolOutput {
                 content: format!("Error: map search failed: {e}"),
                 show: None,
             };
         }
-    };
-    let results: Vec<(Place, Option<f64>)> = match &origin {
-        Some((oname, lat, lon)) => {
-            let mut v: Vec<(Place, f64)> = rank(&q, candidates, usize::MAX)
-                .into_iter()
-                .filter(|p| !(p.name.eq_ignore_ascii_case(oname) && is_settlement(&p.kind)))
-                .map(|p| {
-                    let d = distance_km(*lat, *lon, p.lat, p.lon);
-                    (p, d)
-                })
-                .collect();
-            v.sort_by(|a, b| a.1.total_cmp(&b.1));
-            v.into_iter()
-                .take(RESULTS)
-                .map(|(p, d)| (p, Some(d)))
-                .collect()
-        }
-        None => rank(&q, candidates, RESULTS)
-            .into_iter()
-            .map(|p| (p, None))
-            .collect(),
     };
 
     if results.is_empty() {
@@ -358,10 +384,9 @@ pub fn execute(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> ToolOu
     };
     for (i, (p, d)) in results.iter().enumerate() {
         content.push_str(&format!(
-            "{}. {} ({}) at {:.4}, {:.4}",
+            "{}. {} at {:.4}, {:.4}",
             i + 1,
-            p.name,
-            kind_label(&p.kind),
+            place_line(p),
             p.lat,
             p.lon
         ));
@@ -372,6 +397,10 @@ pub fn execute(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> ToolOu
                 d * 0.621371
             ));
         }
+        content.push('\n');
+    }
+    if results.iter().any(|(p, _)| p.overview) {
+        content.push_str(WORLD_RESULT_NOTE);
         content.push('\n');
     }
     for n in notes {
@@ -389,8 +418,12 @@ pub fn execute(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> ToolOu
 
 /// The settlement (or, failing that, any place) best matching `near`.
 fn resolve_near(maps: &Maps, near: &str) -> Option<Place> {
-    let hits = maps.candidates(near).ok()?;
-    let ranked = rank(near, hits, 50);
+    let ranked: Vec<Place> = maps
+        .find(near, None, |_| false, 50)
+        .ok()?
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
     ranked
         .iter()
         .find(|p| is_settlement(&p.kind))
@@ -459,8 +492,14 @@ pub fn directions(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> Too
         },
     };
     let q = strip_filler(&raw_to);
-    let candidates = match maps.candidates(&q) {
-        Ok(c) => c,
+    let found = maps.find(
+        &q,
+        Some(start),
+        |p| p.name.eq_ignore_ascii_case(&start_name) && is_settlement(&p.kind),
+        ROUTE_CANDIDATES,
+    );
+    let near: Vec<(Place, f64)> = match found {
+        Ok(v) => v.into_iter().map(|(p, d)| (p, d.unwrap_or(0.0))).collect(),
         Err(e) => {
             return ToolOutput {
                 content: format!("Error: map search failed: {e}"),
@@ -468,16 +507,6 @@ pub fn directions(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> Too
             };
         }
     };
-    let mut near: Vec<(Place, f64)> = rank(&q, candidates, usize::MAX)
-        .into_iter()
-        .filter(|p| !(p.name.eq_ignore_ascii_case(&start_name) && is_settlement(&p.kind)))
-        .map(|p| {
-            let d = distance_km(start.0, start.1, p.lat, p.lon);
-            (p, d)
-        })
-        .collect();
-    near.sort_by(|a, b| a.1.total_cmp(&b.1));
-    near.truncate(ROUTE_CANDIDATES);
     if near.is_empty() {
         return ToolOutput {
             content: format!(
@@ -502,9 +531,8 @@ pub fn directions(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> Too
         let (p, d) = &near[0];
         return ToolOutput {
             content: format!(
-                "No route by road from {start_name} to {} ({}): {} It is {:.1} km ({:.1} mi) away in a straight line. Tell the user the offline road map has no route, and give the straight-line distance only.",
-                p.name,
-                kind_label(&p.kind),
+                "No route by road from {start_name} to {}: {} It is {:.1} km ({:.1} mi) away in a straight line. Tell the user the offline road map has no route, and give the straight-line distance only.",
+                place_line(p),
                 failure.unwrap_or_default(),
                 d,
                 d * 0.621371
@@ -513,9 +541,8 @@ pub fn directions(maps: &Maps, arguments: &str, here: Option<(f64, f64)>) -> Too
         };
     };
     let mut content = format!(
-        "Route {by} from {start_name} to {} ({}) at {:.4}, {:.4}: {}, {}.\n",
-        dest.name,
-        kind_label(&dest.kind),
+        "Route {by} from {start_name} to {} at {:.4}, {:.4}: {}, {}.\n",
+        place_line(&dest),
         dest.lat,
         dest.lon,
         format_distance(route.distance_m),

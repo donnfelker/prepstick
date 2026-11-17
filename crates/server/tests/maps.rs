@@ -863,3 +863,125 @@ async fn chat_find_place_sends_show_place() {
     assert!(content.contains("nearest to Weaverville"), "{content}");
     assert!(content.contains("km"), "{content}");
 }
+
+/// A world overview pack beside the test region: towns only.
+fn write_world(stick: &Path) {
+    let dir = stick.join("maps");
+    std::fs::write(
+        dir.join("basemap-world.pmtiles"),
+        pmtiles::fake_header(1, 0, 8, [-180.0, -85.05, 180.0, 85.05]),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("region-world.json"),
+        r#"{"name":"World overview","schema":"protomaps","overview":true}"#,
+    )
+    .unwrap();
+    let g = GazetteerWriter::create(&dir.join("gazetteer-world.sqlite")).unwrap();
+    g.add_place(
+        "Paris",
+        "city",
+        48.8534,
+        2.3488,
+        166,
+        Some("Île-de-France, France"),
+    )
+    .unwrap();
+    g.add_place(
+        "Weaverville",
+        "town",
+        35.6971,
+        -82.5606,
+        120,
+        Some("North Carolina, United States"),
+    )
+    .unwrap();
+    g.finish().unwrap();
+}
+
+#[tokio::test]
+async fn world_overview_comes_after_the_region() {
+    let h = H::build(true, |stick| {
+        write_world(stick);
+        write_roads(stick);
+    })
+    .await;
+    let (s, v) = h.json(reqwest::Method::GET, "/api/maps", None).await;
+    assert_eq!(s, 200, "{v}");
+    let world = v["regions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "world")
+        .unwrap();
+    assert_eq!(
+        (world["schema"].as_str(), world["overview"].as_bool()),
+        (Some("protomaps"), Some(true))
+    );
+    let (_, st) = h.json(reqwest::Method::GET, "/api/status", None).await;
+    assert!(
+        st["maps"]["regions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["overview"] == true)
+    );
+    let r = h.get("/maps/basemap-world.pmtiles").send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    // The regional Weaverville only; the world copy is the same town.
+    let (_, hits) = h
+        .json(reqwest::Method::GET, "/api/maps/places?q=weaverville", None)
+        .await;
+    assert_eq!(hits.as_array().unwrap().len(), 1, "{hits}");
+    assert_eq!(hits[0]["region"], "test");
+    let (_, hits) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/maps/places?q=paris&lat=35.6&lon=-82.55",
+            None,
+        )
+        .await;
+    assert_eq!(hits[0]["area"], "Île-de-France, France");
+    assert_eq!(hits[0]["overview"], true);
+    let (s, v) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/maps/spot?lat=48.86&lon=2.35",
+            None,
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        (v["outside_region"].as_bool(), v["overview"].as_bool()),
+        (Some(true), Some(true))
+    );
+    assert_eq!(v["notice"], prepstick_maps::WORLD_ONLY_NOTICE);
+    assert_eq!(v["nearest"]["settlement"]["name"], "Paris");
+    let (s, v) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/maps/route?from=35.6001,-82.555&to=48.85,2.35",
+            None,
+        )
+        .await;
+    assert_eq!(
+        (s, v["error"]["code"].as_str()),
+        (404, Some("no_detail")),
+        "{v}"
+    );
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("No detailed map here.")
+    );
+    // Inside the region, directions still work.
+    let (s, _) = h
+        .json(
+            reqwest::Method::GET,
+            "/api/maps/route?from=35.6001,-82.555&to=35.609,-82.5401",
+            None,
+        )
+        .await;
+    assert_eq!(s, 200);
+}

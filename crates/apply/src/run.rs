@@ -546,8 +546,9 @@ fn prune_staging(staging: &Path, plan: &Plan) {
     }
 }
 
-/// After a commit: a model id saved in settings that a release replaced points at its
-/// replacement, and an installed stick gets its empty `data/` folder.
+/// After a commit: the programs are marked executable, a model id saved in settings that
+/// a release replaced points at its replacement, and an installed stick gets its empty
+/// `data/` folder.
 fn after_commit(root: &Path, install: bool) {
     if install && let Err(e) = fs::create_dir_all(root.join("data")) {
         tracing::warn!("could not make data/: {e}");
@@ -558,6 +559,8 @@ fn after_commit(root: &Path, install: bool) {
     else {
         return;
     };
+    // Update files carry no file modes: the launchers and engines get theirs here.
+    crate::install::mark_programs(root, &release);
     let settings = root.join("data/settings.json");
     let Ok(text) = fs::read(&settings) else {
         return;

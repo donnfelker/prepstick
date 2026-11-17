@@ -24,7 +24,7 @@ use crate::update_screen::{
 };
 use crate::updates;
 
-fn progress_json(p: &Progress) -> serde_json::Value {
+pub(crate) fn progress_json(p: &Progress) -> serde_json::Value {
     let mut v = serde_json::to_value(p).expect("json");
     v["label"] = serde_json::Value::String(p.phase.label().into());
     v
@@ -54,7 +54,7 @@ fn default_backup_folder() -> PathBuf {
         .join("Prep Stick backups")
 }
 
-fn choices_from(c: &ChoicesIn) -> Choices {
+pub(crate) fn choices_from(c: &ChoicesIn) -> Choices {
     Choices {
         leave_out: c.leave_out.iter().cloned().collect(),
         backup: match c.backup.as_deref() {
@@ -312,7 +312,14 @@ pub(crate) async fn apply_with_screen(
             match action {
                 None => anyhow::bail!("the Update screen closed"),
                 Some(Action::NotNow) if can_start => return Ok(None),
-                Some(Action::NotNow) => {}
+                // Not now while the stick cannot start, and the Install screen's actions.
+                Some(
+                    Action::NotNow
+                    | Action::Pick { .. }
+                    | Action::Refresh
+                    | Action::Back
+                    | Action::Quit,
+                ) => {}
                 Some(Action::OpenStick) => {
                     if let Err(e) = open::that_detached(root) {
                         tracing::warn!("could not open the stick: {e}");
@@ -386,7 +393,18 @@ fn show_plan(
     choices: &Choices,
     can_start: bool,
 ) -> anyhow::Result<prepstick_apply::Plan> {
-    let vol = OsVolume.info(&prepared.root)?;
+    show_plan_on(handle, prepared, choices, can_start, &OsVolume)
+}
+
+/// Work out the plan on `volume` and put it on the screen.
+pub(crate) fn show_plan_on(
+    handle: &ScreenHandle,
+    prepared: &Prepared,
+    choices: &Choices,
+    can_start: bool,
+    volume: &dyn Volume,
+) -> anyhow::Result<prepstick_apply::Plan> {
+    let vol = volume.info(&prepared.root)?;
     let plan = prepared.plan_with(choices, &vol);
     let room = (plan.case == SpaceCase::NotEnough).then(|| prepared.room());
     let plan_json = serde_json::json!({

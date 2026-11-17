@@ -5,6 +5,9 @@
 //!   and **Not now**. Update runs the hand-off to the new launcher in the file.
 //! - **Apply** (the new launcher, `--apply`): the plan, the space case and its choices,
 //!   progress, and the result. Then Prep Stick starts and the page goes to it.
+//! - **Install** (the digital edition, a launcher started outside a stick with a full
+//!   update file beside it): pick an empty drive, check it, install, then the steps to
+//!   start Prep Stick from it.
 //!
 //! The page polls `GET /api/state` and posts `POST /api/action`; both need the token
 //! (`x-prepstick-token`), the Host must be this listener's, and a POST must come from
@@ -66,10 +69,12 @@ pub struct FileInfo {
 /// Everything the page draws. The page shows what `phase` says.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ScreenState {
-    /// `offer` or `apply`.
+    /// `offer`, `apply` or `install`.
     pub screen: String,
     /// offer: `offer`, `no_keys`, `addons`, `handing_off`, `failed`, `starting`.
     /// apply: `preparing`, `ready`, `running`, `done`, `failed`, `starting`.
+    /// install: `no_keys`, `drives`, `preparing`, `ready`, `running`, `done`, `failed`,
+    /// `closed`.
     pub phase: String,
     pub stick: Option<Release>,
     pub update: Option<Release>,
@@ -92,6 +97,10 @@ pub struct ScreenState {
     pub addons_out_of_date: Vec<prepstick_apply::AddonNotice>,
     /// The app's theme setting: `dark` (also when empty), `light` or `system`.
     pub theme: String,
+    /// Install screen: the removable drives found (`install_mode::Drive`).
+    pub drives: Vec<serde_json::Value>,
+    /// Install screen: the drive picked, by its mount point.
+    pub target: Option<String>,
 }
 
 /// The theme setting in `settings` (`data/settings.json`), for [`ScreenState::theme`].
@@ -136,8 +145,16 @@ pub enum Action {
     },
     /// Apply, case 3: delete one `backups/pre-update-*` folder.
     DeleteBackup { name: String },
-    /// Apply, case 3: open the stick in the file manager.
+    /// Apply, case 3: open the stick in the file manager. Install: open the drive.
     OpenStick,
+    /// Install: install onto the drive mounted here.
+    Pick { mount: String },
+    /// Install: look for drives again.
+    Refresh,
+    /// Install: back to the list of drives.
+    Back,
+    /// Install: done; the launcher exits.
+    Quit,
 }
 
 struct Shared {

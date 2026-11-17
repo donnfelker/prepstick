@@ -39,6 +39,17 @@ pub struct Cli {
     #[arg(long, value_name = "FILE")]
     pub apply: Option<PathBuf>,
 
+    /// Install Prep Stick from a full update file onto the empty drive at
+    /// `--stick-root`, in the terminal, then exit (the digital edition). Started with no
+    /// flags outside a stick and with a full update file beside it, the launcher shows
+    /// the Install screen instead.
+    #[arg(long, requires_all = ["stick_root", "install_file"], conflicts_with = "apply")]
+    pub install: bool,
+
+    /// With `--install`: the full update file.
+    #[arg(value_name = "UPDATE_FILE", requires = "install")]
+    pub install_file: Option<PathBuf>,
+
     /// With `--apply`: no Update screen. Apply in the terminal, agreeing to replace
     /// files one at a time when space is short, then exit.
     #[arg(long, requires = "apply")]
@@ -104,6 +115,27 @@ mod tests {
         );
         let cli = Cli::try_parse_from(["prepstick", "--apply", "f", "--yes"]).unwrap();
         assert!(cli.yes);
+    }
+
+    #[test]
+    fn parses_install() {
+        let cli = Cli::try_parse_from([
+            "prepstick",
+            "--install",
+            "--stick-root",
+            "E:\\",
+            "PrepStick-1.7.0.prepstick-update",
+        ])
+        .unwrap();
+        assert!(cli.install);
+        assert_eq!(
+            cli.install_file.unwrap(),
+            PathBuf::from("PrepStick-1.7.0.prepstick-update")
+        );
+        assert!(Cli::try_parse_from(["prepstick", "--install", "f"]).is_err());
+        assert!(Cli::try_parse_from(["prepstick", "--install", "--stick-root", "E:"]).is_err());
+        assert!(Cli::try_parse_from(["prepstick", "f"]).is_err());
+        assert!(!Cli::try_parse_from(["prepstick"]).unwrap().install);
     }
 
     #[test]

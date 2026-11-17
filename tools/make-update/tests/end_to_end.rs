@@ -808,6 +808,22 @@ fn reuses_published_addons_and_refuses_missing_ones() {
     ));
     assert!(e.contains("keep each release's files folder"), "{e}");
     fs::write(first.join(nc), saved).unwrap();
+    // --rebuild-addon builds it again (after a key rotation).
+    let third = fx.p("o6");
+    ok(&build_args(
+        &fx,
+        &third,
+        &[
+            "--addon",
+            "map-nc",
+            "--published",
+            &pubd,
+            "--rebuild-addon",
+            "map-nc",
+        ],
+    ));
+    assert!(third.join(nc).is_file());
+    assert_ne!(entry(&third)["sha256"], entry(&first)["sha256"]);
 
     // An add-on that history.json names must be in the image.
     let history = fx.p("history.json");

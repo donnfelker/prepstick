@@ -130,6 +130,10 @@ struct BuildArgs {
     /// (repeatable). Published files are never replaced (docs/download-page.md).
     #[arg(long = "published", value_name = "DIR")]
     published: Vec<PathBuf>,
+    /// Build this add-on again although it is published (after a key rotation, when the
+    /// published file fails the key check; repeatable).
+    #[arg(long = "rebuild-addon", value_name = "ID")]
+    rebuild_addons: Vec<String>,
     /// Build even when an add-on that earlier releases or history.json name is not in
     /// the image (repeatable). Its pack credits in library/LICENSES.md would be lost.
     #[arg(long = "allow-missing-addon", value_name = "ID")]
@@ -575,7 +579,10 @@ fn build(a: &BuildArgs) -> Result<Vec<pack::Built>> {
         )?;
         let v = comp.version.as_deref().expect("checked");
         let name = format!("{}.{EXTENSION}", addon_name(id, v));
-        if let Some((file, b)) = published.get(&name) {
+        if let Some((file, b)) = published
+            .get(&name)
+            .filter(|_| !a.rebuild_addons.contains(id))
+        {
             eprintln!("-- {name}: published already, checking {}", file.display());
             reuse_published(file, b, &r, &keys)?;
             built.push(b.clone());
@@ -637,8 +644,9 @@ fn reuse_published(file: &Path, b: &pack::Built, r: &Release, keys: &BuildKeys) 
     }
     pack::check_keys(file, keys).with_context(|| {
         format!(
-            "{} was built with other keys. See docs/update-keys-runbook.md (rotating keys)",
-            b.file
+            "{} was built with other keys. Pass --rebuild-addon {} \
+             (docs/update-keys-runbook.md, rotating keys)",
+            b.file, c.id
         )
     })
 }

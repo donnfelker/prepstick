@@ -26,6 +26,9 @@
 #   --required ID    put an optional component in the full file (repeatable)
 #   --allow-missing-addon ID
 #                    build although the image lacks this add-on (repeatable)
+#   --rebuild-addon ID
+#                    build this add-on again although an earlier release published it
+#                    (after a key rotation; repeatable)
 #   --allow-unvetted-models, --allow-unvetted-vision
 #                    pack models or projectors that have not passed evals/gate.json
 #                    (pilot files only, never a file you publish)
@@ -52,7 +55,7 @@ while [[ $# -gt 0 ]]; do
     --image) IMAGE="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
     --keys) KEYS="$2"; shift 2 ;;
-    --addon|--required|--allow-missing-addon) TOOL_ARGS+=("$1" "$2"); shift 2 ;;
+    --addon|--required|--allow-missing-addon|--rebuild-addon) TOOL_ARGS+=("$1" "$2"); shift 2 ;;
     --no-addons|--allow-unvetted-models|--allow-unvetted-vision) TOOL_ARGS+=("$1"); shift ;;
     --) shift; STICK_ARGS=("$@"); break ;;
     -h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;

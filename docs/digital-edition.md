@@ -14,7 +14,9 @@ Download links expire after a while. Download both files soon after you buy, and
 
 ## Make the stick
 
-1. Put both files in the same folder (your Downloads folder is fine).
+1. Put both files in the same folder.
+   - On a Mac, make a new folder in Finder (in Documents, for example) and drag **Prep Stick Maker.app** and the Prep Stick file into it together. If you open the app straight from Downloads, macOS may run it from a hidden copy that can't see the Prep Stick file; the page then tells you to move them.
+   - On Linux, make Prep Stick Maker runnable first: right-click `prepstick`, open **Properties**, and turn on **Allow executing file as program**. Or run `chmod +x ~/Downloads/prepstick` in a terminal.
 2. Plug in the USB drive.
 3. Double-click Prep Stick Maker. A page opens in your browser. It runs only on this computer and sends nothing anywhere.
 4. Pick the drive and press **Use this drive**. Prep Stick checks the file and the drive, then shows the space it needs.
@@ -41,17 +43,21 @@ NTFS and APFS drives work, but the page warns you: a Mac can't write to NTFS, an
 
 If the drive is pulled out or the computer sleeps, start Prep Stick Maker again and pick the same drive. It goes on from where it stopped.
 
-## From a terminal
+## From a terminal (macOS and Linux)
 
 ```
 prepstick --install --stick-root <drive> <Prep Stick file>
 ```
 
-For example `prepstick --install --stick-root /Volumes/USB ~/Downloads/PrepStick-1.7.0.prepstick-update` on a Mac, or `"Prep Stick Maker.exe" --install --stick-root E:\ PrepStick-1.7.0.prepstick-update` on Windows.
+For example `"Prep Stick Maker.app/Contents/MacOS/prepstick" --install --stick-root /Volumes/USB PrepStick-1.7.0.prepstick-update` on a Mac, or `./prepstick --install --stick-root /media/you/USB PrepStick-1.7.0.prepstick-update` on Linux. On Windows, use the page: Prep Stick Maker prints nothing in a terminal there.
 
 ## Updates
 
 A stick you made updates like any other: download the newest Prep Stick file, leave it in your Downloads folder or copy it onto the stick, and start Prep Stick from the stick. It offers the update.
+
+## Add-ons
+
+The download page also has add-on files (the Large model, Full Wikipedia, map regions). Make the stick first. Then leave the add-on file in your Downloads folder or copy it onto the stick, and start Prep Stick from the stick: it offers the add-on. Prep Stick Maker itself installs only the main Prep Stick file.
 
 ## Sharing
 

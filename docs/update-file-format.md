@@ -81,6 +81,8 @@ A tar stream (ustar/GNU headers, regular files only). Order:
 2. `release.json` (written by `make-update.sh`, U3; read by the new launcher, not by the frozen part).
 3. The release files, at their paths on the stick.
 
+Entries carry no file modes (the builder writes 0644). The applying launcher marks programs executable by a name rule (`prepstick_apply::install::is_program`; `docs/decisions/2026-11-16-digital-edition-install.md`), so a new program name needs a line there.
+
 ## release.json (body content, not frozen)
 
 `release.json` is read by the new launcher, never by the frozen part, so it may change with any release under its own `schema` number. Schema 1 (`crates/common/src/release.rs`, `docs/decisions/2026-11-16-release-json-schema.md`):

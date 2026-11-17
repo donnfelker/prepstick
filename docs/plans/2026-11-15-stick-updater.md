@@ -65,7 +65,7 @@ The main rule: **every update file brings a stick from any earlier version to it
 
 ### Full files, not changes
 
-- A **full** update file holds every file of every required component: the launchers and engines for all three OSes, the Standard model and its projector, the embedding and speech models, the essentials library, licenses, `README.txt`. It does not depend on what is on the stick.
+- A **full** update file holds every file of every required component: the launchers and engines for all three OSes, the Standard model and its projector, the embedding and speech models, the essentials library, the `Read Without the App/` folder (component `fallback`, `docs/fallback-folder.md`), licenses, `README.txt`. It does not depend on what is on the stick.
 - When applying, the launcher skips files whose SHA-256 already matches, so a small update writes little to the stick even though the file is large.
 - Optional components ship as **add-on** files: `PrepStick-addon-large-model-1.7.0`, `PrepStick-addon-wikipedia-full-2026-12`, `PrepStick-addon-map-<region>-2026-12`. The full file lists which add-on versions it works with. After a full update, the Update screen lists the add-ons on the stick that are out of date, with their download names, and says whether the old ones keep working until replaced or must be replaced (when their format changed).
 
@@ -226,6 +226,7 @@ Files and the download page live at `updates.prepstick.ai` (D4). Any static file
   - Not run yet, by choice: the launcher finds, checks and lists update files, and logs the one it would offer, but does not run the hand-off. `--apply` does not exist until U2, and `prepstick --apply <file>` prints "Applying updates is not built yet (U2)." and exits with code 2. Running the hand-off at start (behind the Update screen) lands with U2 and must ship on the first sticks: a launcher that only lists files can never update itself.
 - [ ] **U2. Applying.** `--apply`: check, plan, backup, extract, commit, resume, the four space cases, FAT32 check, Repair, version rules, the Update screen (Field Kit). Tests: interrupt at every step, bad signature, unknown key, damaged chunk, each space case on a small test volume (a disk image on macOS and Linux, a VHD on Windows), disk full mid-extract, migration from every fixture database.
 - [ ] **U3. Building.** `make-update.sh`, add-on files, the key-rotation runbook, the download page.
+  - [ ] Full files carry `Read Without the App/` as the required component `fallback` (`docs/fallback-folder.md`).
 - [ ] **Gate.** A 1.0.0 stick, and a stick from each later release, update straight to the newest on Windows, macOS and Linux with chats intact; pulling the stick at five random points and starting again ends in a working stick.
 
 ## Decisions for Donn

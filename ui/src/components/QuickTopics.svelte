@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Big buttons for common needs. The list lives in lib/quickTopics.ts.
+  // Big buttons for common needs. The list lives in lib/quickTopics.json.
   // `filter` is the library search text: only the topics that match it show.
   import { categoryLookup } from '../lib/browse';
   import { library } from '../lib/library.svelte';

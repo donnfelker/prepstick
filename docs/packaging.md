@@ -38,6 +38,7 @@ bin/linux-x64/engine-cpu/     llama-server, libggml-cpu-* (14), libgomp.so.1, li
 bin/linux-x64/engine-vulkan/
 models/manifest.json  *.gguf
 library/  maps/ (README.txt placeholder until map packs exist)  licenses/  data/
+Read Without the App/         plain HTML pages and PDFs for a computer where the app will not start (docs/fallback-folder.md)
 ```
 
 The macOS x86_64 engine has no Metal dylib (llama.cpp's Intel build is CPU + Accelerate), so `libggml-metal.0.dylib` is arm64 only and every other engine file is universal. Intel Macs run the same `engine-metal/` folder on the CPU.
@@ -77,6 +78,8 @@ scripts/make-stick.sh --out target/build/stick --require-all \
   --bin-windows $T/x86_64-pc-windows-msvc/release/prepstick.exe \
   --engines target/build --models target/build/models --library dev-stick/library --exfat-image target/build/prepstick.dmg
 ```
+
+`--require-all` also needs the Read Without the App folder: build `cargo build --release -p library-build` first (make-stick runs `library-build fallback` on the stick's library), or pass a prebuilt folder with `--fallback DIR`. It refuses `--no-fallback`.
 
 `make-stick.sh` fails instead of warning when a piece is missing: the VC++ DLLs, `libgomp.so.1` in a Linux engine folder, `library/LICENSES.md`, or (with `--require-all`) any platform. It refuses a UPX-packed binary, strips xattrs and `._*`/`.DS_Store`, re-verifies the app signature, then writes `SHA256SUMS` and checks it.
 

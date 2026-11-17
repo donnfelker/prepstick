@@ -100,6 +100,8 @@ A tar stream (ustar/GNU headers, regular files only). Order:
 
 Paths are relative, `/` separated, unique without case, never under `data/`, `backups/` or `.update/`, and never `VERSION`, `SHA256SUMS` or `release.json`: the launcher writes those three after the update. Every listed file must be in the body at its path with its size. Applying: `crates/apply` (`docs/decisions/2026-11-16-applying-update-files.md`).
 
+Building: `tools/make-update` (`scripts/make-update.sh`) writes `release.json` from a stick image, with the components in `docs/decisions/2026-11-16-update-file-components.md`. A full file lists the required components; an add-on file (`kind` `addon`, no launchers, `entries_first` `release.json`) lists one optional component with its own `version`. `make-stick.sh` writes the same release, with the image's optional components added, to the stick root, so a stick holds a `release.json` from the start.
+
 ## The hand-off (frozen)
 
 An old launcher does only this:

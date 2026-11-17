@@ -1,7 +1,7 @@
 # Update keys are embedded at build time; test keys can never ship
 
 - Date: 2026-11-15
-- Status: accepted
+- Status: accepted; the last bullet of the Decision is superseded by `2026-11-16-make-update-keys.md`
 
 ## Decision
 

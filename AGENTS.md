@@ -20,7 +20,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 | Vision projector | `mmproj-*.gguf` (F16, Apache 2.0) per chat model, loaded by `llama-server --mmproj`; chat photos are re-encoded JPEGs sent as `data:` URLs on loopback. Ships only when its entry in `evals/gate.json` → `vision` passes (none does yet) or with `make-stick.sh --allow-unvetted-vision` |
 | Speech sidecar | whisper.cpp `whisper-server` with `ggml-base.en` (MIT), one build per OS, on 127.0.0.1, started on the first `POST /api/transcribe` and stopped after 5 idle minutes; the server decodes uploads with symphonia |
 | Embedding sidecar | a second `llama-server --embedding` with bge-small-en-v1.5 Q8_0 (MIT) for hybrid search: BM25 plus int8 passage vectors (`library/index/<pack>.vectors.bin`, one file per pack), fused by reciprocal rank |
-| Updates | update files read by the frozen `crates/update`; applied by `crates/apply` from `prepstick --apply` behind the launcher's Update screen; `release.json` (schema 1) in the body, `VERSION`, `SHA256SUMS` and `release.json` at the stick root |
+| Updates | update files read by the frozen `crates/update`; applied by `crates/apply` from `prepstick --apply` behind the launcher's Update screen; built by `tools/make-update` (`scripts/make-update.sh`) as a full file plus `PrepStick-addon-<id>-<version>` files; `release.json` (schema 1) in the body, `VERSION`, `SHA256SUMS` and `release.json` at the stick root |
 | App server | Rust, axum, SSE streaming, reqwest (no TLS, loopback only) to the engines |
 | Storage | SQLite via rusqlite (bundled, WAL) for chats and notes; `data/settings.json` for settings; optional passphrase lock (Argon2id key, XChaCha20-Poly1305 sealed fields, photos and pins) |
 | Search | SQLite FTS5 with BM25 over ~1,500-character passages, one index file per pack (`library/index/<pack>.sqlite`, each searched on its own connection and merged; an older single `library.sqlite` is still read), plus vectors (above); the Full Wikipedia pack ranks below the emergency packs; model tools `search_library`, `read_article`, `show_article`, `find_place`, `get_directions` |
@@ -44,8 +44,9 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 - `tools/library-build`: builds library packs, the prebuilt index, and the vector file.
 - `tools/map-build`: builds a map region (PMTiles, gazetteer, overlays, road graph) from OpenStreetMap and public data.
 - `tools/eval`: safety eval, vision eval, and the retrieval benchmark (`eval retrieval`).
+- `tools/make-update`: builds update files from a stick image (`release.json`, the full file, add-ons), the stick's own `release.json`, and update keys. Keys: `docs/update-keys-runbook.md`; hosting: `docs/download-page.md`; release history: `packaging/update/history.json`.
 - `ui/`: the SPA.
-- `scripts/`, `packaging/`: spike benchmark, `make-stick`, per-OS launchers, licenses.
+- `scripts/`, `packaging/`: spike benchmark, `make-stick`, `make-update`, per-OS launchers, licenses.
 - `dev-stick/` (gitignored): a local copy of the USB layout with real engine and model files.
 
 ## Commands

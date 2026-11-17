@@ -330,7 +330,7 @@ An optional pack of 62 books published before 1931 (public domain in the United 
 
 ### Source and license records (public domain)
 
-The source list is `tools/library-build/data/self-reliance-books.json`: per book the Project Gutenberg id, title, author, year of the edition transcribed, and topic, plus `left_out` with the books looked at and refused and why. The source URL is `https://www.gutenberg.org/ebooks/<id>`. Texts are read from the PGLAF mirror, `https://gutenberg.pglaf.org/cache/epub/<id>/pg<id>.txt`, one request every 2 seconds, cached in `tools/library-build/out/cache`. The Project Gutenberg header, license, and every paragraph naming Project Gutenberg are removed, so the shipped text carries no trademark (license paragraph 1.E.2). Credit line per article: `Historical book: <title>, by <author>, <year>. Public domain in the United States (published before 1931).` Category: the book's topic. Medical, poison, spraying, explosive, and firearm sections and paragraphs are left out (`tools/library-build/src/gutenberg.rs`, `SECTION_HAZARDS` and `PARAGRAPH_HAZARDS`).
+The source list is `tools/library-build/data/self-reliance-books.json`: per book the Project Gutenberg id, title, author, year of the edition transcribed, and topic, plus `left_out` with the books looked at and refused and why. The source URL is `https://www.gutenberg.org/ebooks/<id>`. Texts are read from the PGLAF mirror, `https://gutenberg.pglaf.org/cache/epub/<id>/pg<id>.txt`, one request every 2 seconds, cached in `tools/library-build/out/cache`. The Project Gutenberg header, license, and every paragraph naming Project Gutenberg are removed, so the shipped text carries no trademark (license paragraph 1.E.2). Credit line per article: `Historical book: <title>, by <author>, <year>. Public domain in the United States (published before 1931).` Category: the book's topic. Medical, poison, spraying, explosive, and firearm sections, subsections, and paragraphs are left out (`tools/library-build/src/gutenberg.rs`, `SECTION_HAZARDS` and `PARAGRAPH_HAZARDS`), plus each book's `drop_sections` (oven and cold-pack canning). Each book's `sha256` pins the text as reviewed; a text that differs is skipped (`fetch gutenberg --record-hashes` prints the hashes).
 
 ### Build (2026-11-16)
 
@@ -339,17 +339,22 @@ cargo build --release -p library-build
 B=target/release/library-build
 $B fetch gutenberg --out tools/library-build/out/packs/self-reliance \
   --pack self-reliance --pack-name "Self-Reliance Books"
-$B build --out <library> tools/library-build/out/packs/self-reliance
-$B embed --index <library>/index/self-reliance.sqlite --engine <llama-server> \
-  --model-file <bge-small-en-v1.5-q8_0.gguf> --model-id bge-small-en-v1.5-q8_0 \
-  --query-prefix "Represent this sentence for searching relevant passages: "
+# build into a scratch folder: `build` writes LICENSES.md for only the packs it is given
+$B build --out tools/library-build/out/self-reliance-lib4 tools/library-build/out/packs/self-reliance
+$B embed --index tools/library-build/out/self-reliance-lib4/index/self-reliance.sqlite \
+  --engine <llama-server> --model-file <bge-small-en-v1.5-q8_0.gguf> --model-id bge-small-en-v1.5-q8_0 \
+  --query-prefix "Represent this sentence for searching relevant passages: " \
+  --reuse <earlier self-reliance.vectors.bin> --reuse-index <earlier self-reliance.sqlite>
+# then copy index/self-reliance.* and packs/self-reliance-<date>/ into the library;
+# the library's own LICENSES.md is left alone (make-stick.sh writes one per stick)
 ```
 
 | Step | Result |
 |---|---|
-| `fetch gutenberg` | 62 books (23 MB of text), 1,212 articles, 17.7 MB of markdown; 22 sections and 200 paragraphs left out by the safety rules, 210 Project Gutenberg notices removed |
-| `build` | 15,151 passages, `index/self-reliance.sqlite` 34.5 MB |
-| `embed` (every passage, M3 Max) | `index/self-reliance.vectors.bin` 5.9 MB, 96 s |
+| `fetch gutenberg` | 62 books (23 MB of text), 1,207 articles; 40 sections and subsections and 223 paragraphs left out by the safety rules, 210 Project Gutenberg notices removed |
+| `build` | 15,106 passages, `index/self-reliance.sqlite` 34.4 MB |
+| `embed` (M3 Max; the first build embedded all 15,151 passages in 96 s) | `index/self-reliance.vectors.bin` 5.9 MB, 14,909 vectors reused, 197 embedded |
+| `make-stick.sh --with-pack self-reliance` (2026-11-16, macOS only, scratch output) | `library/index/self-reliance.sqlite` and `.vectors.bin` copied, `LICENSES.md` lists all 1,207 book articles, `library/` 39 MB |
 
 On a stick the pack adds about 40 MB (index and vectors; the markdown copies are left out).
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeTerrainRgb, ElevationSampler, formatElevation, tilePixel } from './elevation';
-import { buildStyle, DEFAULT_TOGGLES, glyphsUrl, pmtilesUrl, toggleLayerIds } from './mapstyle';
+import { buildStyle, DEFAULT_TOGGLES, drawOrder, glyphsUrl, LATIN_LABEL, pmtilesUrl, toggleLayerIds } from './mapstyle';
 import { mapHref, parseHash } from './links';
 import type { MapRegion } from './types';
 import type { FeatureCollection } from 'geojson';
@@ -72,6 +72,39 @@ describe('map style', () => {
 
   it('passes the MapLibre style validator', () => {
     expect(validateStyleMin(style).map((e) => e.message)).toEqual([]);
+  });
+
+  it('draws the world overview first, in the Protomaps schema, with Latin labels', () => {
+    const world: MapRegion = {
+      ...region,
+      id: 'world',
+      name: 'World overview',
+      bounds: [-180, -85.05, 180, 85.05],
+      schema: 'protomaps',
+      overview: true,
+      layers: [{ ...region.layers[0], file: 'basemap-world.pmtiles', url: '/maps/basemap-world.pmtiles', max_zoom: 8, bounds: [-180, -85.05, 180, 85.05] }],
+    };
+    const s = buildStyle({
+      origin: 'http://127.0.0.1:4321',
+      basePath: '/',
+      regions: [region, world],
+      theme: 'dark',
+      toggles: DEFAULT_TOGGLES,
+      pins: empty,
+      here: empty,
+      focus: empty,
+    });
+    expect(validateStyleMin(s).map((e) => e.message)).toEqual([]);
+    const ids = s.layers.map((l) => l.id);
+    expect(ids.indexOf('earth-world')).toBeLessThan(ids.indexOf('earth-test'));
+    expect(ids.indexOf('places-world')).toBeLessThan(ids.indexOf('earth-test'));
+    expect(ids).toContain('boundaries-world');
+    expect(ids).not.toContain('hillshade-world');
+    const places = s.layers.find((l) => l.id === 'places-world') as { layout: Record<string, unknown> };
+    expect(places.layout['text-field']).toEqual(LATIN_LABEL);
+    expect(drawOrder([region, world]).map((r) => r.id)).toEqual(['world', 'test']);
+    // Toggles name only layers that exist or are skipped by the page.
+    expect(toggleLayerIds([region, world], 'hillshade')).toContain('hillshade-test');
   });
 
   it('wires sources and toggles', () => {

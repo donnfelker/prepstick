@@ -23,7 +23,8 @@ CREATE TABLE places (
     kind TEXT NOT NULL,
     lat REAL NOT NULL,
     lon REAL NOT NULL,
-    importance INTEGER NOT NULL DEFAULT 0
+    importance INTEGER NOT NULL DEFAULT 0,
+    area TEXT
 );
 CREATE VIRTUAL TABLE places_fts USING fts5(
     name, kind_words, content='', tokenize='unicode61 remove_diacritics 2'
@@ -47,6 +48,13 @@ pub struct Place {
     pub lon: f64,
     /// Region id of the gazetteer it came from.
     pub region: String,
+    /// Where it is, for places from the world gazetteer: "North Carolina, United
+    /// States". Older files and regional gazetteers have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<String>,
+    /// From the world overview map (towns and main roads only), not a detailed region.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub overview: bool,
     #[serde(skip)]
     pub importance: i64,
 }
@@ -100,7 +108,7 @@ pub fn importance(kind: &str) -> i64 {
 }
 
 /// Lowercased letter and digit runs, like the `unicode61` tokenizer.
-fn tokens(text: &str) -> Vec<String> {
+pub fn tokens(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for w in text.split(|c: char| !c.is_alphanumeric()) {
         let w = w.to_lowercase();
@@ -128,6 +136,10 @@ pub fn match_expression(input: &str, all: bool) -> Option<String> {
 
 pub struct Gazetteer {
     pub region: String,
+    /// The gazetteer of the world overview map ([`crate::RegionPack::overview`]).
+    pub overview: bool,
+    /// The file has the `area` column (files from before the world map do not).
+    has_area: bool,
     conn: Mutex<Connection>,
 }
 
@@ -147,9 +159,31 @@ impl Gazetteer {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )?;
         conn.query_row("SELECT count(*) FROM places", [], |r| r.get::<_, i64>(0))?;
+        let has_area = conn
+            .prepare("SELECT 1 FROM pragma_table_info('places') WHERE name = 'area'")?
+            .exists([])?;
         Ok(Self {
             region: region.to_string(),
+            overview: false,
+            has_area,
             conn: Mutex::new(conn),
+        })
+    }
+
+    fn area_column(&self) -> &'static str {
+        if self.has_area { "p.area" } else { "NULL" }
+    }
+
+    fn place(&self, r: &rusqlite::Row<'_>) -> rusqlite::Result<Place> {
+        Ok(Place {
+            name: r.get(0)?,
+            kind: r.get(1)?,
+            lat: r.get(2)?,
+            lon: r.get(3)?,
+            importance: r.get(4)?,
+            area: r.get(5)?,
+            region: self.region.clone(),
+            overview: self.overview,
         })
     }
 
@@ -167,38 +201,29 @@ impl Gazetteer {
     /// FTS candidates for `query`, best text match first. All words must match;
     /// if nothing does, any word may.
     pub fn candidates(&self, query: &str) -> anyhow::Result<Vec<(Place, f64)>> {
-        let mut out = Vec::new();
-        for all in [true, false] {
-            let Some(expr) = match_expression(query, all) else {
-                return Ok(out);
-            };
-            let c = self.lock()?;
-            let mut stmt = c.prepare_cached(
-                "SELECT p.name, p.kind, p.lat, p.lon, p.importance, bm25(places_fts, 10.0, 1.0)
-                 FROM places_fts JOIN places p ON p.id = places_fts.rowid
-                 WHERE places_fts MATCH ?1 ORDER BY bm25(places_fts, 10.0, 1.0) LIMIT ?2",
-            )?;
-            let rows = stmt.query_map(params![expr, CANDIDATES as i64], |r| {
-                Ok((
-                    Place {
-                        name: r.get(0)?,
-                        kind: r.get(1)?,
-                        lat: r.get(2)?,
-                        lon: r.get(3)?,
-                        importance: r.get(4)?,
-                        region: self.region.clone(),
-                    },
-                    r.get::<_, f64>(5)?,
-                ))
-            })?;
-            for row in rows {
-                out.push(row?);
-            }
-            if !out.is_empty() || tokens(query).len() < 2 {
-                break;
-            }
+        let out = self.matches(query, true)?;
+        if !out.is_empty() || tokens(query).len() < 2 {
+            return Ok(out);
         }
-        Ok(out)
+        self.matches(query, false)
+    }
+
+    /// FTS matches for `query` with every word (`all`) or any word, best first.
+    pub fn matches(&self, query: &str, all: bool) -> anyhow::Result<Vec<(Place, f64)>> {
+        let Some(expr) = match_expression(query, all) else {
+            return Ok(Vec::new());
+        };
+        let c = self.lock()?;
+        let mut stmt = c.prepare_cached(&format!(
+            "SELECT p.name, p.kind, p.lat, p.lon, p.importance, {}, bm25(places_fts, 10.0, 1.0)
+             FROM places_fts JOIN places p ON p.id = places_fts.rowid
+             WHERE places_fts MATCH ?1 ORDER BY bm25(places_fts, 10.0, 1.0) LIMIT ?2",
+            self.area_column()
+        ))?;
+        let rows = stmt.query_map(params![expr, CANDIDATES as i64], |r| {
+            Ok((self.place(r)?, r.get::<_, f64>(6)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 }
 
@@ -225,8 +250,9 @@ impl Gazetteer {
             )
         };
         let sql = format!(
-            "SELECT name, kind, lat, lon, importance FROM places {filter}
-             ORDER BY (lat - ?1) * (lat - ?1) + (lon - ?2) * (lon - ?2) * ?3 LIMIT ?4"
+            "SELECT p.name, p.kind, p.lat, p.lon, p.importance, {} FROM places p {filter}
+             ORDER BY (lat - ?1) * (lat - ?1) + (lon - ?2) * (lon - ?2) * ?3 LIMIT ?4",
+            self.area_column()
         );
         let c = self.lock()?;
         let mut stmt = c.prepare_cached(&sql)?;
@@ -237,33 +263,28 @@ impl Gazetteer {
                 .iter()
                 .map(|s| rusqlite::types::Value::from(s.to_string())),
         );
-        let rows = stmt.query_map(rusqlite::params_from_iter(values), |r| {
-            Ok(Place {
-                name: r.get(0)?,
-                kind: r.get(1)?,
-                lat: r.get(2)?,
-                lon: r.get(3)?,
-                importance: r.get(4)?,
-                region: self.region.clone(),
-            })
-        })?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(values), |r| self.place(r))?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
+
+/// How well a name matches a query: 0 for the same words, 1 when the name starts
+/// with them, 2 otherwise.
+pub fn name_tier(query: &str, name: &str) -> u8 {
+    let q = tokens(query).join(" ");
+    let n = tokens(name).join(" ");
+    if n == q {
+        0
+    } else if n.starts_with(&q) {
+        1
+    } else {
+        2
     }
 }
 
 /// Order candidates: exact name, then name prefix, then importance, then BM25.
 pub fn rank(query: &str, mut hits: Vec<(Place, f64)>, limit: usize) -> Vec<Place> {
-    let q = tokens(query).join(" ");
-    let tier = |p: &Place| {
-        let n = tokens(&p.name).join(" ");
-        if n == q {
-            0
-        } else if n.starts_with(&q) {
-            1
-        } else {
-            2
-        }
-    };
+    let tier = |p: &Place| name_tier(query, &p.name);
     hits.sort_by(|(a, sa), (b, sb)| {
         tier(a)
             .cmp(&tier(b))
@@ -337,19 +358,39 @@ impl GazetteerWriter {
     }
 
     pub fn add(&self, name: &str, kind: &str, lat: f64, lon: f64) -> anyhow::Result<()> {
+        self.add_place(name, kind, lat, lon, importance(kind), None)
+    }
+
+    /// A place with its own importance and an optional area ("North Carolina,
+    /// United States"). The area words are searchable with the kind words, so
+    /// "paris france" finds Paris, France.
+    pub fn add_place(
+        &self,
+        name: &str,
+        kind: &str,
+        lat: f64,
+        lon: f64,
+        importance: i64,
+        area: Option<&str>,
+    ) -> anyhow::Result<()> {
         let name = name.trim();
         if name.is_empty() || !lat.is_finite() || !lon.is_finite() {
             return Ok(());
         }
+        let area = area.map(str::trim).filter(|a| !a.is_empty());
         self.conn
             .prepare_cached(
-                "INSERT INTO places (name, kind, lat, lon, importance) VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO places (name, kind, lat, lon, importance, area) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?
-            .execute(params![name, kind, lat, lon, importance(kind)])?;
+            .execute(params![name, kind, lat, lon, importance, area])?;
         let id = self.conn.last_insert_rowid();
+        let words = match area {
+            Some(a) => format!("{} {a}", kind_words(kind)),
+            None => kind_words(kind).to_string(),
+        };
         self.conn
             .prepare_cached("INSERT INTO places_fts (rowid, name, kind_words) VALUES (?1, ?2, ?3)")?
-            .execute(params![id, name, kind_words(kind)])?;
+            .execute(params![id, name, words])?;
         Ok(())
     }
 
@@ -396,6 +437,35 @@ mod tests {
         assert_eq!(
             match_expression("Black Mountain", false).unwrap(),
             "\"black\"* OR \"mountain\"*"
+        );
+    }
+
+    #[test]
+    fn opens_files_without_the_area_column() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gazetteer-old.sqlite");
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(&SCHEMA.replace(",\n    area TEXT", ""))
+            .unwrap();
+        c.execute(
+            "INSERT INTO places (id, name, kind, lat, lon, importance) VALUES (1, 'Weaverville', 'town', 35.7, -82.56, 80)",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO places_fts (rowid, name, kind_words) VALUES (1, 'Weaverville', 'town')",
+            [],
+        )
+        .unwrap();
+        drop(c);
+        let g = Gazetteer::open(&path, "old").unwrap();
+        assert!(!g.has_area);
+        let hits = g.candidates("weaverville").unwrap();
+        assert_eq!(hits[0].0.name, "Weaverville");
+        assert_eq!(hits[0].0.area, None);
+        assert_eq!(
+            g.nearest(35.7, -82.56, &[], 1).unwrap()[0].name,
+            "Weaverville"
         );
     }
 

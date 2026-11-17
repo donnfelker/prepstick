@@ -323,8 +323,10 @@
     (map?.getSource(id) as GeoJSONSource | undefined)?.setData(data);
   }
 
+  /** Bounds of the detailed regions (the world overview only when there is nothing else). */
   function unionBounds(): [number, number, number, number] | null {
-    const bs = regions.map((r) => r.bounds).filter((b): b is [number, number, number, number] => !!b);
+    const detailed = regions.filter((r) => !r.overview);
+    const bs = (detailed.length ? detailed : regions).map((r) => r.bounds).filter((b): b is [number, number, number, number] => !!b);
     if (!bs.length) return null;
     return bs.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
   }
@@ -618,6 +620,8 @@
     let floodChecked = false;
     if (!map) return { flood: null, areas, marked };
     for (const r of regions) {
+      // The world overview has no flood zones, and its water layer includes the sea.
+      if (r.overview || r.schema === 'protomaps') continue;
       const b = r.bounds;
       if (b && !(lng >= b[0] && lng <= b[2] && lat >= b[1] && lat <= b[3])) continue;
       const ov = `overlays-${r.id}`;
@@ -840,7 +844,8 @@
     query = p.name;
     focusPoint = { lat: p.lat, lon: p.lon, name: p.name };
     setData('focus', focusData());
-    map?.flyTo({ center: [p.lon, p.lat], zoom: zoomFor(p.kind) });
+    // The world map has towns and main roads only: no use zooming in further.
+    map?.flyTo({ center: [p.lon, p.lat], zoom: p.overview ? Math.min(zoomFor(p.kind), 11) : zoomFor(p.kind) });
   }
 
   function flyTo(lat: number, lon: number) {
@@ -885,7 +890,7 @@
               <li role="option" aria-selected="false">
                 <button type="button" onclick={() => pick(r)}>
                   <span class="rname">{r.name}</span>
-                  <span class="rkind">{kindText(r.kind)}{r.distance_km !== undefined ? ` · ${(r.distance_km * 0.621371).toFixed(1)} mi` : ''}</span>
+                  <span class="rkind">{kindText(r.kind)}{r.area ? ` · ${r.area}` : ''}{r.overview ? ' · world map' : ''}{r.distance_km !== undefined ? ` · ${(r.distance_km * 0.621371).toFixed(1)} mi` : ''}</span>
                 </button>
               </li>
             {/each}

@@ -13,6 +13,12 @@
 //! - `region-<region>.json`: display name, build date, sources (optional)
 //!
 //! `ATTRIBUTION.md` in the folder lists data credits.
+//!
+//! The world overview (`region-world.json` with `"overview": true`) is a pack like
+//! the others, built from a Protomaps planet build (`"schema": "protomaps"`) to z8
+//! with a GeoNames gazetteer. It is not a detailed region: place search lists its
+//! matches after the regional ones, and "Ask about this spot" and directions say
+//! when a point is outside every detailed region ([`WORLD_ONLY_NOTICE`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -36,6 +42,15 @@ pub const LAYER_KINDS: &[&str] = &["basemap", "hillshade", "contours", "overlays
 
 /// Always shown on the map.
 pub const OSM_ATTRIBUTION: &str = "© OpenStreetMap contributors";
+
+/// Tile schema of the packs `tools/map-build` makes from OSM with Planetiler.
+pub const SCHEMA_PREPSTICK: &str = "prepstick";
+/// Tile schema of packs cut from a Protomaps basemap build (the world overview).
+pub const SCHEMA_PROTOMAPS: &str = "protomaps";
+
+/// Said for a point outside every detailed region when the world overview covers it.
+pub const WORLD_ONLY_NOTICE: &str =
+    "No detailed map here. The world map shows towns and main roads only.";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Layer {
@@ -78,6 +93,10 @@ pub struct RegionPack {
     pub roads: Option<RoadsInfo>,
     pub size_bytes: u64,
     pub attribution: Vec<String>,
+    /// Tile schema: [`SCHEMA_PREPSTICK`] (the default) or [`SCHEMA_PROTOMAPS`].
+    pub schema: String,
+    /// The world overview: drawn under the detailed regions, searched after them.
+    pub overview: bool,
 }
 
 /// `region-<id>.json`, written by `tools/map-build`.
@@ -89,6 +108,11 @@ pub struct RegionMeta {
     pub built: Option<String>,
     #[serde(default)]
     pub attribution: Vec<String>,
+    /// `prepstick` (when missing) or `protomaps`.
+    #[serde(default)]
+    pub schema: Option<String>,
+    #[serde(default)]
+    pub overview: bool,
 }
 
 pub struct Maps {
@@ -112,6 +136,8 @@ struct RoadsSlot {
 pub enum RouteFailure {
     /// No region with a road graph holds both points.
     NoRoads,
+    /// A point is outside every detailed region; only the world overview has it.
+    NoDetail,
     /// The graph file could not be read.
     Load(String),
     Route(RouteError),
@@ -123,6 +149,7 @@ impl std::fmt::Display for RouteFailure {
             Self::NoRoads => {
                 f.write_str("The offline road map on this stick does not cover both points.")
             }
+            Self::NoDetail => write!(f, "{WORLD_ONLY_NOTICE} It has no directions."),
             Self::Load(e) => write!(f, "The road map could not be read: {e}"),
             Self::Route(e) => write!(f, "{e}"),
         }
@@ -144,6 +171,8 @@ fn region<'a>(regions: &'a mut BTreeMap<String, RegionPack>, id: &str) -> &'a mu
         roads: None,
         size_bytes: 0,
         attribution: vec![OSM_ATTRIBUTION.to_string()],
+        schema: SCHEMA_PREPSTICK.to_string(),
+        overview: false,
     })
 }
 
@@ -262,6 +291,14 @@ impl Maps {
                                 r.name = n;
                             }
                             r.built = meta.built;
+                            r.overview = meta.overview;
+                            match meta.schema.as_deref() {
+                                None | Some(SCHEMA_PREPSTICK) => {}
+                                Some(SCHEMA_PROTOMAPS) => r.schema = SCHEMA_PROTOMAPS.into(),
+                                Some(other) => maps
+                                    .problems
+                                    .push(format!("{file}: unknown schema {other:?}")),
+                            }
                             for a in meta.attribution {
                                 if !r.attribution.contains(&a) {
                                     r.attribution.push(a);
@@ -295,6 +332,9 @@ impl Maps {
                     ]
                 });
             r.center = r.bounds.map(|b| [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
+        }
+        for g in &mut maps.gazetteers {
+            g.overview = regions.get(&g.region).is_some_and(|r| r.overview);
         }
         maps.regions = regions.into_values().collect();
         Ok(maps)
@@ -346,6 +386,12 @@ impl Maps {
                 && lon <= b[2] + ROUTE_MARGIN_DEG
                 && lat <= b[3] + ROUTE_MARGIN_DEG
         };
+        if self.has_overview()
+            && !(self.in_detail(from.0, from.1, ROUTE_MARGIN_DEG)
+                && self.in_detail(to.0, to.1, ROUTE_MARGIN_DEG))
+        {
+            return Err(RouteFailure::NoDetail);
+        }
         let mut last = RouteFailure::NoRoads;
         for slot in &self.roads {
             let graph = match self.road_graph(&slot.region) {
@@ -388,6 +434,26 @@ impl Maps {
         std::fs::read_to_string(self.dir.join("ATTRIBUTION.md")).unwrap_or_default()
     }
 
+    /// True when the world overview pack is on the stick.
+    pub fn has_overview(&self) -> bool {
+        self.regions.iter().any(|r| r.overview)
+    }
+
+    /// Regions with detail (every pack but the world overview).
+    pub fn detailed(&self) -> impl Iterator<Item = &RegionPack> {
+        self.regions.iter().filter(|r| !r.overview)
+    }
+
+    /// Is the point within `margin` degrees of a detailed region's bounds?
+    pub fn in_detail(&self, lat: f64, lon: f64, margin: f64) -> bool {
+        self.detailed().filter_map(|r| r.bounds).any(|b| {
+            lon >= b[0] - margin
+                && lat >= b[1] - margin
+                && lon <= b[2] + margin
+                && lat <= b[3] + margin
+        })
+    }
+
     /// FTS candidates across every region's gazetteer, unranked.
     pub fn candidates(&self, query: &str) -> anyhow::Result<Vec<(Place, f64)>> {
         let mut out = Vec::new();
@@ -397,12 +463,87 @@ impl Maps {
         Ok(out)
     }
 
-    /// Place search for the UI: best matches first.
-    pub fn search(&self, query: &str, limit: usize) -> anyhow::Result<Vec<Place>> {
-        Ok(gazetteer::rank(query, self.candidates(query)?, limit))
+    /// Place search: matches from the detailed regions first, then from the world
+    /// overview. Within each group the best text match comes first; with an `origin`,
+    /// regional matches are nearest first (with their straight-line distance in km),
+    /// and world matches are exact names first, then names that start with the query,
+    /// then the rest, each nearest first. Every
+    /// word must match; when no place in any group matches them all, any word may.
+    /// `skip` drops candidates (for example the town measured from).
+    pub fn find(
+        &self,
+        query: &str,
+        origin: Option<(f64, f64)>,
+        skip: impl Fn(&Place) -> bool,
+        limit: usize,
+    ) -> anyhow::Result<Vec<(Place, Option<f64>)>> {
+        let mut groups: [Vec<(Place, f64)>; 2] = [Vec::new(), Vec::new()];
+        for all in [true, false] {
+            for g in &self.gazetteers {
+                groups[usize::from(g.overview)].extend(g.matches(query, all)?);
+            }
+            if groups.iter().any(|v| !v.is_empty()) || gazetteer::tokens(query).len() < 2 {
+                break;
+            }
+        }
+        let mut out: Vec<(Place, Option<f64>)> = Vec::new();
+        for (group, hits) in groups.into_iter().enumerate() {
+            let world = group == 1;
+            let mut v: Vec<(Place, Option<f64>)> = gazetteer::rank(query, hits, usize::MAX)
+                .into_iter()
+                .filter(|p| !skip(p))
+                .map(|p| {
+                    let d = origin.map(|(lat, lon)| gazetteer::distance_km(lat, lon, p.lat, p.lon));
+                    (p, d)
+                })
+                .collect();
+            if origin.is_some() {
+                // In the world list a town named exactly so comes before a longer name
+                // that starts the same ("Paris" before "Paris 12e Arrondissement"),
+                // then the nearest. Regional places stay nearest first: unnamed POIs
+                // carry their kind as a name ("Gas station"), and a nearer named one
+                // must not drop below them.
+                v.sort_by(|a, b| {
+                    let tier = |p: &Place| {
+                        if world {
+                            gazetteer::name_tier(query, &p.name)
+                        } else {
+                            0
+                        }
+                    };
+                    tier(&a.0)
+                        .cmp(&tier(&b.0))
+                        .then(a.1.unwrap_or(0.0).total_cmp(&b.1.unwrap_or(0.0)))
+                });
+            }
+            // A town in a detailed region is often in the world list too.
+            v.retain(|(p, _)| {
+                !(p.overview
+                    && out.iter().any(|(q, _)| {
+                        q.name.eq_ignore_ascii_case(&p.name)
+                            && gazetteer::distance_km(q.lat, q.lon, p.lat, p.lon) < DUPLICATE_KM
+                    }))
+            });
+            out.extend(v);
+            if out.len() >= limit {
+                break;
+            }
+        }
+        out.truncate(limit);
+        Ok(out)
     }
 
-    /// Place search sorted by distance from a point (for "near the map centre").
+    /// Place search for the UI: regional matches first, then world ones.
+    pub fn search(&self, query: &str, limit: usize) -> anyhow::Result<Vec<Place>> {
+        Ok(self
+            .find(query, None, |_| false, limit)?
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect())
+    }
+
+    /// Place search sorted by distance from a point (for "near the map centre"),
+    /// regional matches first, then world ones.
     pub fn search_near(
         &self,
         query: &str,
@@ -410,20 +551,16 @@ impl Maps {
         lon: f64,
         limit: usize,
     ) -> anyhow::Result<Vec<(Place, f64)>> {
-        let mut v: Vec<(Place, f64)> = gazetteer::rank(query, self.candidates(query)?, usize::MAX)
+        Ok(self
+            .find(query, Some((lat, lon)), |_| false, limit)?
             .into_iter()
-            .map(|p| {
-                let d = gazetteer::distance_km(lat, lon, p.lat, p.lon);
-                (p, d)
-            })
-            .collect();
-        v.sort_by(|a, b| a.1.total_cmp(&b.1));
-        v.truncate(limit);
-        Ok(v)
+            .map(|(p, d)| (p, d.unwrap_or(0.0)))
+            .collect())
     }
 
-    /// Places of the given kinds (any kind when empty) nearest to a point, across
-    /// every region, closest first, with distance and direction from the point.
+    /// Places of the given kinds (any kind when empty) nearest to a point, closest
+    /// first, with distance and direction from the point. From the detailed
+    /// regions, or from the world overview when `overview` is set.
     pub fn nearest(
         &self,
         lat: f64,
@@ -431,8 +568,19 @@ impl Maps {
         kinds: &[&str],
         limit: usize,
     ) -> anyhow::Result<Vec<NearPlace>> {
+        self.nearest_in(false, lat, lon, kinds, limit)
+    }
+
+    fn nearest_in(
+        &self,
+        overview: bool,
+        lat: f64,
+        lon: f64,
+        kinds: &[&str],
+        limit: usize,
+    ) -> anyhow::Result<Vec<NearPlace>> {
         let mut all = Vec::new();
-        for g in &self.gazetteers {
+        for g in self.gazetteers.iter().filter(|g| g.overview == overview) {
             // A few extra: the same place mapped as a node and an area is one place.
             all.extend(g.nearest(lat, lon, kinds, limit * 2 + 2)?);
         }
@@ -451,48 +599,62 @@ impl Maps {
     /// places of any kind and the nearest settlement and safety places.
     pub fn spot(&self, lat: f64, lon: f64) -> anyhow::Result<Spot> {
         let region = self
-            .regions
-            .iter()
+            .detailed()
             .find(|r| {
                 r.bounds
                     .is_some_and(|b| lon >= b[0] && lat >= b[1] && lon <= b[2] && lat <= b[3])
             })
             .map(|r| r.name.clone());
-        // Far outside every region: no list of places hundreds of km away.
-        let bounds: Vec<[f64; 4]> = self.regions.iter().filter_map(|r| r.bounds).collect();
-        let m = SPOT_OUTSIDE_MARGIN_DEG;
-        if !bounds.is_empty()
-            && !bounds
-                .iter()
-                .any(|b| lon >= b[0] - m && lat >= b[1] - m && lon <= b[2] + m && lat <= b[3] + m)
-        {
-            return Ok(Spot {
-                lat,
-                lon,
-                region: None,
-                outside_region: true,
-                nearby: Vec::new(),
-                nearest: BTreeMap::new(),
-            });
-        }
-        let mut nearby = self.nearest(lat, lon, &[], SPOT_NEARBY)?;
-        nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
-        let mut nearest = BTreeMap::new();
-        for (key, kinds) in SPOT_KINDS {
-            if let Some(p) = self.nearest(lat, lon, kinds, 1)?.into_iter().next() {
-                nearest.insert(*key, p);
-            }
-        }
-        Ok(Spot {
+        let has_bounds = self.detailed().any(|r| r.bounds.is_some());
+        let inside = self.in_detail(lat, lon, SPOT_OUTSIDE_MARGIN_DEG)
+            || (!has_bounds && !self.has_overview());
+        let mut spot = Spot {
             lat,
             lon,
             region,
-            outside_region: false,
-            nearby,
-            nearest,
-        })
+            outside_region: !inside,
+            overview: false,
+            notice: None,
+            nearby: Vec::new(),
+            nearest: BTreeMap::new(),
+        };
+        if inside {
+            let mut nearby = self.nearest(lat, lon, &[], SPOT_NEARBY)?;
+            nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
+            spot.nearby = nearby;
+            for (key, kinds) in SPOT_KINDS {
+                if let Some(p) = self.nearest(lat, lon, kinds, 1)?.into_iter().next() {
+                    spot.nearest.insert(*key, p);
+                }
+            }
+        } else if self.has_overview() {
+            // Outside every detailed region: towns from the world list only, no
+            // hospitals, shelters or water (the world map does not have them).
+            spot.overview = true;
+            spot.notice = Some(WORLD_ONLY_NOTICE);
+            let mut nearby = self.nearest_in(true, lat, lon, &[], SPOT_NEARBY)?;
+            nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
+            spot.nearby = nearby;
+            if let Some(p) = self
+                .nearest_in(true, lat, lon, SPOT_KINDS[0].1, 1)?
+                .into_iter()
+                .find(|p| p.distance_km <= SPOT_OVERVIEW_TOWN_KM)
+            {
+                spot.nearest.insert(SPOT_KINDS[0].0, p);
+            }
+        }
+        // Far outside every region and no world map: no list of places far away.
+        Ok(spot)
     }
 }
+
+/// A world-list town this close (km) to a regional match of the same name is the
+/// same place, and is left out of search results.
+pub const DUPLICATE_KM: f64 = 10.0;
+
+/// Outside every detailed region, the nearest world-list town is given only when it
+/// is this close (km).
+pub const SPOT_OVERVIEW_TOWN_KM: f64 = 50.0;
 
 /// A spot this far (degrees, about 10 km) or more outside every region's bounds is
 /// outside the map: [`Maps::spot`] lists no places for it.
@@ -557,9 +719,14 @@ pub struct Spot {
     pub lon: f64,
     /// The region whose bounds hold the point, if any.
     pub region: Option<String>,
-    /// The point is outside every region (by [`SPOT_OUTSIDE_MARGIN_DEG`]); `nearby`
-    /// and `nearest` are then empty.
+    /// The point is outside every detailed region (by [`SPOT_OUTSIDE_MARGIN_DEG`]).
+    /// `nearby` and `nearest` are then empty, unless `overview` is set.
     pub outside_region: bool,
+    /// Outside every detailed region, but on the world overview: `nearby` and the
+    /// `settlement` entry of `nearest` come from the world list of towns.
+    pub overview: bool,
+    /// [`WORLD_ONLY_NOTICE`] when `overview` is set.
+    pub notice: Option<&'static str>,
     pub nearby: Vec<NearPlace>,
     /// Keys from [`SPOT_KINDS`]; a group with no place on the map is left out.
     pub nearest: BTreeMap<&'static str, NearPlace>,
@@ -829,6 +996,286 @@ mod tests {
         let prompt = tools::system_prompt(&maps);
         assert!(prompt.contains("call get_directions"), "{prompt}");
         assert!(prompt.contains("closed or damaged"));
+    }
+
+    /// The fixture plus a world overview pack: towns only, with areas.
+    fn with_world() -> (tempfile::TempDir, Maps) {
+        let (dir, _) = fixture();
+        let d = dir.path();
+        let g = GazetteerWriter::create(&d.join("gazetteer-world.sqlite")).unwrap();
+        for (name, kind, lat, lon, imp, area) in [
+            (
+                "Asheville",
+                "city",
+                35.6009,
+                -82.5540,
+                150,
+                "North Carolina, United States",
+            ),
+            (
+                "Paris",
+                "city",
+                48.8534,
+                2.3488,
+                166,
+                "Île-de-France, France",
+            ),
+            (
+                "Paris",
+                "town",
+                33.6609,
+                -95.5555,
+                124,
+                "Texas, United States",
+            ),
+            (
+                "Lyon",
+                "city",
+                45.7485,
+                4.8467,
+                156,
+                "Auvergne-Rhône-Alpes, France",
+            ),
+            (
+                "Spring Hill",
+                "town",
+                35.7512,
+                -86.9300,
+                120,
+                "Tennessee, United States",
+            ),
+            (
+                "Paris 12e Arrondissement",
+                "suburb",
+                48.8350,
+                2.4213,
+                100,
+                "Île-de-France, France",
+            ),
+            (
+                "Seyssinet-Pariset",
+                "town",
+                45.1786,
+                5.6985,
+                110,
+                "Auvergne-Rhône-Alpes, France",
+            ),
+        ] {
+            g.add_place(name, kind, lat, lon, imp, Some(area)).unwrap();
+        }
+        g.finish().unwrap();
+        std::fs::write(
+            d.join("basemap-world.pmtiles"),
+            pmtiles::fake_header(1, 0, 8, [-180.0, -85.05, 180.0, 85.05]),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("region-world.json"),
+            r#"{"name":"World overview","built":"2026-11-16","schema":"protomaps","overview":true,"attribution":["GeoNames (CC BY 4.0)"]}"#,
+        )
+        .unwrap();
+        let maps = Maps::open(d).unwrap();
+        (dir, maps)
+    }
+
+    #[test]
+    fn world_overview_is_listed_but_not_detailed() {
+        let (_d, maps) = with_world();
+        assert!(maps.has_overview());
+        let w = maps.regions().iter().find(|r| r.id == "world").unwrap();
+        assert!(w.overview);
+        assert_eq!(w.schema, SCHEMA_PROTOMAPS);
+        assert_eq!(w.gazetteer.as_ref().unwrap().place_count, 7);
+        let t = maps.regions().iter().find(|r| r.id == "test").unwrap();
+        assert!(!t.overview);
+        assert_eq!(t.schema, SCHEMA_PREPSTICK);
+        assert_eq!(maps.detailed().count(), 1);
+        assert!(maps.in_detail(35.6, -82.55, 0.0));
+        assert!(!maps.in_detail(48.85, 2.35, 0.1));
+    }
+
+    #[test]
+    fn search_lists_regional_matches_before_world_ones() {
+        let (_d, maps) = with_world();
+        // The world copy of Asheville is the same town: left out.
+        let hits = maps.search("asheville", 5).unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].region, "test");
+        // Regional first, even when a world town matches better by name.
+        let hits = maps.search("spring", 5).unwrap();
+        assert_eq!(hits[0].name, "Mount Mitchell State Park Spring");
+        assert_eq!(hits.last().unwrap().name, "Spring Hill");
+        assert!(hits.last().unwrap().overview);
+        // Bigger towns first among world matches; the area tells them apart.
+        let hits = maps.search("paris", 2).unwrap();
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].area.as_deref(), Some("Île-de-France, France"));
+        assert!(hits.iter().all(|p| p.overview));
+        // Area words are searchable.
+        let hits = maps.search("paris texas", 5).unwrap();
+        assert_eq!(hits[0].area.as_deref(), Some("Texas, United States"));
+        // Near a point: still regional first, then world by distance.
+        let near = maps.search_near("paris", 35.6, -82.55, 5).unwrap();
+        assert!(near[0].0.area.as_deref().unwrap().starts_with("Texas"));
+        assert!(near[0].1 < near[1].1);
+        // From Lyon: Paris itself first, before nearer names that only contain it.
+        let near = maps.search_near("paris", 45.75, 4.85, 5).unwrap();
+        assert_eq!(near[0].0.area.as_deref(), Some("Île-de-France, France"));
+        assert_eq!(near[0].0.name, "Paris");
+        assert_eq!(near[2].0.name, "Paris 12e Arrondissement");
+        // Kinds the world list does not have stay regional.
+        assert!(
+            maps.search("hospital", 5)
+                .unwrap()
+                .iter()
+                .all(|p| !p.overview)
+        );
+        let v = serde_json::to_value(&hits[0]).unwrap();
+        assert_eq!(v["overview"], true);
+        let v = serde_json::to_value(&maps.search("weaverville", 1).unwrap()[0]).unwrap();
+        assert!(
+            v.get("overview").is_none() && v.get("area").is_none(),
+            "{v}"
+        );
+    }
+
+    #[test]
+    fn spot_outside_detail_says_world_map_only() {
+        let (_d, maps) = with_world();
+        let s = maps.spot(48.86, 2.35).unwrap();
+        assert!(s.outside_region && s.overview);
+        assert_eq!(s.notice, Some(WORLD_ONLY_NOTICE));
+        assert!(s.region.is_none());
+        assert_eq!(s.nearest["settlement"].name, "Paris");
+        assert_eq!(s.nearest.len(), 1, "no safety places from the world list");
+        assert_eq!(s.nearby[0].name, "Paris");
+        // Mid ocean: said so, and no town hundreds of km away.
+        let s = maps.spot(-33.9, 151.2).unwrap();
+        assert!(s.overview && s.nearest.is_empty() && s.nearby.is_empty());
+        // Inside the detailed region: as before, with no world towns.
+        let s = maps.spot(35.60, -82.551).unwrap();
+        assert!(!s.outside_region && !s.overview && s.notice.is_none());
+        assert_eq!(s.nearest["settlement"].name, "Asheville");
+        assert!(s.nearest.contains_key("hospital"));
+    }
+
+    #[test]
+    fn tools_mark_world_results_and_routes_say_no_detail() {
+        let (d, _) = with_world();
+        std::fs::write(d.path().join("roads-test.bin"), roads::tests::town_bytes()).unwrap();
+        let maps = Maps::open(d.path()).unwrap();
+        let out = tools::execute(&maps, r#"{"query":"Lyon"}"#, None);
+        assert!(
+            out.content
+                .contains("Lyon, Auvergne-Rhône-Alpes, France (city, world map only)"),
+            "{}",
+            out.content
+        );
+        assert!(out.content.contains("towns and main roads only"));
+        assert!(out.show.unwrap().zoom <= 10.0);
+        let out = tools::execute(&maps, r#"{"query":"hospital","near":"Weaverville"}"#, None);
+        assert!(!out.content.contains("world map"), "{}", out.content);
+        assert_eq!(
+            maps.route((35.6002, -82.5501), (48.85, 2.35), Profile::Car),
+            Err(RouteFailure::NoDetail)
+        );
+        assert!(
+            RouteFailure::NoDetail
+                .to_string()
+                .starts_with(WORLD_ONLY_NOTICE)
+        );
+        let out = tools::directions(&maps, r#"{"to":"Lyon"}"#, Some((35.6002, -82.5501)));
+        assert!(
+            out.content.starts_with("No route by road"),
+            "{}",
+            out.content
+        );
+        assert!(out.content.contains(WORLD_ONLY_NOTICE), "{}", out.content);
+        // Still routes inside the region.
+        assert!(
+            maps.route((35.6002, -82.5501), (35.61, -82.531), Profile::Car)
+                .is_ok()
+        );
+        let prompt = tools::system_prompt(&maps);
+        assert!(
+            prompt.contains(
+                "map of Test County, plus a world map that shows towns and main roads only"
+            ),
+            "{prompt}"
+        );
+    }
+
+    #[test]
+    fn find_place_says_when_origin_is_outside_detail() {
+        let (_d, maps) = with_world();
+        let out = tools::execute(&maps, r#"{"query":"hospital"}"#, Some((48.86, 2.35)));
+        assert!(
+            out.content
+                .contains("The user's marked spot is outside every detailed region"),
+            "{}",
+            out.content
+        );
+        assert!(out.content.contains(WORLD_ONLY_NOTICE), "{}", out.content);
+        let out = tools::execute(&maps, r#"{"query":"hospital","near":"Lyon"}"#, None);
+        assert!(
+            out.content
+                .contains("Lyon is outside every detailed region"),
+            "{}",
+            out.content
+        );
+        // Inside the region: no such note.
+        let out = tools::execute(&maps, r#"{"query":"hospital"}"#, Some((35.6, -82.55)));
+        assert!(!out.content.contains("outside every"), "{}", out.content);
+    }
+
+    /// A region on the road grid with unnamed gas stations (named for their kind by
+    /// map-build) farther from the start than a named one.
+    fn gas_fixture() -> (tempfile::TempDir, Maps) {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let g = GazetteerWriter::create(&d.join("gazetteer-gas.sqlite")).unwrap();
+        for (name, kind, lat, lon) in [
+            ("Gas station", "fuel", 35.61, -82.53),
+            ("Gas station", "fuel", 35.60, -82.53),
+            ("Gas station", "fuel", 35.61, -82.54),
+            ("Ingles Gas Express", "fuel", 35.60, -82.54),
+        ] {
+            g.add(name, kind, lat, lon).unwrap();
+        }
+        g.set_meta("region", "gas").unwrap();
+        g.finish().unwrap();
+        std::fs::write(
+            d.join("basemap-gas.pmtiles"),
+            pmtiles::fake_header(1, 0, 13, [-82.6, 35.55, -82.5, 35.65]),
+        )
+        .unwrap();
+        std::fs::write(d.join("roads-gas.bin"), roads::tests::town_bytes()).unwrap();
+        let maps = Maps::open(d).unwrap();
+        (dir, maps)
+    }
+
+    #[test]
+    fn kind_search_near_a_point_is_nearest_first() {
+        let (_d, maps) = gas_fixture();
+        let start = (35.6002, -82.5501);
+        let near = maps
+            .search_near("gas station", start.0, start.1, 5)
+            .unwrap();
+        assert_eq!(near[0].0.name, "Ingles Gas Express", "{near:?}");
+        assert!(near.windows(2).all(|w| w[0].1 <= w[1].1), "{near:?}");
+        let out = tools::execute(&maps, r#"{"query":"gas station"}"#, Some(start));
+        assert_eq!(
+            out.show.unwrap().name,
+            "Ingles Gas Express",
+            "{}",
+            out.content
+        );
+        let out = tools::directions(&maps, r#"{"to":"gas station"}"#, Some(start));
+        assert!(
+            out.content.contains("to Ingles Gas Express"),
+            "{}",
+            out.content
+        );
     }
 
     #[test]

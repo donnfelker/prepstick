@@ -72,6 +72,7 @@ pub fn status(state: &AppState) -> Value {
                 "layers": r.layers.iter().map(|l| l.kind.as_str()).collect::<Vec<_>>(),
                 "places": r.gazetteer.is_some(),
                 "directions": r.roads.is_some(),
+                "overview": r.overview,
                 "size_bytes": r.size_bytes,
             })).collect::<Vec<_>>(),
             "error": Value::Null,
@@ -185,6 +186,7 @@ fn route_error(e: &prepstick_maps::RouteFailure) -> ApiError {
     use prepstick_maps::RouteFailure;
     match e {
         RouteFailure::NoRoads => ApiError::new(StatusCode::NOT_FOUND, "no_roads", e.to_string()),
+        RouteFailure::NoDetail => ApiError::new(StatusCode::NOT_FOUND, "no_detail", e.to_string()),
         RouteFailure::Load(_) => ApiError::internal(e.to_string()),
         RouteFailure::Route(_) => {
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "no_route", e.to_string())

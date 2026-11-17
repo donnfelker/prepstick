@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Polygon, MultiPolygon } from 'geojson';
-import { farAndWhere, floodLabel, polygonContains, spotFactLines, spotMessage, type SpotFacts } from './spot';
+import { farAndWhere, floodLabel, polygonContains, spotFactLines, spotMessage, WORLD_ONLY_NOTICE, type SpotFacts } from './spot';
 import type { NearPlace } from './types';
 
 const near = (name: string, kind: string, km: number, direction: string): NearPlace => ({
@@ -95,6 +95,34 @@ describe('ask about this spot', () => {
     const lines = spotFactLines(far);
     expect(lines[1]).toBe('Map region: this spot is outside the offline map on this stick, so no places are listed for it');
     expect(lines.some((l) => l.startsWith('Nearest'))).toBe(false);
+  });
+
+  it('says when only the world map covers the spot', () => {
+    const paris = near('Paris', 'city', 0.74, 'south');
+    const world: SpotFacts = {
+      ...facts,
+      lat: 48.86,
+      lon: 2.35,
+      elevationM: null,
+      flood: null,
+      areas: [],
+      marked: [],
+      spot: {
+        lat: 48.86,
+        lon: 2.35,
+        region: null,
+        outside_region: true,
+        overview: true,
+        notice: WORLD_ONLY_NOTICE,
+        nearby: [paris],
+        nearest: { settlement: paris },
+      },
+    };
+    const lines = spotFactLines(world);
+    expect(lines[1]).toBe(`Map region: ${WORLD_ONLY_NOTICE} No hospitals, shelters, water sources, or flood zones are mapped here`);
+    expect(lines[3]).toBe('Flood zones: not checked (no flood map here)');
+    expect(lines.some((l) => l.startsWith('Nearest town or place: Paris (city)'))).toBe(true);
+    expect(lines.some((l) => l.includes('not inside a mapped FEMA flood zone'))).toBe(false);
   });
 
   it('puts the question first and the facts after', () => {

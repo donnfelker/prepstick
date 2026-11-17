@@ -6,12 +6,18 @@
   import { app } from '../lib/app.svelte';
   import { CARD_DISMISS, CARD_LABEL, CARD_LINES, dismissCard, shouldShowCard } from '../lib/citedAnswers';
 
-  let dismissedHere = $state(false);
-  const show = $derived(shouldShowCard(app.settings, dismissedHere));
+  // Read from app.settings, not local state: ChatView (and this card) is rebuilt for
+  // every chat, and a dismissal on a phone must hold until the page reloads.
+  const show = $derived(shouldShowCard(app.settings));
 
   function dismiss() {
-    dismissedHere = true;
-    void dismissCard(app.isPhone, (patch) => app.saveSettings(patch));
+    void dismissCard(
+      app.isPhone,
+      (patch) => app.saveSettings(patch),
+      () => {
+        if (app.settings) app.settings = { ...app.settings, citations_card_seen: true };
+      },
+    );
   }
 </script>
 
@@ -25,7 +31,7 @@
         </li>
       {/each}
     </ul>
-    <button type="button" class="btn small" onclick={dismiss}>{CARD_DISMISS}</button>
+    <button type="button" class="btn" onclick={dismiss}>{CARD_DISMISS}</button>
   </section>
 {/if}
 
@@ -73,8 +79,5 @@
     font-family: var(--mono);
     font-size: 0.85em;
     color: var(--accent);
-  }
-  .btn.small {
-    min-height: 44px;
   }
 </style>

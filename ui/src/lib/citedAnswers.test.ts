@@ -3,37 +3,47 @@ import { CARD_DISMISS, CARD_LABEL, CARD_LINES, EMPTY_STATE_LINE, dismissCard, sh
 
 describe('shouldShowCard', () => {
   it('waits for settings', () => {
-    expect(shouldShowCard(null, false)).toBe(false);
+    expect(shouldShowCard(null)).toBe(false);
   });
 
   it('shows until it was seen', () => {
-    expect(shouldShowCard({ citations_card_seen: false }, false)).toBe(true);
+    expect(shouldShowCard({ citations_card_seen: false })).toBe(true);
     // An older server or settings file without the field: show it once.
-    expect(shouldShowCard({}, false)).toBe(true);
-    expect(shouldShowCard({ citations_card_seen: true }, false)).toBe(false);
-  });
-
-  it('stays hidden after a dismissal in this page', () => {
-    expect(shouldShowCard({ citations_card_seen: false }, true)).toBe(false);
+    expect(shouldShowCard({})).toBe(true);
+    expect(shouldShowCard({ citations_card_seen: true })).toBe(false);
   });
 });
 
 describe('dismissCard', () => {
   it('saves the setting from the computer', async () => {
     const save = vi.fn().mockResolvedValue({});
-    expect(await dismissCard(false, save)).toBe(true);
+    const markSeen = vi.fn();
+    expect(await dismissCard(false, save, markSeen)).toBe(true);
     expect(save).toHaveBeenCalledWith({ citations_card_seen: true });
+    expect(markSeen).not.toHaveBeenCalled();
   });
 
-  it('does not save from a phone', async () => {
+  it('does not save from a phone, and keeps it hidden for the next chat', async () => {
+    // The card reads app.settings each time ChatView mounts, so a phone dismissal is
+    // written there in memory and holds across chats until the page reloads.
+    let settings: { citations_card_seen?: boolean } = { citations_card_seen: false };
     const save = vi.fn().mockResolvedValue({});
-    expect(await dismissCard(true, save)).toBe(false);
+    const markSeen = vi.fn(() => {
+      settings = { ...settings, citations_card_seen: true };
+    });
+    expect(shouldShowCard(settings)).toBe(true);
+    expect(await dismissCard(true, save, markSeen)).toBe(false);
     expect(save).not.toHaveBeenCalled();
+    expect(markSeen).toHaveBeenCalledOnce();
+    // A remount (another chat) reads the same settings.
+    expect(shouldShowCard(settings)).toBe(false);
   });
 
-  it('survives a failed save', async () => {
+  it('survives a failed save and still hides the card', async () => {
     const save = vi.fn().mockRejectedValue(new Error('offline'));
-    expect(await dismissCard(false, save)).toBe(false);
+    const markSeen = vi.fn();
+    expect(await dismissCard(false, save, markSeen)).toBe(false);
+    expect(markSeen).toHaveBeenCalledOnce();
   });
 });
 

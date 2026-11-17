@@ -146,7 +146,10 @@ struct AddonArgs {
     /// Stick folder the files go under (`maps`); default: the stick root.
     #[arg(long, default_value = "")]
     prefix: String,
-    /// Component id: large-model, wikipedia-full, map-<region>, pack-<id>, ...
+    /// Component id: map-<region> (files `maps/<name>-<region>.*`), or pack-<id> or
+    /// wikipedia-full (files under `library/packs/`, `library/index/<pack>.*`,
+    /// `library/LICENSES-<pack>.md`). Models and the stick's required parts go through
+    /// `make-update build`, which runs the safety gate.
     #[arg(long)]
     id: String,
     /// The add-on's own version (a date, a model id): part of the file name.
@@ -162,8 +165,12 @@ struct AddonArgs {
     #[arg(long)]
     built: Option<String>,
     /// Smallest stick this add-on fits, with the release on it.
-    #[arg(long)]
+    #[arg(long, required_unless_present = "full_release")]
     min_stick_bytes: Option<u64>,
+    /// The release.json of the full file this add-on goes with (`make-update build`
+    /// writes it): the smallest stick is that release's plus this add-on's files.
+    #[arg(long, value_name = "RELEASE_JSON", conflicts_with = "min_stick_bytes")]
+    full_release: Option<PathBuf>,
     #[command(flatten)]
     keys: KeyArgs,
     /// Output folder (created if missing).
@@ -557,6 +564,67 @@ fn build(a: &BuildArgs) -> Result<Vec<pack::Built>> {
     Ok(built)
 }
 
+/// Where a `make-update addon` file may go: a map region's files or a library pack's.
+/// Models (the safety gate), launchers, engines, the manifest and the required parts are
+/// refused; they come only from `make-update build`.
+fn check_addon_files(id: &str, files: &[ReleaseFile]) -> Result<()> {
+    let refuse = |m: String| -> Result<()> {
+        bail!(
+            "{m}. `make-update addon` builds map regions and library packs only; models and the stick's own parts go through `make-update build`"
+        )
+    };
+    if files.is_empty() {
+        bail!("the folder holds no files");
+    }
+    let region = id.strip_prefix("map-");
+    let pack = if id == "wikipedia-full" {
+        Some("wikipedia-full")
+    } else {
+        id.strip_prefix("pack-")
+    };
+    if region.is_none() && pack.is_none() {
+        return refuse(format!(
+            "--id {id} is not map-<region>, pack-<id> or wikipedia-full"
+        ));
+    }
+    for f in files {
+        // Compared case-insensitively: exFAT and NTFS fold case.
+        let low = f.path.to_lowercase();
+        if low.ends_with(".gguf") || low.starts_with("models/") {
+            return refuse(format!("{} is a model file", f.path));
+        }
+        let ok = if let Some(r) = region {
+            low.strip_prefix("maps/").is_some_and(|name| {
+                let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
+                !name.contains('/')
+                    && stem
+                        .strip_suffix(&format!("-{r}"))
+                        .is_some_and(|k| !k.is_empty())
+            })
+        } else {
+            let p = pack.expect("checked");
+            low.starts_with("library/packs/")
+                || low
+                    .strip_prefix("library/index/")
+                    .and_then(|n| {
+                        n.strip_suffix(".sqlite")
+                            .or_else(|| n.strip_suffix(".vectors.bin"))
+                    })
+                    .is_some_and(|stem| stem == p)
+                || low == format!("library/licenses-{p}.md")
+        };
+        if !ok {
+            return refuse(format!(
+                "{} is not a file of add-on {id} (a map region's files are \
+                 maps/<name>-<region>.<ext>; a pack's are library/packs/..., \
+                 library/index/<pack>.sqlite or .vectors.bin, library/LICENSES-<pack>.md)",
+                f.path
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Build one add-on file from a folder.
 fn addon(a: &AddonArgs) -> Result<pack::Built> {
     check_chunk(a.keys.chunk_size)?;
@@ -615,6 +683,7 @@ fn addon(a: &AddonArgs) -> Result<pack::Built> {
         }
     }
     files.sort_by(|x, y| x.path.cmp(&y.path));
+    check_addon_files(&a.id, &files)?;
     let comp = Component {
         id: a.id.clone(),
         required: false,
@@ -622,9 +691,20 @@ fn addon(a: &AddonArgs) -> Result<pack::Built> {
         version: Some(a.addon_version.clone()),
         files,
     };
-    let min = a
-        .min_stick_bytes
-        .unwrap_or_else(|| min_stick_for(on_disk(comp.files.iter().map(|f| f.bytes))));
+    let min = match (&a.min_stick_bytes, &a.full_release) {
+        (Some(m), _) => *m,
+        (None, Some(p)) => {
+            let full = Release::parse(
+                &fs::read(p).with_context(|| format!("cannot read {}", p.display()))?,
+            )
+            .with_context(|| format!("{} is not a release.json", p.display()))?;
+            if full.kind != "full" {
+                bail!("{} is not a full release's release.json", p.display());
+            }
+            addon_min_stick(full.min_stick_bytes, &comp)
+        }
+        (None, None) => bail!("give --full-release or --min-stick-bytes"),
+    };
     let r = addon_release(&comp, &a.release_version, &built, min)?;
     fs::create_dir_all(&a.out)?;
     let out = a.out.join(format!(

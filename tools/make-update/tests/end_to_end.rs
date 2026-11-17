@@ -634,6 +634,8 @@ fn a_folder_becomes_an_addon_file() {
         s("2026-12-02"),
         s("--out"),
         addons.display().to_string(),
+        s("--full-release"),
+        out.join("release.json").display().to_string(),
     ];
     a.extend(fx.key_args());
     let printed = ok(&a);
@@ -648,11 +650,62 @@ fn a_folder_becomes_an_addon_file() {
     let sr = Release::parse(&fs::read(stick.join("release.json")).unwrap()).unwrap();
     assert_eq!(sr.component("map-tn").unwrap().title(), "Map: Tennessee");
 
+    // The smallest stick is the full release's plus the add-on's files.
+    let full = Release::parse(&fs::read(out.join("release.json")).unwrap()).unwrap();
+    let r: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(
+        r["min_stick_bytes"].as_u64().unwrap(),
+        full.min_stick_bytes + 3 * 128 * 1024
+    );
+
     // Ids and versions that can't be file names are refused.
-    let mut bad = a.clone();
-    let i = bad.iter().position(|x| x == "map-tn").unwrap();
-    bad[i] = s("Map TN");
-    assert!(fails(&bad).contains("add-on id"));
+    let set = |args: &[String], flag: &str, v: &str| {
+        let mut b = args.to_vec();
+        let i = b.iter().position(|x| x == flag).unwrap();
+        b[i + 1] = v.to_string();
+        b
+    };
+    assert!(fails(&set(&a, "--id", "Map TN")).contains("add-on id"));
+    // Required parts, models and files outside a region's or pack's are refused.
+    for id in [
+        "app",
+        "model-standard",
+        "library-essentials",
+        "fallback",
+        "large-model",
+    ] {
+        let e = fails(&set(&a, "--id", id));
+        assert!(
+            e.contains("map regions and library packs only"),
+            "{id}: {e}"
+        );
+    }
+    let e = fails(&set(&a, "--id", "map-nc"));
+    assert!(e.contains("is not a file of add-on map-nc"), "{e}");
+    for prefix in ["", "Data", "models", "bin/linux-x64"] {
+        let e = fails(&set(&a, "--prefix", prefix));
+        assert!(
+            e.contains("map regions and library packs only"),
+            "{prefix}: {e}"
+        );
+    }
+    let model = fx.p("model");
+    write(&model, "basemap-tn.gguf", [1u8; 10]);
+    let e = fails(&set(&a, "--dir", &model.display().to_string()));
+    assert!(e.contains("is a model file"), "{e}");
+    let pack = fx.p("pack");
+    write(&pack, "index/self-reliance.sqlite", [1u8; 10]);
+    write(&pack, "packs/self-reliance/pack.json", "{}");
+    write(&pack, "manifest.json", "{}");
+    let mut p = set(&a, "--dir", &pack.display().to_string());
+    p = set(&p, "--prefix", "library");
+    p = set(&p, "--id", "pack-self-reliance");
+    let e = fails(&p);
+    assert!(e.contains("library/manifest.json is not a file"), "{e}");
+    let mut no_min = a.clone();
+    let i = no_min.iter().position(|x| x == "--full-release").unwrap();
+    no_min.drain(i..i + 2);
+    assert!(fails(&no_min).contains("--min-stick-bytes"));
 }
 
 #[test]

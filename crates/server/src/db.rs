@@ -851,6 +851,86 @@ pub fn delete_note(c: &Conn, id: &str) -> rusqlite::Result<bool> {
 mod tests {
     use super::*;
 
+    /// `fixtures/databases/`: one chat database per schema version a release shipped.
+    fn fixture_dir() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/databases")
+    }
+
+    /// Writes `fixtures/databases/app-schema-<n>.sqlite` for every schema in MIGRATIONS
+    /// that has no fixture yet, as that schema's release would have left it. Run after
+    /// adding a migration: `cargo test -p prepstick-server -- --ignored write_fixture`.
+    #[test]
+    #[ignore = "writes fixture files into the repository"]
+    fn write_fixture_databases() {
+        let dir = fixture_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in 1..=MIGRATIONS.len() {
+            let path = dir.join(format!("app-schema-{n}.sqlite"));
+            if path.exists() {
+                continue;
+            }
+            let c = Connection::open(&path).unwrap();
+            for sql in &MIGRATIONS[..n] {
+                c.execute_batch(sql).unwrap();
+            }
+            c.execute_batch(&format!(
+                "PRAGMA user_version = {n};
+                 INSERT INTO chats VALUES ('fixture-chat', 'Fixture chat', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z');
+                 INSERT INTO messages (id, chat_id, role, content, status, created_at)
+                 VALUES ('fixture-q', 'fixture-chat', 'user', 'How do I store water?', 'complete', '2026-11-01T00:00:00.000Z'),
+                        ('fixture-a', 'fixture-chat', 'assistant', 'Answer from schema {n}.', 'complete', '2026-11-01T00:00:01.000Z');"
+            ))
+            .unwrap();
+            if n >= 4 {
+                c.execute_batch(
+                    "INSERT INTO notes VALUES ('fixture-note', 'Fixture note', 'Kept across updates.', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z');",
+                )
+                .unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn fixture_databases_from_every_schema_migrate() {
+        let mut seen = std::collections::BTreeSet::new();
+        for e in std::fs::read_dir(fixture_dir()).unwrap() {
+            let src = e.unwrap().path();
+            if src.extension().is_none_or(|x| x != "sqlite") {
+                continue;
+            }
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("app.sqlite");
+            std::fs::copy(&src, &path).unwrap();
+            let schema: i64 = Connection::open(&path)
+                .unwrap()
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap();
+            let db = Db::open(&path).unwrap();
+            let chats = db.with(list_chats).unwrap();
+            assert_eq!(chats.len(), 1, "{}", src.display());
+            assert_eq!(chats[0].title, "Fixture chat");
+            let msgs = db.with(|c| list_messages(c, "fixture-chat")).unwrap();
+            assert_eq!(msgs.len(), 2);
+            assert_eq!(msgs[1].content, format!("Answer from schema {schema}."));
+            if schema >= 4 {
+                let note = db.with(|c| get_note(c, "fixture-note")).unwrap().unwrap();
+                assert_eq!(note.body, "Kept across updates.");
+            }
+            // Migrated to the newest schema.
+            let now: i64 = db
+                .with(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0)))
+                .unwrap();
+            assert_eq!(now as usize, MIGRATIONS.len());
+            db.close().unwrap();
+            seen.insert(schema as usize);
+        }
+        let want: std::collections::BTreeSet<usize> = (1..=MIGRATIONS.len()).collect();
+        assert_eq!(
+            seen, want,
+            "a fixture for every schema; run write_fixture_databases after adding a migration"
+        );
+    }
+
     #[test]
     fn migrate_and_crud() {
         let dir = tempfile::tempdir().unwrap();

@@ -40,9 +40,12 @@
 #   --models DIR             folder holding manifest.json and the GGUFs (default: dev-stick/models)
 #   --library DIR            default: dev-stick/library if it exists
 #   --include-pack ID        keep a library pack that is left out by default (repeatable).
+#   --with-pack ID           the same as --include-pack.
 #                            Left out by default: medlineplus (pending legal review, not in
-#                            the safety eval) and wikipedia-full (Full Wikipedia, about
-#                            1 million articles, CC BY-SA 4.0; --include-pack wikipedia-full).
+#                            the safety eval), wikipedia-full (Full Wikipedia, about
+#                            1 million articles, CC BY-SA 4.0; --include-pack wikipedia-full),
+#                            and self-reliance (pre-1931 books, an optional pack;
+#                            --with-pack self-reliance).
 #                            The library index is one file per pack (index/<pack>.sqlite and
 #                            index/<pack>.vectors.bin): only the kept packs' files are
 #                            copied, and LICENSES.md is written again for the kept packs.
@@ -94,7 +97,7 @@ LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0; REQUIRE_ALL=0
 GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0; ALLOW_UNVETTED_VISION=0
 INCLUDE_PACKS=(); LIBRARY_BUILD="$ROOT/target/release/library-build"
 # Packs left off a stick unless --include-pack names them.
-DEFAULT_EXCLUDED_PACKS=(medlineplus wikipedia-full)
+DEFAULT_EXCLUDED_PACKS=(medlineplus wikipedia-full self-reliance)
 # Packs whose vectors cover each article's lead passage only
 # (docs/decisions/2026-11-14-wikipedia-full-lead-vectors.md).
 LEAD_ONLY_PACKS=(wikipedia-full)
@@ -112,7 +115,7 @@ while [[ $# -gt 0 ]]; do
     --vcruntime) VCRT="$2"; shift 2 ;;
     --models) MODELS="$2"; shift 2 ;;
     --library) LIBRARY="$2"; shift 2 ;;
-    --include-pack) INCLUDE_PACKS+=("$2"); shift 2 ;;
+    --include-pack|--with-pack) INCLUDE_PACKS+=("$2"); shift 2 ;;
     --library-build) LIBRARY_BUILD="$2"; shift 2 ;;
     --maps) MAPS="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
@@ -330,7 +333,7 @@ PY
   while IFS=$'\t' read -r what pid dir; do
     case "$what" in
       keep) keep_dirs+=("$dir"); keep_ids+=("$pid"); log "   pack $pid: included" ;;
-      drop) log "   pack $pid: left out (not cleared for the stick yet; pass --include-pack $pid to keep it)" ;;
+      drop) log "   pack $pid: left out by default (pass --include-pack $pid to keep it)" ;;
       layout) layout="$pid" ;;
       index) index_ids="$pid" ;;
     esac

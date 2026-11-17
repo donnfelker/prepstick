@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Write or check SHA256SUMS for a stick image folder or a mounted stick.
 #
-#   scripts/stick-sums.sh DIR            write DIR/SHA256SUMS (every file except data/ and itself)
+#   scripts/stick-sums.sh DIR            write DIR/SHA256SUMS (every file except data/, .fseventsd/ and itself)
 #   scripts/stick-sums.sh --check DIR    check every line of DIR/SHA256SUMS
 #
 # make-stick.sh calls this. Run it again after anything changes the image, for example
@@ -22,9 +22,10 @@ if [[ "$CHECK" == 1 ]]; then
   "${SUM[@]}" -c --quiet SHA256SUMS
   echo "SHA256SUMS: $(wc -l < SHA256SUMS | tr -d ' ') files OK in $DIR" >&2
 else
-  # data/ is the user's folder (chats, settings) and changes on every run.
+  # data/ is the user's folder (chats, settings) and changes on every run. .fseventsd is
+  # the OS's folder (make-stick.sh puts an empty no_log in it); no release lists it.
   tmp="$(mktemp "${TMPDIR:-/tmp}/prepstick-sums.XXXXXX")"
-  find . -type f ! -name SHA256SUMS ! -path './data/*' ! -name '._*' ! -name '.DS_Store' -print0 \
+  find . -type f ! -name SHA256SUMS ! -path './data/*' ! -path './.fseventsd/*' ! -name '._*' ! -name '.DS_Store' -print0 \
     | LC_ALL=C sort -z | xargs -0 "${SUM[@]}" > "$tmp"
   cp "$tmp" SHA256SUMS
   rm -f -- "$tmp"

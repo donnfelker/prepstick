@@ -21,6 +21,10 @@ use crate::prepare::{Counting, Mode, Prepared, entry_path, sha256_file, tar_err}
 use crate::volume::{Volume, is_disk_full};
 use crate::{Phase, Progress, ProgressFn, UPDATE_DIR_BYTES};
 
+/// The empty file that tells macOS to keep no change log on the stick (`make-stick.sh`
+/// writes it too). An install writes it with the files the launcher makes itself.
+const FSEVENTS_NO_LOG: &str = ".fseventsd/no_log";
+
 /// An add-on on the stick that this release does not list as compatible.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AddonNotice {
@@ -189,6 +193,11 @@ impl Prepared {
         generated.push((RELEASE_FILE.into(), release_json.into_bytes()));
         let sums = self.new_sums(plan, &new_release, &generated);
         generated.push(("SHA256SUMS".into(), write_sums(&sums).into_bytes()));
+        if self.mode == Mode::Install {
+            // The empty marker make-stick.sh writes so macOS keeps no change log on the
+            // stick. `.fseventsd` is an OS folder, so no release or SHA256SUMS lists it.
+            generated.push((FSEVENTS_NO_LOG.into(), Vec::new()));
+        }
         for (p, bytes) in &generated {
             journal::write_atomic(&staging.join(p), bytes)?;
         }
@@ -472,10 +481,11 @@ impl Prepared {
             sums.insert(p.clone(), hex::encode(Sha256::digest(bytes)));
         }
         sums.remove("SHA256SUMS");
-        // macOS metadata files on exFAT, as scripts/stick-sums.sh skips them.
+        // macOS metadata files on exFAT and its .fseventsd folder, as scripts/stick-sums.sh
+        // skips them.
         sums.retain(|p, _| {
             let name = p.rsplit('/').next().unwrap_or(p);
-            !name.starts_with("._") && name != ".DS_Store"
+            !name.starts_with("._") && name != ".DS_Store" && !p.starts_with(".fseventsd/")
         });
         sums
     }

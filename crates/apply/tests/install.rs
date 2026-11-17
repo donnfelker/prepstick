@@ -501,13 +501,20 @@ fn the_installed_stick_matches_make_stick() {
     let models = d.join("in/models");
     let gguf = vec![5u8; 4096];
     write(&models.join("qwen-test.gguf"), &gguf);
+    // A full manifest (crates/common/src/manifest.rs): make-update reads it to write
+    // release.json.
     let manifest = serde_json::json!({
         "version": 1,
+        "repair_url": "https://updates.prepstick.ai",
         "models": [{
             "id": "qwen-test",
+            "display_name": "Qwen Test",
             "file": "qwen-test.gguf",
+            "tier": "standard",
             "size_bytes": gguf.len(),
             "sha256": sha(&gguf),
+            "license": "Apache-2.0",
+            "context_length": 16384,
         }]
     });
     write(
@@ -515,9 +522,25 @@ fn the_installed_stick_matches_make_stick() {
         manifest.to_string().as_bytes(),
     );
 
+    // make-stick.sh writes release.json with make-update (W2). Use the workspace's built
+    // binary when there is one (`cargo build --workspace` makes it), so the stick's own
+    // release.json is the one checked below; without it the test writes one itself.
+    let make_update = ["release", "debug"]
+        .iter()
+        .map(|p| repo.join("target").join(p).join("make-update"))
+        .find(|p| p.is_file());
+    write(
+        &fake_repo.join("packaging/update/history.json"),
+        &fs::read(repo.join("packaging/update/history.json")).unwrap(),
+    );
+
     let image = d.join("image");
-    let out = Command::new("bash")
-        .arg(fake_repo.join("scripts/make-stick.sh"))
+    let mut make_stick = Command::new("bash");
+    make_stick.arg(fake_repo.join("scripts/make-stick.sh"));
+    if let Some(m) = &make_update {
+        make_stick.args(["--make-update".as_ref(), m.as_os_str()]);
+    }
+    let out = make_stick
         .args(["--out".as_ref(), image.as_os_str()])
         .args(["--bin-linux".as_ref(), bin_linux.as_os_str()])
         .args(["--bin-windows".as_ref(), bin_win.as_os_str()])

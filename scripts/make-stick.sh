@@ -15,6 +15,8 @@
 #   models/manifest.json + *.gguf (chat models, their vision projectors, the embedding model)
 #                               + ggml-base.en.bin (speech model for voice input)
 #   library/  maps/  licenses/  data/
+#   Read Without the App/       plain HTML pages and the original PDFs for a computer where
+#                               the app will not start (library-build fallback)
 #   SHA256SUMS                  every file above except data/, for checking a flashed stick
 #
 # The UI is embedded in the prepstick binary (rust-embed), so ui/dist is not copied.
@@ -54,6 +56,11 @@
 #   --library-build PATH     library-build binary for LICENSES.md, an older library's
 #                            rebuild, and missing vectors (default: target/release/library-build)
 #   --maps DIR               default: dev-stick/maps if it exists, else an empty maps/ folder
+#   --fallback DIR           copy this prebuilt "Read Without the App" folder instead of
+#                            building it. By default it is built from the stick's library/
+#                            with library-build fallback (essentials pack only), so it
+#                            matches the packs on the stick. --require-all needs it.
+#   --no-fallback            leave the folder out (test images only)
 #   --version X.Y.Z          default: [workspace.package] version in Cargo.toml
 # Signing:
 #   --sign IDENTITY          macOS codesign identity (default "-", ad hoc). Windows files are
@@ -89,7 +96,7 @@ PKG="$ROOT/packaging"
 
 OUT=""; BIN_MAC_ARM=""; BIN_MAC_X64=""; BIN_LINUX=""; BIN_WIN=""; APPIMAGE=""
 ENGINES="$ROOT/dev-stick"; MODELS="$ROOT/dev-stick/models"; VCRT="$PKG/windows/vcruntime"
-LIBRARY=""; MAPS=""; VERSION=""; EXFAT_IMAGE=""
+LIBRARY=""; MAPS=""; VERSION=""; EXFAT_IMAGE=""; FALLBACK=""; NO_FALLBACK=0
 LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0; REQUIRE_ALL=0
 GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0; ALLOW_UNVETTED_VISION=0
 INCLUDE_PACKS=(); LIBRARY_BUILD="$ROOT/target/release/library-build"
@@ -115,6 +122,8 @@ while [[ $# -gt 0 ]]; do
     --include-pack) INCLUDE_PACKS+=("$2"); shift 2 ;;
     --library-build) LIBRARY_BUILD="$2"; shift 2 ;;
     --maps) MAPS="$2"; shift 2 ;;
+    --fallback) FALLBACK="$2"; shift 2 ;;
+    --no-fallback) NO_FALLBACK=1; shift ;;
     --version) VERSION="$2"; shift 2 ;;
     --link-models) LINK_MODELS=1; shift ;;
     --skip-verify) VERIFY=0; shift ;;
@@ -125,7 +134,7 @@ while [[ $# -gt 0 ]]; do
     --sign) SIGN="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --exfat-image) EXFAT_IMAGE="$2"; shift 2 ;;
-    -h|--help) sed -n '2,64p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,71p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -419,6 +428,28 @@ PY
 else
   log "-- library: none (pass --library; tools/library-build makes it)"
 fi
+
+# ---- Read Without the App ----
+# Plain HTML pages and the original PDFs for a computer where the app will not start
+# (docs/fallback-folder.md). Built from the stick's own library so it holds only packs on
+# the stick. Update files carry it as the required component "fallback".
+FB_DIR="$OUT/Read Without the App"
+if [[ "$NO_FALLBACK" == 1 ]]; then
+  log "-- Read Without the App: left out (--no-fallback)"
+elif [[ -n "$FALLBACK" ]]; then
+  [[ -f "$FALLBACK/index.html" ]] || die "--fallback $FALLBACK has no index.html (library-build fallback makes it)"
+  log "-- Read Without the App from $FALLBACK"
+  copy_dir "$FALLBACK" "$FB_DIR"
+elif [[ -d "$OUT/library/index" && -x "$LIBRARY_BUILD" ]]; then
+  log "-- Read Without the App (library-build fallback)"
+  "$LIBRARY_BUILD" fallback --library "$OUT/library" --out "$FB_DIR" >&2 || die "library-build fallback failed"
+else
+  log "   warning: no Read Without the App folder (needs a library and $LIBRARY_BUILD, or --fallback DIR)"
+fi
+if [[ "$REQUIRE_ALL" == 1 && "$NO_FALLBACK" != 1 ]]; then
+  [[ -f "$FB_DIR/index.html" ]] || die "--require-all: the Read Without the App folder is missing (build library-build: cargo build --release -p library-build)"
+fi
+[[ ! -f "$FB_DIR/index.html" ]] || log "   Read Without the App: $(du -sh "$FB_DIR" | cut -f1)"
 
 # ---- hybrid search vectors ----
 # Each index file's vectors (<pack>.vectors.bin, or vectors.bin beside an older

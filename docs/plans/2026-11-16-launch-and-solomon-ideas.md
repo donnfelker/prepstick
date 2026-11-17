@@ -62,7 +62,7 @@ Done: commits a10781c to 412b937 (`crates/apply`, launcher `--apply` and Update 
 
 ### W5. I6: digital edition, "Prep Stick Maker" (branch `build/i6-install`, after W1)
 
-Done: commits ae892ce (`prepstick_apply::install`: drive checks, executable bits after every commit, the test against a real `make-stick.sh` image), a54f77d (`--install` and the Install screen), 970d496 (decision record 2026-11-16-digital-edition-install, `docs/digital-edition.md`, the Install screen in `docs/api.md`).
+Done: commits ae892ce (`prepstick_apply::install`: drive checks, executable bits after every commit, the test against a real `make-stick.sh` image), a54f77d (`--install` and the Install screen), 970d496 (decision record 2026-11-16-digital-edition-install, `docs/digital-edition.md`, the Install screen in `docs/api.md`). Review fixes: bbb8219 (a stopped install from another file is cleared, programs executable when staged, stray files beside `.update/`), fb12f7f (Windows drive list, a pulled drive, translocation message), 2e11746 (buyer guide and decision record).
 
 - `prepstick --install --stick-root <drive> <update file>`, and an Install screen when the launcher starts outside a stick with an update file beside it: pick a removable drive, check the filesystem (exFAT, NTFS or APFS; refuse FAT32 with plain steps to reformat), check space against `min_stick_bytes`, install through W1's engine, copy the launchers and `README.txt` to the stick root, write `VERSION` and `SHA256SUMS`.
 - The result must equal a stick from `make-stick.sh`: a test installs from a built file and compares against the image.

@@ -101,7 +101,15 @@ pub fn build_one(job: &Job) -> Result<Header> {
     o.recipients = job.keys.launcher.clone();
     let built = build_update_entries(&entries, &o, job.out);
     let _ = fs::remove_file(&release_tmp);
-    let header = built.with_context(|| format!("building {}", job.out.display()))?;
+    let header = match built {
+        Ok(h) => h,
+        Err(e) => {
+            // A part-written file (disk full, a read error) must not stay under its
+            // publish name.
+            let _ = fs::remove_file(job.out);
+            return Err(anyhow::Error::new(e).context(format!("building {}", job.out.display())));
+        }
+    };
     if let Err(e) = check_built(job.out, r, job.keys) {
         // Never leave a file that failed its check where it could be published.
         let bad = job.out.with_extension(format!("{EXTENSION}.failed"));

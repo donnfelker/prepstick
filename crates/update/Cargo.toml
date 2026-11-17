@@ -9,8 +9,8 @@ publish.workspace = true
 build = "build.rs"
 
 [features]
-# Test-only update file builder. Never enabled in the launcher that ships on the stick;
-# real update files are built by scripts/make-update.sh (U3) on Donn's own computer.
+# Update file builder for this crate's tests and tools/make-update. Never enabled in the
+# launcher that ships (release builds are cargo build -p prepstick-launcher).
 builder = []
 
 [dependencies]

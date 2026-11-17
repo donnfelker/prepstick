@@ -29,6 +29,12 @@ use crate::{fetch, file_size, run};
 /// the cached extract in the work folder keeps a rebuild possible, and a new pin
 /// needs its own decision record.
 pub const PROTOMAPS_BUILD: &str = "20261115";
+/// Default highest zoom kept from the planet build.
+pub const DEFAULT_MAX_ZOOM: u8 = 8;
+/// SHA-256 of the extract of [`PROTOMAPS_BUILD`] to [`DEFAULT_MAX_ZOOM`], checked
+/// before it is installed. Other builds or zooms are recorded but not checked.
+pub const PROTOMAPS_EXTRACT_SHA256: &str =
+    "2f60bdc9f2c5bb03437b2cbabbf833df07ddf9c359a10a6f79a454207a10cf94";
 const PROTOMAPS_BASE: &str = "https://build.protomaps.com";
 const PROTOMAPS_BUILDS: &str = "https://build-metadata.protomaps.dev/builds.json";
 const GEONAMES_BASE: &str = "https://download.geonames.org/export/dump";
@@ -56,7 +62,7 @@ struct WorldCli {
     #[arg(long, default_value = PROTOMAPS_BUILD)]
     build: String,
     /// Highest zoom kept from the planet build.
-    #[arg(long, default_value_t = 8)]
+    #[arg(long, default_value_t = DEFAULT_MAX_ZOOM)]
     max_zoom: u8,
     /// Output maps folder.
     #[arg(long, default_value = "dev-stick/maps")]
@@ -132,6 +138,31 @@ pub fn sha256_file(path: &Path) -> anyhow::Result<String> {
         h.update(&buf[..n]);
     }
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// The pinned extract hash for a build and zoom, when there is one.
+fn pinned_extract_sha(build: &str, max_zoom: u8) -> Option<&'static str> {
+    (build == PROTOMAPS_BUILD && max_zoom == DEFAULT_MAX_ZOOM).then_some(PROTOMAPS_EXTRACT_SHA256)
+}
+
+/// Refuse an extract whose hash differs from the pinned one.
+fn check_extract(sha: &str, pinned: Option<&str>, cut: &Path) -> anyhow::Result<()> {
+    match pinned {
+        Some(want) if want != sha => bail!(
+            "the extract {} has SHA-256 {sha}, not the pinned {want}. The cached file may be damaged or the build was cut again upstream: delete it to cut it again, or pass an explicit --build or --max-zoom (a new pin needs a decision record)",
+            cut.display()
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// Write through a temporary name and a rename, so a stopped write never leaves a
+/// half file under the real name.
+fn write_atomic(dest: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    let part = dest.with_extension("part");
+    std::fs::write(&part, bytes).with_context(|| format!("write {}", part.display()))?;
+    std::fs::rename(&part, dest)?;
+    Ok(())
 }
 
 /// Copy into the output folder through a temporary name, so a stopped copy never
@@ -227,8 +258,15 @@ impl World {
             eprintln!("  using the cached extract {}", cut.display());
         }
         let sha = sha256_file(&cut)?;
+        check_extract(
+            &sha,
+            pinned_extract_sha(&self.cli.build, self.cli.max_zoom),
+            &cut,
+        )?;
+        // The region file marks the pack as the overview; it exists before the tiles do.
+        self.write_region()?;
         install(&cut, &dest)?;
-        self.record(
+        self.record_and_write(
             "protomaps",
             json!({
                 "build": self.cli.build,
@@ -287,13 +325,14 @@ impl World {
         g.set_meta("region", REGION)?;
         g.set_meta("source", "GeoNames cities500 (CC BY 4.0)")?;
         g.finish()?;
+        self.write_region()?;
         install(&built, &dest)?;
         let downloaded = zip.metadata().and_then(|m| m.modified()).ok().map(|t| {
             chrono::DateTime::<chrono::Utc>::from(t)
                 .format("%Y-%m-%d")
                 .to_string()
         });
-        self.record(
+        self.record_and_write(
             "geonames",
             json!({
                 "file": format!("{GEONAMES_BASE}/cities500.zip"),
@@ -307,7 +346,26 @@ impl World {
         )
     }
 
+    /// Record a source, then rewrite `region-world.json` with it.
+    fn record_and_write(&self, key: &str, value: Value) -> anyhow::Result<()> {
+        self.record(key, value)?;
+        self.write_region().map(|_| ())
+    }
+
     fn manifest(&self) -> anyhow::Result<()> {
+        let sizes = self.write_region()?;
+        crate::write_attribution(&self.cli.out)?;
+        eprintln!(
+            "sizes (bytes): {sizes:?}, total {}",
+            sizes.values().sum::<u64>()
+        );
+        Ok(())
+    }
+
+    /// `region-world.json` (schema protomaps, overview true), written atomically.
+    /// The basemap and gazetteer steps write it before installing their files, so
+    /// the world files are never on the stick without it. Returns the sizes listed.
+    fn write_region(&self) -> anyhow::Result<BTreeMap<String, u64>> {
         let mut sizes = BTreeMap::new();
         for (kind, ext) in [("basemap", "pmtiles"), ("gazetteer", "sqlite")] {
             let p = self.out(kind, ext);
@@ -333,18 +391,16 @@ impl World {
                 format!("Protomaps basemap, build {build}"),
                 "GeoNames (CC BY 4.0)",
                 "Natural Earth (public domain)",
+                "ESA WorldCover 2020 (CC BY 4.0)",
             ],
             "size_bytes": sizes,
             "sources": sources,
         });
-        let path = self.out("region", "json");
-        std::fs::write(&path, serde_json::to_vec_pretty(&meta)?)?;
-        crate::write_attribution(&self.cli.out)?;
-        eprintln!(
-            "sizes (bytes): {sizes:?}, total {}",
-            sizes.values().sum::<u64>()
-        );
-        Ok(())
+        write_atomic(
+            &self.out("region", "json"),
+            &serde_json::to_vec_pretty(&meta)?,
+        )?;
+        Ok(sizes)
     }
 }
 
@@ -361,6 +417,7 @@ pub fn attribution_section(meta: &Value) -> String {
         "## World overview
 
 - World map (land, water, borders, towns, and main roads to zoom level {zoom}): the Protomaps basemap, daily build {build}{version}, https://protomaps.com. Made from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright, and from Natural Earth (public domain). The world tiles are a Produced Work from OpenStreetMap data.
+- Land cover on the world map at zoom 0 to 7: ESA WorldCover 2020, © ESA WorldCover project / contains modified Copernicus Sentinel data (2020) processed by the ESA WorldCover consortium, https://esa-worldcover.org. Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. It reaches the Protomaps basemap through the Daylight landcover theme, which turns it into vector shapes.
 - World place search: GeoNames, https://www.geonames.org, the cities500 list (populated places with 500 or more people). Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. Changed for Prep Stick: limited to current populated places, sorted into cities, towns, villages, and neighborhoods, with region and country names added.
 
 Map software for the world map: pmtiles (BSD-3-Clause), used to cut the world tiles from the Protomaps build.
@@ -517,6 +574,45 @@ mod tests {
     }
 
     #[test]
+    fn extract_hash_is_checked_against_the_pin() {
+        let cut = Path::new("basemap-world.pmtiles");
+        let pin = pinned_extract_sha(PROTOMAPS_BUILD, DEFAULT_MAX_ZOOM);
+        assert_eq!(pin, Some(PROTOMAPS_EXTRACT_SHA256));
+        assert!(check_extract(PROTOMAPS_EXTRACT_SHA256, pin, cut).is_ok());
+        let err = check_extract("00ff", pin, cut).unwrap_err().to_string();
+        assert!(err.contains("not the pinned"), "{err}");
+        // Another build or zoom has no pin: recorded, not checked.
+        assert_eq!(pinned_extract_sha("20261201", DEFAULT_MAX_ZOOM), None);
+        assert_eq!(pinned_extract_sha(PROTOMAPS_BUILD, 6), None);
+        assert!(check_extract("00ff", None, cut).is_ok());
+    }
+
+    #[test]
+    fn region_file_comes_before_the_world_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let w = World {
+            cli: WorldCli::parse_from([
+                "map-build world",
+                "--out",
+                tmp.path().join("maps").to_str().unwrap(),
+                "--work",
+                tmp.path().join("work").to_str().unwrap(),
+            ]),
+            dir: tmp.path().join("work"),
+            downloads: tmp.path().join("dl"),
+        };
+        std::fs::create_dir_all(&w.cli.out).unwrap();
+        std::fs::create_dir_all(&w.dir).unwrap();
+        let sizes = w.write_region().unwrap();
+        assert!(sizes.is_empty());
+        let v: Value =
+            serde_json::from_slice(&std::fs::read(w.out("region", "json")).unwrap()).unwrap();
+        assert_eq!(v["schema"], prepstick_maps::SCHEMA_PROTOMAPS);
+        assert_eq!(v["overview"], true);
+        assert!(!w.out("region", "part").exists());
+    }
+
+    #[test]
     fn kinds_by_code_and_population() {
         assert_eq!(kind_for("PPL", 250_000), Some("city"));
         assert_eq!(kind_for("PPLA", 30_000), Some("city"));
@@ -537,6 +633,7 @@ mod tests {
         assert!(md.contains("daily build 20261115, basemap schema 4.15.2"));
         assert!(md.contains("CC BY 4.0"));
         assert!(md.contains("ODbL"));
+        assert!(md.contains("ESA WorldCover 2020"));
         assert!(!md.contains('\u{2014}') && !md.contains('\u{2013}'));
     }
 }

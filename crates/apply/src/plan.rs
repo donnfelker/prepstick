@@ -229,6 +229,15 @@ impl Prepared {
             .files()
             .map(|(_, f)| f.path.to_lowercase())
             .collect();
+        // Paths a component of this release keeps on the stick: a left-out component that
+        // shares one (an add-on folded into a required component) must not delete it, as
+        // the release's copy may be `same` and never written.
+        let kept_release_paths: BTreeSet<String> = self
+            .release
+            .files()
+            .filter(|(c, _)| !left_out(&c.id))
+            .map(|(_, f)| f.path.to_lowercase())
+            .collect();
         let mut deletes_now = BTreeSet::new();
         for id in &choices.leave_out {
             let comps = self
@@ -239,7 +248,9 @@ impl Prepared {
                 .filter(|c| &c.id == id && !c.required);
             for c in comps {
                 for f in &c.files {
-                    if file_bytes(root, &f.path).is_some() {
+                    if file_bytes(root, &f.path).is_some()
+                        && !kept_release_paths.contains(&f.path.to_lowercase())
+                    {
                         deletes_now.insert(f.path.clone());
                     }
                 }
@@ -256,8 +267,10 @@ impl Prepared {
         } else {
             Vec::new()
         };
-        // A kept component loses the files `remove` deletes, and goes when it has none left,
-        // so the new release.json and SHA256SUMS name only files that stay.
+        // A kept component loses the files `remove` deletes and the files a component of
+        // this release now lists (an add-on renamed or folded into another component), and
+        // goes when it has none left, so the new release.json lists each path once and
+        // SHA256SUMS names only files that stay.
         let removed: BTreeSet<String> = deletes_after.iter().map(|p| p.to_lowercase()).collect();
         let keep_components: Vec<Component> = stick_comps
             .iter()
@@ -266,8 +279,10 @@ impl Prepared {
             .filter_map(|c| {
                 let mut c = c.clone();
                 let had = c.files.len();
-                c.files
-                    .retain(|f| !removed.contains(&f.path.to_lowercase()));
+                c.files.retain(|f| {
+                    let p = f.path.to_lowercase();
+                    !removed.contains(&p) && !release_paths.contains(&p)
+                });
                 (had == 0 || !c.files.is_empty()).then_some(c)
             })
             .collect();

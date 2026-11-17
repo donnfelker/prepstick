@@ -1288,6 +1288,71 @@ fn kept_add_on_whose_file_the_release_removes_is_dropped() {
     assert_sums_ok(&root);
 }
 
+/// An add-on on the stick whose file a required component of the new release now lists
+/// (the pack folded into the library): kept, its path is listed once; left out, the
+/// file is not deleted, as the release's copy is the same and never written.
+#[test]
+fn add_on_folded_into_a_required_component() {
+    for leave_out in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("stick");
+        let books = vec![6u8; 3000];
+        let mut old = old_files();
+        old.push(opt(
+            "library/index/self-reliance.sqlite",
+            books.clone(),
+            "pack-self-reliance",
+        ));
+        old.push(opt(
+            "library/LICENSES-self-reliance.md",
+            "books",
+            "pack-self-reliance",
+        ));
+        make_stick(&root, "1.0.0", &old);
+        let mut new = new_files();
+        new.push(f(
+            "library/index/self-reliance.sqlite",
+            books.clone(),
+            "library-essentials",
+        ));
+        let mut s = Spec::full("1.1.0", new);
+        s.remove = vec!["models/old.gguf"];
+        let file = build(dir.path(), &s);
+        let mut choices = Choices::default();
+        if leave_out {
+            choices.leave_out.insert("pack-self-reliance".into());
+        }
+        apply(&file, &root, &big(&root), &choices, &Hooks::default()).unwrap();
+        assert_eq!(
+            fs::read(root.join("library/index/self-reliance.sqlite")).unwrap(),
+            books,
+            "leave_out {leave_out}"
+        );
+        let r = prepstick_common::Release::parse(&fs::read(root.join("release.json")).unwrap())
+            .unwrap();
+        let ess = r.component("library-essentials").unwrap();
+        assert!(
+            ess.files
+                .iter()
+                .any(|f| f.path == "library/index/self-reliance.sqlite")
+        );
+        match r.component("pack-self-reliance") {
+            Some(c) => {
+                assert!(!leave_out);
+                assert_eq!(
+                    c.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+                    ["library/LICENSES-self-reliance.md"]
+                );
+            }
+            None => {
+                assert!(leave_out);
+                assert!(!root.join("library/LICENSES-self-reliance.md").exists());
+            }
+        }
+        assert_sums_ok(&root);
+    }
+}
+
 #[test]
 fn unused_staged_files_count_as_free_room() {
     let fx = fixture();

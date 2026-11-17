@@ -193,11 +193,6 @@ impl Prepared {
         generated.push((RELEASE_FILE.into(), release_json.into_bytes()));
         let sums = self.new_sums(plan, &new_release, &generated);
         generated.push(("SHA256SUMS".into(), write_sums(&sums).into_bytes()));
-        if self.mode == Mode::Install {
-            // The empty marker make-stick.sh writes so macOS keeps no change log on the
-            // stick. `.fseventsd` is an OS folder, so no release or SHA256SUMS lists it.
-            generated.push((FSEVENTS_NO_LOG.into(), Vec::new()));
-        }
         for (p, bytes) in &generated {
             journal::write_atomic(&staging.join(p), bytes)?;
         }
@@ -568,9 +563,30 @@ fn prune_staging(staging: &Path, plan: &Plan) {
 /// After a commit: the programs are marked executable, a model id saved in settings that
 /// a release replaced points at its replacement, and an installed stick gets its empty
 /// `data/` folder.
+/// The empty marker make-stick.sh writes so macOS keeps no change log on the stick, best
+/// effort: macOS may own `.fseventsd` (root, mode 0700) on a drive that does not ignore
+/// ownership. It is an OS folder, so no release or SHA256SUMS lists it, and it is not a
+/// commit step, so a drive where it cannot be written still finishes its install.
+fn write_fsevents_marker(root: &Path) {
+    let marker = root.join(FSEVENTS_NO_LOG);
+    if marker.is_file() {
+        return;
+    }
+    let made = marker
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::File::create(&marker).map(drop));
+    if let Err(e) = made {
+        tracing::warn!("could not write {FSEVENTS_NO_LOG}: {e}");
+    }
+}
+
 fn after_commit(root: &Path, install: bool) {
     if install && let Err(e) = fs::create_dir_all(root.join("data")) {
         tracing::warn!("could not make data/: {e}");
+    }
+    if install {
+        write_fsevents_marker(root);
     }
     let Some(release) = fs::read(root.join(RELEASE_FILE))
         .ok()

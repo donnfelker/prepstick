@@ -7,6 +7,12 @@
 //! were written, so a resumed commit needs neither the update file nor the internet.
 //! Then the cleanup deletes the files in `remove`, staging, the update file if it was on
 //! the stick, and last the journal.
+//!
+//! Journal format 1 ([`Journal`], fields in `docs/update-file-format.md`, "The update
+//! journal") is frozen, unlike the rest of this crate: never rename, retype or drop a
+//! field. A change needs a higher [`JOURNAL_FORMAT`] that keeps `format`, `body_sha256`
+//! and `update_file` with their meanings, and a decision record
+//! (`docs/decisions/2026-11-16-journal-format-frozen.md`).
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -41,6 +47,8 @@ impl Step {
     }
 }
 
+/// `.update/journal.json`, format 1: frozen (see the module docs). Never rename,
+/// retype or drop a field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Journal {
     pub format: u32,
@@ -217,8 +225,10 @@ pub fn commit(
         let to = root.join(&step.to);
         if from.exists() {
             rename_into_place(root, &from, &to)?;
-        } else if !to.is_file() {
-            // Neither staged nor in place: staging was lost (someone deleted it).
+        } else if !fs::metadata(&to).is_ok_and(|m| m.is_file() && m.len() == step.bytes) {
+            // Neither staged nor in place (a file of the new size): staging was lost
+            // (someone deleted it, or antivirus took a staged file), and the old file, if
+            // any, is still there.
             return Err(ApplyError::NeedsFile);
         }
         // Else: renamed already, and the journal was not updated before a stop.
@@ -368,5 +378,47 @@ mod tests {
         assert!(!root.join("a/b").exists());
         assert!(root.join("a/keep").exists());
         remove_and_prune(root, &root.join("a/missing")).unwrap();
+    }
+
+    /// A step whose staged file is gone counts as renamed only when the file in place
+    /// has the new size: else the old file is still there, and the update file is needed.
+    #[test]
+    fn lost_staged_file_with_the_old_file_in_place_needs_the_update_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join(STAGING_DIR)).unwrap();
+        fs::write(root.join("engine.dll"), b"old").unwrap();
+        let mut j = Journal {
+            format: JOURNAL_FORMAT,
+            from: Some("1.0.0".into()),
+            to: "1.1.0".into(),
+            kind: "full".into(),
+            update_file: None,
+            body_sha256: "00".into(),
+            staging_complete: true,
+            in_place: false,
+            backup: None,
+            leave_out: vec![],
+            steps: vec![Step {
+                to: "engine.dll".into(),
+                bytes: 7,
+            }],
+            done: 0,
+            committed: false,
+            cleanup: vec![],
+            delete_update_file: false,
+        };
+        write(root, &j).unwrap();
+        let quiet: &ProgressFn = &|_| {};
+        assert!(matches!(
+            commit(root, &mut j, &Hooks::default(), quiet),
+            Err(ApplyError::NeedsFile)
+        ));
+        assert_eq!(j.done, 0);
+        // Renamed already (the new size in place): the commit goes on.
+        fs::write(root.join("engine.dll"), b"new dll").unwrap();
+        commit(root, &mut j, &Hooks::default(), quiet).unwrap();
+        assert_eq!(j.done, 1);
+        assert!(!journal_path(root).exists());
     }
 }

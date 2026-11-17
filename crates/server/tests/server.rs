@@ -488,10 +488,27 @@ impl H {
         Self::with_engine(options, None).await
     }
 
-    async fn with_engine(mut options: ServerOptions, engine: Option<String>) -> Self {
+    async fn with_engine(options: ServerOptions, engine: Option<String>) -> Self {
+        Self::build(options, engine, None).await
+    }
+
+    /// Start with `data/settings.json` already holding `settings`.
+    async fn with_saved_settings(settings: Value) -> Self {
+        Self::build(ServerOptions::default(), None, Some(settings)).await
+    }
+
+    async fn build(
+        mut options: ServerOptions,
+        engine: Option<String>,
+        saved_settings: Option<Value>,
+    ) -> Self {
         let (mock_url, mock) = start_mock().await;
         let engine_url = engine.unwrap_or(mock_url);
         let dir = tempfile::tempdir().unwrap();
+        if let Some(saved) = saved_settings {
+            std::fs::create_dir_all(dir.path().join("data")).unwrap();
+            std::fs::write(dir.path().join("data/settings.json"), saved.to_string()).unwrap();
+        }
         let (etx, erx) = watch::channel(EngineState::Ready {
             model_id: "test-model".into(),
             backend: EngineBackend::CpuAvx2,
@@ -1279,6 +1296,51 @@ async fn quit_and_model_switch() {
     let (s, _) = h.json(reqwest::Method::POST, "/api/quit", None).await;
     assert_eq!(s, 202);
     assert_eq!(h.control.recv().await, Some(ControlEvent::Quit));
+}
+
+/// A stick that saved the Large model on a strong computer, now on a Standard one: the
+/// launcher falls back to the tier default, and saving other settings still works.
+#[tokio::test]
+async fn settings_save_with_a_saved_model_this_host_cannot_run() {
+    let h = H::with_saved_settings(json!({
+        "model_id": "big-model",
+        "cache_model_locally": false,
+        "theme": "dark"
+    }))
+    .await;
+    let (s, mut settings) = h.json(reqwest::Method::GET, "/api/settings", None).await;
+    assert_eq!(s, 200);
+    assert_eq!(settings["model_id"], "big-model");
+    settings["citations_card_seen"] = json!(true);
+    let (s, saved) = h
+        .json(
+            reqwest::Method::PUT,
+            "/api/settings",
+            Some(settings.clone()),
+        )
+        .await;
+    assert_eq!(s, 200, "{saved}");
+    assert_eq!(saved["citations_card_seen"], true);
+    let on_disk: Value = serde_json::from_str(
+        &std::fs::read_to_string(h.dir.path().join("data/settings.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(on_disk["citations_card_seen"], true);
+    // Choosing that model fresh is still refused.
+    settings["model_id"] = json!(null);
+    let (s, _) = h
+        .json(
+            reqwest::Method::PUT,
+            "/api/settings",
+            Some(settings.clone()),
+        )
+        .await;
+    assert_eq!(s, 200);
+    settings["model_id"] = json!("big-model");
+    let (s, _) = h
+        .json(reqwest::Method::PUT, "/api/settings", Some(settings))
+        .await;
+    assert_eq!(s, 400);
 }
 
 #[tokio::test]

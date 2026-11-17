@@ -11,7 +11,8 @@ I1 (cited answers first) ships as:
 - One line on the chat home screen: "Answers from the library list their sources. Tap one to open the page it came from."
 - The dismissal is a new settings field, `citations_card_seen` (default `false`), in `data/settings.json`, saved through `PUT /api/settings`. A settings file without it reads as `false`, so people who already have a stick see the card once too.
 - The card waits for settings to load, so it never flashes for someone who dismissed it.
-- Phones cannot `PUT /api/settings` (`docs/decisions/2026-11-14-lan-allow-list.md`). On a phone the card still shows until it was dismissed on the computer, and a dismissal on the phone lasts until the page reloads.
+- Phones cannot `PUT /api/settings` (`docs/decisions/2026-11-14-lan-allow-list.md`). On a phone the card still shows until it was dismissed on the computer, and a dismissal on the phone lasts until the page reloads: it is kept in the page's settings in memory, so it holds across chats.
+- `PUT /api/settings` now refuses a `model_id` only when it differs from the saved one. Before, a stick that saved the Large model on a strong computer could not save any setting (this flag included) on a Standard computer, since the launcher falls back to the tier default without rewriting `model_id`.
 - Field Kit: a hairline panel with bracket corners (a panel to read), a mono label, sentence-case text, `[1]` in mono orange like the citation markers, a secondary button.
 
 ## Why

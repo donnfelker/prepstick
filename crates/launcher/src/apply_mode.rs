@@ -205,37 +205,49 @@ pub(crate) async fn apply_with_screen(
         Arc::new(move |p: Progress| h.update(|s| s.progress = Some(progress_json(&p))))
     };
 
-    // An earlier commit that stopped: finish it first.
-    if let JournalState::Resumable(j) = prepstick_apply::journal::state(root) {
-        handle.update(|s| s.phase = "running".into());
-        let (r, p) = (root.to_path_buf(), progress.clone());
-        let done = tokio::task::spawn_blocking(move || {
-            prepstick_apply::resume(&r, &Hooks::default(), &*p)
-        })
-        .await?;
-        if let Err(e) = done {
-            fail(&handle, &e, false);
-            wait_for_exit(screen).await;
-            anyhow::bail!("{e}");
-        }
-        let same = UpdateFile::open(file).is_ok_and(|f| f.header.body_sha256 == j.body_sha256);
-        if same {
-            handle.update(|s| {
-                s.phase = "done".into();
-                s.update = Some(Release {
-                    version: j.to.clone(),
-                    date: None,
-                });
-            });
-            return Ok(Some(j.body_sha256));
-        }
-    }
-
+    // Shown with the next plan: why the last run stopped.
+    let mut pending: Option<String> = None;
+    // Update was pressed at least once: never start a run again without the user.
+    let mut tried = false;
     loop {
-        // Prepare: verify, read release.json, check the stick.
+        // An earlier commit that stopped: finish it first.
+        if let JournalState::Resumable(j) = prepstick_apply::journal::state(root) {
+            handle.update(|s| s.phase = "running".into());
+            let (r, p) = (root.to_path_buf(), progress.clone());
+            let done = tokio::task::spawn_blocking(move || {
+                prepstick_apply::resume(&r, &Hooks::default(), &*p)
+            })
+            .await?;
+            if let Err(e) = done {
+                tracing::warn!("finishing the earlier update stopped: {e}");
+                fail(&handle, &e, false);
+                match next_action(screen).await {
+                    Some(Action::Update { .. }) => {
+                        tried = true;
+                        continue;
+                    }
+                    _ => anyhow::bail!("{}", e.user_message()),
+                }
+            }
+            let same = UpdateFile::open(file).is_ok_and(|f| f.header.body_sha256 == j.body_sha256);
+            if same {
+                handle.update(|s| {
+                    s.phase = "done".into();
+                    s.message = None;
+                    s.update = Some(Release {
+                        version: j.to.clone(),
+                        date: None,
+                    });
+                });
+                return Ok(Some(j.body_sha256));
+            }
+        }
+
+        // Prepare: verify, read release.json, check the stick. Done again after every
+        // stopped run, so the plan sees the stick and the journal as they are now.
         handle.update(|s| {
             s.phase = "preparing".into();
-            s.message = None;
+            s.message = pending.take();
         });
         let (f, r, p, k) = (
             file.to_path_buf(),
@@ -280,7 +292,7 @@ pub(crate) async fn apply_with_screen(
         if let Some(j) = &prepared.journal {
             choices.leave_out = j.leave_out.iter().cloned().collect();
         }
-        let mut auto = confirmed || resuming;
+        let mut auto = (confirmed || resuming) && !tried;
         loop {
             let plan = show_plan(&handle, &prepared, &choices, can_start)?;
             let fits = matches!(plan.case, SpaceCase::Enough)
@@ -340,9 +352,11 @@ pub(crate) async fn apply_with_screen(
                         }
                         Err(e) if e.can_retry() => {
                             tracing::warn!("update stopped: {e}");
-                            handle.update(|s| s.message = Some(e.user_message()));
-                            // Back to the plan with the new numbers.
-                            continue;
+                            pending = Some(e.user_message());
+                            tried = true;
+                            // Prepare again: the run may have changed the stick (case 2
+                            // deletes old files) or left a journal to finish.
+                            break;
                         }
                         Err(e) => {
                             tracing::error!("update failed: {e}");
@@ -351,7 +365,10 @@ pub(crate) async fn apply_with_screen(
                             fail(&handle, &e, whole);
                             match next_action(screen).await {
                                 Some(Action::NotNow) if whole => return Ok(None),
-                                Some(Action::Update { .. }) => break,
+                                Some(Action::Update { .. }) => {
+                                    tried = true;
+                                    break;
+                                }
                                 _ => anyhow::bail!("{}", e.user_message()),
                             }
                         }
@@ -398,11 +415,6 @@ fn fail(handle: &ScreenHandle, e: &ApplyError, can_start: bool) {
 
 async fn next_action(screen: &mut Screen) -> Option<Action> {
     screen.actions.recv().await
-}
-
-/// Keep the page up a while so the user can read why it stopped.
-async fn wait_for_exit(screen: &mut Screen) {
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(600), screen.actions.recv()).await;
 }
 
 /// `--yes`: apply in the terminal, agreeing to case 2.

@@ -112,6 +112,32 @@ An old launcher does only this:
 
 Everything else (`release.json`, space checks, the backup, writing files, the journal) is the new launcher's job. The launcher that runs the hand-off may also set `PREPSTICK_UPDATE_URL_FILE` and `PREPSTICK_UPDATE_CONFIRMED`; they are optional and a new launcher may ignore them (`docs/decisions/2026-11-16-update-screen-and-hand-off.md`).
 
+## The update journal (format 1 frozen)
+
+A launcher that applies a file writes `<stick>/.update/journal.json` before the stick is part old, part new, and deletes it last. Every launcher ever sold reads it at start, so a stick pulled mid-update can be finished by whichever launcher is left on it. Format 1 (`crates/apply/src/journal.rs`) is frozen:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `format` | u32 | `1` |
+| `from` | string or null | version before the update |
+| `to` | string | version after |
+| `kind` | string | `full` or `addon` |
+| `update_file` | string or null | the update file, as given to `--apply` |
+| `body_sha256` | string | the file's signed `body_sha256`, to find it again by content |
+| `staging_complete` | bool | every changed file is in `.update/staging/` and checked |
+| `in_place` | bool | case 2: old files were deleted before their new copies were written |
+| `backup` | string or null | where the `data/` backup went |
+| `leave_out` | [string] | optional components the user left out |
+| `steps` | [{ `to`, `bytes` }] | renames from `.update/staging/<to>` to `<to>`, in commit order |
+| `done` | usize | `steps[..done]` are in place |
+| `committed` | bool | every step is in place; only the cleanup is left |
+| `cleanup` | [string] | paths deleted after the commit |
+| `delete_update_file` | bool | delete the update file after the commit (it is on the stick) |
+
+At start: with `staging_complete`, the launcher finishes the renames and the cleanup from the staged files, with no update file; without it, the launcher finds the file (`update_file`, else any file on the stick or in Downloads with this `body_sha256`) and runs the hand-off again.
+
+A later launcher may write a journal with a higher `format`. Every format keeps `format`, `body_sha256` and `update_file` with these meanings. A launcher that can't read the rest finds the file the same way and runs the hand-off, since the launcher in that file wrote the journal. Only when no such file is here does it show "An update did not finish. Run it again to finish it." (`docs/decisions/2026-11-16-journal-format-frozen.md`).
+
 ## Keys
 
 - **Signing keys**: Ed25519. The launcher embeds the public keys at build time from `PREPSTICK_SIGNING_PUBKEYS`.

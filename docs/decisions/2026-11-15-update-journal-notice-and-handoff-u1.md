@@ -1,7 +1,7 @@
 # U1: journal check opens a notice page; the hand-off is built but not run
 
 - Date: 2026-11-15
-- Status: accepted
+- Status: superseded by 2026-11-16-update-screen-and-hand-off.md (hand-off runs at start; a left journal is resumed, and the notice page is kept only when it cannot be)
 
 ## Decision
 

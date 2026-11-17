@@ -44,6 +44,30 @@ pub fn stick_info(paths: &StickPaths) -> StickInfo {
 /// The page shown when an update did not finish (Field Kit, self-contained: it opens from
 /// a file, so it carries its own styles and loads nothing).
 pub fn journal_page() -> String {
+    notice_page(
+        "Update // Not finished",
+        "Prep Stick did not start",
+        MSG_JOURNAL,
+        "Leave the update file in this computer's Downloads folder or on the stick, then start Prep Stick again. You can close this tab.",
+        true,
+    )
+}
+
+/// The page shown when an update that did not finish was finished at start, and the
+/// launcher it replaced must be started again.
+pub fn finished_page() -> String {
+    notice_page(
+        "Update // Finished",
+        "Start Prep Stick again",
+        MSG_FINISHED,
+        "Double-click the launcher for this computer on the stick. You can close this tab.",
+        false,
+    )
+}
+
+fn notice_page(label: &str, title: &str, text: &str, muted: &str, stop: bool) -> String {
+    let corner = if stop { "var(--danger)" } else { "var(--text)" };
+    let label_color = if stop { "var(--danger)" } else { "var(--dim)" };
     format!(
         r#"<!doctype html>
 <html lang="en">
@@ -51,48 +75,54 @@ pub fn journal_page() -> String {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Prep Stick: update not finished</title>
+<title>Prep Stick: update</title>
 <style>
-  :root {{ --ground:#141512; --panel:#1c1d19; --line:#33342d; --text:#ecebe2; --muted:#a3a396; --danger:#ff6b5b; }}
+  :root {{ --ground:#141512; --panel:#1c1d19; --line:#33342d; --text:#ecebe2; --muted:#a3a396; --dim:#8a8a7c; --danger:#ff6b5b; }}
   @media (prefers-color-scheme: light) {{
-    :root {{ --ground:#dcdcc6; --panel:#e9e9d8; --line:#b9b9a2; --text:#1b1c18; --muted:#4d4e44; --danger:#b3261e; }}
+    :root {{ --ground:#dcdcc6; --panel:#e9e9d8; --line:#b9b9a2; --text:#1b1c18; --muted:#4d4e44; --dim:#5d5e53; --danger:#b3261e; }}
   }}
   body {{ margin:0; background:var(--ground); color:var(--text); font:17px/1.6 Barlow, "Segoe UI", system-ui, sans-serif; }}
   main {{ max-width:640px; margin:12vh auto; padding:0 16px; }}
   .panel {{ position:relative; background:var(--panel); border:1px solid var(--line); border-radius:2px; padding:28px 28px 20px; }}
-  .c {{ position:absolute; width:16px; height:16px; border-color:var(--danger); border-style:solid; }}
+  .c {{ position:absolute; width:16px; height:16px; border-color:{corner}; border-style:solid; }}
   .tl {{ top:-1px; left:-1px; border-width:2px 0 0 2px; }} .tr {{ top:-1px; right:-1px; border-width:2px 2px 0 0; }}
   .bl {{ bottom:-1px; left:-1px; border-width:0 0 2px 2px; }} .br {{ bottom:-1px; right:-1px; border-width:0 2px 2px 0; }}
-  .label {{ font:500 12px/1.4 "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; letter-spacing:.14em; text-transform:uppercase; color:var(--danger); margin:0 0 10px; }}
+  .label {{ font:500 12px/1.4 "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; letter-spacing:.14em; text-transform:uppercase; color:{label_color}; margin:0 0 10px; }}
   h1 {{ font:700 40px/1 "Barlow Condensed", "Arial Narrow", sans-serif; text-transform:uppercase; letter-spacing:.02em; margin:0 0 16px; }}
   p {{ margin:0 0 12px; }} .muted {{ color:var(--muted); }}
 </style>
 </head>
 <body>
 <main>
-  <div class="panel" role="alert">
+  <div class="panel" role="{role}">
     <span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span>
-    <p class="label">Update // Not finished</p>
-    <h1>Prep Stick did not start</h1>
-    <p>{MSG_JOURNAL}</p>
-    <p class="muted">Leave the update file in this computer's Downloads folder or on the stick, then start Prep Stick again. You can close this tab.</p>
+    <p class="label">{label}</p>
+    <h1>{title}</h1>
+    <p>{text}</p>
+    <p class="muted">{muted}</p>
   </div>
 </main>
 </body>
 </html>
-"#
+"#,
+        role = if stop { "alert" } else { "status" },
     )
 }
 
 /// Write [`journal_page`] to a new file in `dir` and return its path.
 pub fn write_journal_page(dir: &Path) -> std::io::Result<PathBuf> {
+    write_notice_page(dir, &journal_page())
+}
+
+/// Write `html` to a new file in `dir` and return its path.
+pub fn write_notice_page(dir: &Path, html: &str) -> std::io::Result<PathBuf> {
     let mut rnd = [0u8; 6];
     rand::fill(&mut rnd);
     let path = dir.join(format!(
         "prepstick-update-not-finished-{}.html",
         hex::encode(rnd)
     ));
-    std::fs::write(&path, journal_page())?;
+    std::fs::write(&path, html)?;
     Ok(path)
 }
 
@@ -158,6 +188,28 @@ pub fn scan(paths: &StickPaths, info: &StickInfo, downloads: Option<&Path>) -> S
     find_updates(&paths.root, downloads, &stick, &keys)
 }
 
+/// [`scan`] at start, in the background, logged; `None` when it fails or takes longer
+/// than [`SCAN_TIMEOUT`].
+pub async fn scan_at_start(paths: &StickPaths, info: &StickInfo) -> Option<Scan> {
+    let (paths, info) = (paths.clone(), info.clone());
+    let task = tokio::task::spawn_blocking(move || {
+        let scan = scan(&paths, &info, downloads_dir().as_deref());
+        log_scan(&scan);
+        scan
+    });
+    match tokio::time::timeout(SCAN_TIMEOUT, task).await {
+        Ok(Ok(scan)) => Some(scan),
+        Ok(Err(e)) => {
+            tracing::warn!("update scan failed: {e}");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("update scan took too long; starting without it");
+            None
+        }
+    }
+}
+
 /// Body hashes in `<data>/update-seen.json`.
 pub fn seen(data_dir: &Path) -> BTreeSet<String> {
     std::fs::read(data_dir.join(SEEN_FILE))
@@ -221,14 +273,61 @@ fn find_by_body(
         .find(|p| UpdateFile::open(p).is_ok_and(|f| f.header.body_sha256 == body_sha256))
 }
 
+/// What start-up does after [`handle_journal`].
+pub enum JournalFlow {
+    /// No unfinished update.
+    Nothing,
+    /// An unfinished update was finished here; the launcher did not change, so this
+    /// process starts Prep Stick (with the stick's new version and a new scan).
+    Finished,
+    /// An unfinished update was finished here and it replaced the launcher: this process
+    /// is the old one, so it stops and asks the user to start Prep Stick again.
+    Restart,
+    /// Run the hand-off: the launcher in the update file finishes it.
+    HandOff(HandOff),
+}
+
+/// The update file `update_file` (as recorded) or any file on the stick or in Downloads
+/// with the signed body hash `body_sha256`.
+fn file_for(paths: &StickPaths, update_file: Option<&str>, body_sha256: &str) -> Option<PathBuf> {
+    let downloads = downloads_dir();
+    update_file
+        .map(PathBuf::from)
+        .filter(|p| UpdateFile::open(p).is_ok_and(|f| f.header.body_sha256 == body_sha256))
+        .or_else(|| find_by_body(paths, downloads.as_deref(), body_sha256))
+}
+
+/// The two journal fields every journal format keeps (`docs/update-file-format.md`,
+/// "The update journal"), read from a journal this launcher can't otherwise read.
+#[derive(serde::Deserialize)]
+struct JournalProbe {
+    body_sha256: Option<String>,
+    update_file: Option<String>,
+}
+
 /// An update a stop left behind (`.update/journal.json`). Finished here when every file
-/// was staged; handed to its update file when staging was incomplete; otherwise the
-/// notice page and no start.
-pub async fn handle_journal(paths: &StickPaths, no_browser: bool) -> anyhow::Result<Flow> {
+/// was staged; handed to its update file when staging was incomplete or the journal is
+/// one this launcher can't read (a later launcher wrote it); otherwise the notice page
+/// and no start.
+pub async fn handle_journal(
+    paths: &StickPaths,
+    data_dir: &Path,
+    no_browser: bool,
+) -> anyhow::Result<JournalFlow> {
     let root = paths.root.clone();
     let state = {
         let root = root.clone();
         tokio::task::spawn_blocking(move || prepstick_apply::journal::state(&root)).await?
+    };
+    let hand_off_to = async |file: Option<PathBuf>| -> anyhow::Result<JournalFlow> {
+        let Some(file) = file else {
+            return Err(notice_and_fail(no_browser, "the update file is not here"));
+        };
+        tracing::warn!(file = %file.display(), "an update did not finish; running it again");
+        match run_hand_off_blocking(&file, &paths.root).await {
+            Ok(h) => Ok(JournalFlow::HandOff(h)),
+            Err(e) => Err(notice_and_fail(no_browser, &e.user_message())),
+        }
     };
     match state {
         JournalState::None => {
@@ -237,7 +336,7 @@ pub async fn handle_journal(paths: &StickPaths, no_browser: bool) -> anyhow::Res
             if old.exists() {
                 let _ = std::fs::remove_dir_all(&old);
             }
-            Ok(Flow::Continue(None))
+            Ok(JournalFlow::Nothing)
         }
         JournalState::Resumable(j) => {
             tracing::warn!(
@@ -251,31 +350,54 @@ pub async fn handle_journal(paths: &StickPaths, no_browser: bool) -> anyhow::Res
             match r {
                 Ok(_) => {
                     tracing::info!("the update to {} is finished", j.to);
-                    Ok(Flow::Continue(None))
+                    mark_seen(data_dir, &j.body_sha256);
+                    let launcher = j.steps.iter().any(|s| {
+                        prepstick_apply::journal::rank(&s.to)
+                            == prepstick_apply::journal::RANK_LAUNCHER
+                    });
+                    if launcher {
+                        finished_notice(no_browser);
+                        Ok(JournalFlow::Restart)
+                    } else {
+                        Ok(JournalFlow::Finished)
+                    }
                 }
                 Err(e) => Err(notice_and_fail(no_browser, &e.to_string())),
             }
         }
         JournalState::NeedsFile(j) => {
-            let downloads = downloads_dir();
-            let file = j
-                .update_file
-                .as_ref()
-                .map(PathBuf::from)
-                .filter(|p| {
-                    UpdateFile::open(p).is_ok_and(|f| f.header.body_sha256 == j.body_sha256)
-                })
-                .or_else(|| find_by_body(paths, downloads.as_deref(), &j.body_sha256));
-            let Some(file) = file else {
-                return Err(notice_and_fail(no_browser, "the update file is not here"));
-            };
-            tracing::warn!(file = %file.display(), "an update did not finish; running it again");
-            match run_hand_off_blocking(&file, &root).await {
-                Ok(h) => Ok(Flow::HandOff(h, None)),
-                Err(e) => Err(notice_and_fail(no_browser, &e.user_message())),
+            hand_off_to(file_for(paths, j.update_file.as_deref(), &j.body_sha256)).await
+        }
+        JournalState::Unreadable(why) => {
+            // A later launcher's journal: the launcher in its update file wrote it, so
+            // that file can finish it.
+            let probe = std::fs::read(paths.update_journal())
+                .ok()
+                .and_then(|b| serde_json::from_slice::<JournalProbe>(&b).ok());
+            match probe.and_then(|p| p.body_sha256.map(|b| (b, p.update_file))) {
+                Some((body, update_file)) => {
+                    tracing::warn!("the unfinished update's journal is not readable here ({why})");
+                    hand_off_to(file_for(paths, update_file.as_deref(), &body)).await
+                }
+                None => Err(notice_and_fail(no_browser, &why)),
             }
         }
-        JournalState::Unreadable(why) => Err(notice_and_fail(no_browser, &why)),
+    }
+}
+
+pub const MSG_FINISHED: &str =
+    "The update that did not finish is done now. Start Prep Stick again to use it.";
+
+/// Tell the user the update finished and Prep Stick must be started again.
+fn finished_notice(no_browser: bool) {
+    tracing::info!("{MSG_FINISHED}");
+    if no_browser {
+        println!("{MSG_FINISHED}");
+        return;
+    }
+    match write_notice_page(&std::env::temp_dir(), &finished_page()) {
+        Ok(page) => show(&page.display().to_string(), false),
+        Err(e) => tracing::warn!("could not write the notice page: {e}"),
     }
 }
 
@@ -552,14 +674,30 @@ mod tests {
     async fn journal_at_start() {
         let dir = tempfile::tempdir().unwrap();
         let paths = StickPaths::new(dir.path());
+        let data = dir.path().join("data");
         assert!(matches!(
-            handle_journal(&paths, true).await.unwrap(),
-            Flow::Continue(None)
+            handle_journal(&paths, &data, true).await.unwrap(),
+            JournalFlow::Nothing
         ));
         // A journal this launcher can't read stops the start (U1's notice).
         std::fs::create_dir_all(dir.path().join(".update")).unwrap();
         std::fs::write(paths.update_journal(), "{}").unwrap();
-        let e = handle_journal(&paths, true).await.err().unwrap();
+        let e = handle_journal(&paths, &data, true).await.err().unwrap();
+        assert_eq!(e.to_string(), MSG_JOURNAL);
+        // A later launcher's journal names its file; with the file gone, the notice.
+        std::fs::write(
+            paths.update_journal(),
+            format!(
+                r#"{{"format": 2, "body_sha256": "{}", "update_file": "/gone.prepstick-update"}}"#,
+                "ab".repeat(32)
+            ),
+        )
+        .unwrap();
+        assert!(matches!(
+            prepstick_apply::journal::state(dir.path()),
+            JournalState::Unreadable(_)
+        ));
+        let e = handle_journal(&paths, &data, true).await.err().unwrap();
         assert_eq!(e.to_string(), MSG_JOURNAL);
         // A commit with every file staged is finished here, without the update file.
         std::fs::create_dir_all(dir.path().join(".update/staging/models")).unwrap();
@@ -597,9 +735,11 @@ mod tests {
         };
         prepstick_apply::journal::write(dir.path(), &j).unwrap();
         assert!(matches!(
-            handle_journal(&paths, true).await.unwrap(),
-            Flow::Continue(None)
+            handle_journal(&paths, &data, true).await.unwrap(),
+            JournalFlow::Finished
         ));
+        // The finished update is not offered again.
+        assert!(seen(&data).contains(&j.body_sha256));
         assert_eq!(
             std::fs::read_to_string(dir.path().join("models/m.gguf")).unwrap(),
             "new"
@@ -610,7 +750,39 @@ mod tests {
         let mut j2 = j.clone();
         j2.staging_complete = false;
         prepstick_apply::journal::write(dir.path(), &j2).unwrap();
-        assert!(handle_journal(&paths, true).await.is_err());
+        assert!(handle_journal(&paths, &data, true).await.is_err());
+
+        // A finished commit that replaced the launcher: this old process stops.
+        std::fs::create_dir_all(dir.path().join(".update/staging/bin/linux-x64")).unwrap();
+        std::fs::write(
+            dir.path().join(".update/staging/bin/linux-x64/prepstick"),
+            "new launcher",
+        )
+        .unwrap();
+        let mut j3 = j.clone();
+        j3.steps = vec![prepstick_apply::journal::Step {
+            to: "bin/linux-x64/prepstick".into(),
+            bytes: 12,
+        }];
+        prepstick_apply::journal::write(dir.path(), &j3).unwrap();
+        assert!(matches!(
+            handle_journal(&paths, &data, true).await.unwrap(),
+            JournalFlow::Restart
+        ));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("bin/linux-x64/prepstick")).unwrap(),
+            "new launcher"
+        );
+    }
+
+    #[test]
+    fn finished_page_is_self_contained() {
+        let html = finished_page();
+        assert!(html.contains(MSG_FINISHED));
+        for bad in ["<script", "<link", "http://", "https://", "@import", "url("] {
+            assert!(!html.contains(bad), "{bad}");
+        }
+        assert!(!html.contains('\u{2014}') && !html.contains('\u{2013}'));
     }
 
     use prepstick_common::release::{AddonCompat, Component, Release, ReleaseFile, write_sums};

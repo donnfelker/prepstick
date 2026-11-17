@@ -500,26 +500,7 @@ pub async fn run_with(cli: Cli, mut opts: StartOptions) -> anyhow::Result<()> {
         source = stick_info.source,
         "stick version"
     );
-    let updates_found = {
-        let (paths, info) = (paths.clone(), stick_info.clone());
-        let task = tokio::task::spawn_blocking(move || {
-            let scan = updates::scan(&paths, &info, updates::downloads_dir().as_deref());
-            updates::log_scan(&scan);
-            scan
-        });
-        match tokio::time::timeout(updates::SCAN_TIMEOUT, task).await {
-            Ok(Ok(scan)) => Some(scan),
-            Ok(Err(e)) => {
-                tracing::warn!("update scan failed: {e}");
-                None
-            }
-            Err(_) => {
-                tracing::warn!("update scan took too long; starting without it");
-                None
-            }
-        }
-    };
-    let update_scan = updates_found;
+    let update_scan = updates::scan_at_start(&paths, &stick_info).await;
     let updates_found = update_scan.as_ref().map(updates::rows).unwrap_or_default();
 
     if let Some(w) = &profile.warning {
@@ -552,13 +533,25 @@ pub async fn run_with(cli: Cli, mut opts: StartOptions) -> anyhow::Result<()> {
     };
     // An update that stopped leaves the stick part old, part new: finish it before
     // starting, from the staged files or by handing off to its update file again.
-    let mut update_screen = match updates::handle_journal(&paths, cli.no_browser).await? {
-        updates::Flow::Continue(s) => s,
-        updates::Flow::HandOff(h, s) => {
+    let resumed = match updates::handle_journal(&paths, &profile.data.dir, cli.no_browser).await? {
+        updates::JournalFlow::Nothing => false,
+        updates::JournalFlow::Finished => true,
+        updates::JournalFlow::Restart => return Ok(()),
+        updates::JournalFlow::HandOff(h) => {
             drop(instance.take());
-            return updates::run_hand_off(h, s).await;
+            return updates::run_hand_off(h, None).await;
         }
     };
+    // The stick is the new version now: read it and scan again.
+    let (stick_info, update_scan, updates_found) = if resumed {
+        let info = updates::stick_info(&paths);
+        let scan = updates::scan_at_start(&paths, &info).await;
+        let rows = scan.as_ref().map(updates::rows).unwrap_or_default();
+        (info, scan, rows)
+    } else {
+        (stick_info, update_scan, updates_found)
+    };
+    let mut update_screen = None;
     // An update file to offer: the Update screen, before anything else starts.
     if !opts.skip_update_offer
         && let Some(scan) = &update_scan
@@ -571,6 +564,9 @@ pub async fn run_with(cli: Cli, mut opts: StartOptions) -> anyhow::Result<()> {
             }
         }
     }
+    // Prep Stick starts and data/ may change: a backup made by an update that stopped
+    // is no longer the data as it is, so the next update makes a new one.
+    prepstick_apply::backup::forget_made(&paths.root);
     procguard::kill_stale(&profile.data.dir.join("engine.pid"));
     procguard::kill_stale(&profile.data.dir.join(EMBED_PID_FILE));
     procguard::kill_stale(&profile.data.dir.join(speech::PID_FILE));

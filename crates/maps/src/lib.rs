@@ -19,6 +19,13 @@
 //! with a GeoNames gazetteer. It is not a detailed region: place search lists its
 //! matches after the regional ones, and "Ask about this spot" and directions say
 //! when a point is outside every detailed region ([`WORLD_ONLY_NOTICE`]).
+//!
+//! Region add-ons (`map-build extract-region`) are detailed regions in the same
+//! Protomaps schema, cut from the same build to z15, with a GeoNames gazetteer and,
+//! for US states, a road graph. Their `region-<id>.json` lists the boxes the region
+//! covers (`boxes`), so a region made of several boxes (Nordic countries with
+//! Iceland) does not claim the sea between them, and carries its credits
+//! (`credits_md`), which [`Maps::attribution_md`] adds to `ATTRIBUTION.md`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -97,6 +104,31 @@ pub struct RegionPack {
     pub schema: String,
     /// The world overview: drawn under the detailed regions, searched after them.
     pub overview: bool,
+    /// The boxes the region covers, `[west, south, east, north]` each, from
+    /// `region-<id>.json`. Empty: the region covers its `bounds`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub boxes: Vec<[f64; 4]>,
+    /// Credits section for `ATTRIBUTION.md`, from `region-<id>.json`.
+    #[serde(skip)]
+    pub credits_md: Option<String>,
+}
+
+impl RegionPack {
+    /// Is the point within `margin` degrees of the area this region covers (its
+    /// boxes when it lists them, else its bounds)?
+    pub fn covers(&self, lat: f64, lon: f64, margin: f64) -> bool {
+        let inside = |b: &[f64; 4]| {
+            lon >= b[0] - margin
+                && lat >= b[1] - margin
+                && lon <= b[2] + margin
+                && lat <= b[3] + margin
+        };
+        if self.boxes.is_empty() {
+            self.bounds.as_ref().is_some_and(inside)
+        } else {
+            self.boxes.iter().any(inside)
+        }
+    }
 }
 
 /// `region-<id>.json`, written by `tools/map-build`.
@@ -113,6 +145,12 @@ pub struct RegionMeta {
     pub schema: Option<String>,
     #[serde(default)]
     pub overview: bool,
+    /// Boxes the region covers (region add-ons); missing means its tile bounds.
+    #[serde(default)]
+    pub boxes: Vec<[f64; 4]>,
+    /// Markdown credits section, added to `ATTRIBUTION.md` when it is not there.
+    #[serde(default)]
+    pub credits_md: Option<String>,
 }
 
 pub struct Maps {
@@ -173,6 +211,8 @@ fn region<'a>(regions: &'a mut BTreeMap<String, RegionPack>, id: &str) -> &'a mu
         attribution: vec![OSM_ATTRIBUTION.to_string()],
         schema: SCHEMA_PREPSTICK.to_string(),
         overview: false,
+        boxes: Vec::new(),
+        credits_md: None,
     })
 }
 
@@ -292,6 +332,12 @@ impl Maps {
                             }
                             r.built = meta.built;
                             r.overview = meta.overview;
+                            r.boxes = meta
+                                .boxes
+                                .into_iter()
+                                .filter(|b| b[0] < b[2] && b[1] < b[3])
+                                .collect();
+                            r.credits_md = meta.credits_md.filter(|m| !m.trim().is_empty());
                             match meta.schema.as_deref() {
                                 None | Some(SCHEMA_PREPSTICK) => {}
                                 Some(SCHEMA_PROTOMAPS) => r.schema = SCHEMA_PROTOMAPS.into(),
@@ -429,9 +475,21 @@ impl Maps {
             .then(|| self.dir.join(file))
     }
 
-    /// `ATTRIBUTION.md` from the maps folder, or an empty string.
+    /// `ATTRIBUTION.md` from the maps folder (or an empty string), followed by the
+    /// credits of any region whose `region-<id>.json` carries a section the file does
+    /// not have yet (a region add-on installed after the file was written).
     pub fn attribution_md(&self) -> String {
-        std::fs::read_to_string(self.dir.join("ATTRIBUTION.md")).unwrap_or_default()
+        let mut md = std::fs::read_to_string(self.dir.join("ATTRIBUTION.md")).unwrap_or_default();
+        for c in self.regions.iter().filter_map(|r| r.credits_md.as_deref()) {
+            if !md.contains(c.trim()) {
+                if !md.is_empty() && !md.ends_with("\n\n") {
+                    md.push_str(if md.ends_with('\n') { "\n" } else { "\n\n" });
+                }
+                md.push_str(c.trim());
+                md.push('\n');
+            }
+        }
+        md
     }
 
     /// True when the world overview pack is on the stick.
@@ -444,14 +502,10 @@ impl Maps {
         self.regions.iter().filter(|r| !r.overview)
     }
 
-    /// Is the point within `margin` degrees of a detailed region's bounds?
+    /// Is the point within `margin` degrees of a detailed region (its boxes, or its
+    /// bounds when it lists none)?
     pub fn in_detail(&self, lat: f64, lon: f64, margin: f64) -> bool {
-        self.detailed().filter_map(|r| r.bounds).any(|b| {
-            lon >= b[0] - margin
-                && lat >= b[1] - margin
-                && lon <= b[2] + margin
-                && lat <= b[3] + margin
-        })
+        self.detailed().any(|r| r.covers(lat, lon, margin))
     }
 
     /// FTS candidates across every region's gazetteer, unranked.
@@ -600,10 +654,7 @@ impl Maps {
     pub fn spot(&self, lat: f64, lon: f64) -> anyhow::Result<Spot> {
         let region = self
             .detailed()
-            .find(|r| {
-                r.bounds
-                    .is_some_and(|b| lon >= b[0] && lat >= b[1] && lon <= b[2] && lat <= b[3])
-            })
+            .find(|r| r.covers(lat, lon, 0.0))
             .map(|r| r.name.clone());
         let has_bounds = self.detailed().any(|r| r.bounds.is_some());
         let inside = self.in_detail(lat, lon, SPOT_OUTSIDE_MARGIN_DEG)
@@ -1092,6 +1143,72 @@ mod tests {
         assert_eq!(maps.detailed().count(), 1);
         assert!(maps.in_detail(35.6, -82.55, 0.0));
         assert!(!maps.in_detail(48.85, 2.35, 0.1));
+    }
+
+    /// The world fixture plus a Protomaps region add-on made of two boxes, with
+    /// its own credits.
+    fn with_addon() -> (tempfile::TempDir, Maps) {
+        let (dir, _) = with_world();
+        let d = dir.path();
+        let g = GazetteerWriter::create(&d.join("gazetteer-nordic.sqlite")).unwrap();
+        g.add_place("Reykjavik", "city", 64.1355, -21.8954, 150, Some("Iceland"))
+            .unwrap();
+        g.add_place("Oslo", "city", 59.9127, 10.7461, 160, Some("Norway"))
+            .unwrap();
+        g.finish().unwrap();
+        std::fs::write(
+            d.join("basemap-nordic.pmtiles"),
+            pmtiles::fake_header(1, 0, 15, [-24.6, 53.8, 31.6, 71.2]),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("region-nordic.json"),
+            r###"{"name":"Nordic and Baltic","schema":"protomaps","boxes":[[4.5,53.8,31.6,71.2],[-24.6,63.2,-13.4,66.6]],"credits_md":"## Region add-on: Nordic and Baltic\n\n- Tiles: Protomaps basemap."}"###,
+        )
+        .unwrap();
+        std::fs::write(d.join("ATTRIBUTION.md"), "# Map data credits\n").unwrap();
+        let maps = Maps::open(d).unwrap();
+        (dir, maps)
+    }
+
+    #[test]
+    fn region_addons_are_detailed_within_their_boxes() {
+        let (_d, maps) = with_addon();
+        let n = maps.regions().iter().find(|r| r.id == "nordic").unwrap();
+        assert!(!n.overview && n.schema == SCHEMA_PROTOMAPS);
+        assert_eq!(n.boxes.len(), 2);
+        assert_eq!(maps.detailed().count(), 2);
+        // Oslo and Reykjavik are in a box; Edinburgh is inside the bounds but in no box.
+        assert!(maps.in_detail(59.91, 10.75, 0.0));
+        assert!(maps.in_detail(64.13, -21.9, 0.0));
+        assert!(!maps.in_detail(55.95, -3.19, 0.0));
+        let s = maps.spot(55.95, -3.19).unwrap();
+        assert!(s.outside_region && s.overview && s.region.is_none());
+        let s = maps.spot(64.13, -21.9).unwrap();
+        assert_eq!(s.region.as_deref(), Some("Nordic and Baltic"));
+        assert_eq!(s.nearest["settlement"].name, "Reykjavik");
+        // Search lists the add-on's places as regional matches, before world ones.
+        let hits = maps.search("oslo", 5).unwrap();
+        assert_eq!(hits[0].region, "nordic");
+        assert!(!hits[0].overview);
+        // The add-on's credits follow the file's, once.
+        let md = maps.attribution_md();
+        assert!(md.starts_with("# Map data credits\n\n## Region add-on: Nordic and Baltic"));
+        std::fs::write(maps.dir().join("ATTRIBUTION.md"), &md).unwrap();
+        assert_eq!(maps.attribution_md(), md);
+        // The boxes reach the UI; packs without them leave the field out.
+        let v = serde_json::to_value(maps.regions()).unwrap();
+        let by_id = |id: &str| {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(by_id("nordic")["boxes"][1][0], -24.6);
+        assert!(by_id("test").get("boxes").is_none());
+        assert!(by_id("nordic").get("credits_md").is_none());
     }
 
     #[test]

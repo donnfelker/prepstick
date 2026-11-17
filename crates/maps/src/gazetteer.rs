@@ -80,6 +80,18 @@ pub fn kind_words(kind: &str) -> &'static str {
         "village" => "village town",
         "hamlet" => "hamlet community",
         "suburb" | "neighbourhood" => "neighborhood",
+        // Kinds the region add-on gazetteers (GeoNames) add.
+        "school" => "school college",
+        "airport" => "airport airfield",
+        "hut" => "hut cabin",
+        "camp" => "camp campground",
+        "stream" => "stream creek river",
+        "waterfall" => "waterfall falls",
+        "glacier" => "glacier",
+        "pass" => "pass gap",
+        "island" => "island",
+        "beach" => "beach",
+        "park" => "park reserve",
         _ => "",
     }
 }

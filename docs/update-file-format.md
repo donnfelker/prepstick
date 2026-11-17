@@ -81,6 +81,25 @@ A tar stream (ustar/GNU headers, regular files only). Order:
 2. `release.json` (written by `make-update.sh`, U3; read by the new launcher, not by the frozen part).
 3. The release files, at their paths on the stick.
 
+## release.json (body content, not frozen)
+
+`release.json` is read by the new launcher, never by the frozen part, so it may change with any release under its own `schema` number. Schema 1 (`crates/common/src/release.rs`, `docs/decisions/2026-11-16-release-json-schema.md`):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | u32 | `1`. A higher number gets the bridge message |
+| `kind` | string | `full` or `addon`; equals the header's |
+| `version` | string | equals the header's |
+| `built` | string | `YYYY-MM-DD`; line 2 of `VERSION` after the update |
+| `min_stick_bytes` | u64 | as in the header |
+| `components` | [Component] | `{ "id", "required", "title"?, "version"?, "files": [{ "path", "sha256", "bytes" }] }` |
+| `remove` | [string] | paths a full update deletes if present |
+| `model_replacements` | {string: string} | every model id ever shipped to its replacement |
+| `addons` | [AddonCompat] | `{ "component", "versions", "download"?, "must_replace" }` |
+| `filesystem_features` | [string] | `large_files` when a file is over 4 GiB |
+
+Paths are relative, `/` separated, unique without case, never under `data/`, `backups/` or `.update/`, and never `VERSION`, `SHA256SUMS` or `release.json`: the launcher writes those three after the update. Every listed file must be in the body at its path with its size. Applying: `crates/apply` (`docs/decisions/2026-11-16-applying-update-files.md`).
+
 ## The hand-off (frozen)
 
 An old launcher does only this:
@@ -91,7 +110,7 @@ An old launcher does only this:
 4. Find the `launchers` entry for its platform, decrypt the body from the start, and copy that entry to a new private folder in the computer's temp folder. The launchers come first, so only they are read. The launcher's SHA-256 and size must match the signed header; this is why the frozen part does not need the whole-body hash.
 5. Mark it executable and run it as `<launcher> --apply <update file> --stick-root <stick root>`. Every future launcher accepts these two flags.
 
-Everything else (`release.json`, space checks, the backup, writing files, the journal) is the new launcher's job.
+Everything else (`release.json`, space checks, the backup, writing files, the journal) is the new launcher's job. The launcher that runs the hand-off may also set `PREPSTICK_UPDATE_URL_FILE` and `PREPSTICK_UPDATE_CONFIRMED`; they are optional and a new launcher may ignore them (`docs/decisions/2026-11-16-update-screen-and-hand-off.md`).
 
 ## Keys
 

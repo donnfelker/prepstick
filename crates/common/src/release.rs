@@ -181,20 +181,22 @@ impl Release {
                 if !is_safe_path(&f.path) {
                     return bad(format!("unsafe path {:?}", f.path));
                 }
-                if GENERATED_PATHS.contains(&f.path.as_str()) {
+                // Compared case-insensitively: exFAT and NTFS fold case.
+                let low = f.path.to_lowercase();
+                if GENERATED_PATHS.iter().any(|g| g.eq_ignore_ascii_case(&f.path)) {
                     return bad(format!("{} is written by the launcher", f.path));
                 }
-                if f.path.starts_with("data/")
-                    || f.path.starts_with(".update/")
-                    || f.path.starts_with("backups/")
+                if ["data/", ".update/", "backups/"]
+                    .iter()
+                    .any(|d| low.starts_with(d))
+                    || low == ".update"
                 {
                     return bad(format!("{} is in a folder releases never touch", f.path));
                 }
                 if !is_hex_sha256(&f.sha256) {
                     return bad(format!("{}: sha256 is not 64 lowercase hex digits", f.path));
                 }
-                // Paths compare case-insensitively: exFAT and NTFS fold case.
-                if !paths.insert(f.path.to_lowercase()) {
+                if !paths.insert(low) {
                     return bad(format!("{} is listed twice", f.path));
                 }
             }
@@ -331,6 +333,11 @@ mod tests {
             "a\\b",
             "VERSION",
             "data/app.sqlite",
+            "Data/app.sqlite",
+            "BACKUPS/x",
+            ".Update/journal.json",
+            ".update",
+            "release.JSON",
             "",
         ] {
             let mut r = sample();

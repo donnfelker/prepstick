@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use crate::backup;
 use crate::error::ApplyError;
 use crate::hooks::{FailPoint, Hooks};
+use crate::install::{is_program, mark_executable};
 use crate::journal::{self, JOURNAL_FORMAT, Journal, STAGING_DIR, Step};
 use crate::plan::{BackupChoice, Choices, Plan, SpaceCase, Write};
 use crate::prepare::{Counting, Mode, Prepared, entry_path, sha256_file, tar_err};
@@ -302,6 +303,9 @@ impl Prepared {
                 && sha256_file(&staged, &mut |_| {})? == w.sha256
             {
                 // Checked in an earlier run that stopped.
+                if is_program(&path) {
+                    mark_executable(&staged);
+                }
                 if w.in_place {
                     journal::rename_into_place(root, &staged, &dest)?;
                 }
@@ -359,6 +363,11 @@ impl Prepared {
                     },
                     other => other,
                 });
+            }
+            // Update files carry no modes; the rename keeps this one, so a program is
+            // executable the moment it is in place.
+            if is_program(&path) {
+                mark_executable(&staged);
             }
             if w.in_place {
                 journal::rename_into_place(root, &staged, &dest)?;
@@ -546,8 +555,9 @@ fn prune_staging(staging: &Path, plan: &Plan) {
     }
 }
 
-/// After a commit: a model id saved in settings that a release replaced points at its
-/// replacement, and an installed stick gets its empty `data/` folder.
+/// After a commit: the programs are marked executable, a model id saved in settings that
+/// a release replaced points at its replacement, and an installed stick gets its empty
+/// `data/` folder.
 fn after_commit(root: &Path, install: bool) {
     if install && let Err(e) = fs::create_dir_all(root.join("data")) {
         tracing::warn!("could not make data/: {e}");
@@ -558,6 +568,8 @@ fn after_commit(root: &Path, install: bool) {
     else {
         return;
     };
+    // Update files carry no file modes: a second pass over the launchers and engines.
+    crate::install::mark_programs(root, &release);
     let settings = root.join("data/settings.json");
     let Ok(text) = fs::read(&settings) else {
         return;

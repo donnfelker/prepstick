@@ -254,7 +254,179 @@
     return ready && plan.case !== "not_enough";
   }
 
+  // ---- Install screen (the digital edition) ----
+  var picked = "";
+  function steps(list) {
+    var t = el("table", "data steps");
+    list.forEach(function (st, i) {
+      var tr = el("tr");
+      tr.appendChild(el("td", "n", (i < 9 ? "0" : "") + (i + 1)));
+      tr.appendChild(el("th", null, st[0]));
+      tr.appendChild(el("td", null, st[1]));
+      t.appendChild(tr);
+    });
+    return t;
+  }
+  function installInfo(s) {
+    var p = panel(false);
+    var t = el("table", "data");
+    if (s.update) row(t, "Prep Stick", s.update.version + (s.update.date ? " · " + s.update.date : ""));
+    if (s.file) row(t, "File", s.file.name + " (" + bytes(s.file.bytes) + ")");
+    if (s.total_bytes && (s.phase === "drives" || s.phase === "no_keys")) row(t, "Drive needed", "at least " + bytes(s.total_bytes) + ", empty");
+    if (s.target) row(t, "Drive", s.target);
+    p.appendChild(t);
+    return p;
+  }
+  function drawInstall(s) {
+    document.title = "Prep Stick: install";
+    main.textContent = "";
+    var label = el("p", "label");
+    var h1 = el("h1");
+    main.appendChild(label);
+    main.appendChild(h1);
+    var acts = el("div", "actions");
+    var back = function () { post({ action: "back" }); };
+    switch (s.phase) {
+      case "no_keys":
+        label.textContent = "Install // Can't read the file";
+        h1.textContent = "Make a Prep Stick";
+        main.appendChild(installInfo(s));
+        main.appendChild(notice("caution", "Caution // Can't read it", s.message));
+        acts.appendChild(button("secondary", "Close", function () { post({ action: "quit" }); }));
+        main.appendChild(acts);
+        break;
+      case "moved":
+        label.textContent = "Install // Move the files";
+        h1.textContent = "Make a Prep Stick";
+        main.appendChild(notice("caution", "Caution // Can't see the file", s.message));
+        acts.appendChild(button("secondary", "Close", function () { post({ action: "quit" }); }));
+        main.appendChild(acts);
+        break;
+      case "drives":
+        label.textContent = "Install // Pick a drive";
+        h1.textContent = "Make a Prep Stick";
+        main.appendChild(installInfo(s));
+        main.appendChild(el("p", null, "Plug in an empty USB drive formatted as exFAT. Prep Stick copies everything it needs onto it from the file. Nothing is sent anywhere."));
+        var list = s.drives || [];
+        if (!list.some(function (d) { return d.mount === picked && d.ok; })) picked = "";
+        if (!list.length) {
+          main.appendChild(notice("caution", "No drive found", "Plug in a USB drive, then press Look again."));
+        }
+        list.forEach(function (d) {
+          var lab = el("label", "choice");
+          var r = el("input");
+          r.type = "radio";
+          r.name = "drive";
+          r.disabled = !d.ok;
+          r.checked = d.ok && picked === d.mount;
+          r.addEventListener("change", function () { if (r.checked) { picked = d.mount; lastKey = ""; poll(); } });
+          lab.appendChild(r);
+          var g = el("span", "grow");
+          g.appendChild(el("span", null, d.name));
+          g.appendChild(el("span", "mono block", d.mount + " · " + d.fs));
+          if (d.message) g.appendChild(el("span", "muted block", d.message));
+          if (d.note) g.appendChild(el("span", "muted block", d.note));
+          lab.appendChild(g);
+          lab.appendChild(el("span", "size", bytes(d.total)));
+          main.appendChild(lab);
+        });
+        acts.appendChild(button("primary", "Use this drive", function () {
+          post({ action: "pick", mount: picked });
+        }, !picked));
+        acts.appendChild(button("secondary", "Look again", function () { post({ action: "refresh" }); }));
+        main.appendChild(acts);
+        break;
+      case "preparing":
+      case "running":
+        label.textContent = s.phase === "preparing" ? "Install // Checking" : "Install // In progress";
+        h1.textContent = s.phase === "preparing" ? "Checking the file" : "Installing";
+        main.appendChild(installInfo(s));
+        var pp = progress(s);
+        main.appendChild(pp);
+        break;
+      case "ready":
+        label.textContent = "Install // Ready";
+        h1.textContent = "Install Prep Stick";
+        main.appendChild(installInfo(s));
+        if (s.message) main.appendChild(notice("danger", "Stop // Not done", s.message));
+        var data = s.plan || {};
+        var plan = data.plan || {};
+        if (data.choices && !sentChoices) choices = JSON.parse(JSON.stringify(data.choices));
+        var t = el("table", "data");
+        row(t, "Files to write", plan.write_files + " (" + bytes(plan.write_bytes) + ")");
+        row(t, "Space needed", bytes(plan.need));
+        row(t, "Free on the drive", bytes(plan.available));
+        var p = panel(false);
+        p.appendChild(t);
+        main.appendChild(p);
+        if (plan.fs_note) main.appendChild(notice("caution", "Caution // " + plan.fs, plan.fs_note));
+        var ok = plan.case === "enough";
+        if (plan.case === "too_small") {
+          main.appendChild(notice("danger", "Stop // Drive too small",
+            "This version of Prep Stick needs a drive of at least " + bytes(plan.min_stick_bytes) + "."));
+        } else if (!ok) {
+          main.appendChild(notice("danger", "Not enough room",
+            "The drive needs " + bytes(plan.missing) + " more free space. Leave out a part below, or use a larger drive."));
+        } else {
+          main.appendChild(notice("ok", "Ready // Enough space", "Everything fits. Leave the drive in until the install finishes."));
+        }
+        var opts = plan.optional || [];
+        if (opts.length && (!ok || choices.leave_out.length)) {
+          main.appendChild(el("h2", null, "Leave out"));
+          opts.forEach(function (o) {
+            var lab = el("label", "choice");
+            var cb = el("input");
+            cb.type = "checkbox";
+            cb.checked = choices.leave_out.indexOf(o.id) >= 0;
+            cb.addEventListener("change", function () { toggle(choices.leave_out, o.id, cb.checked); sendPlan(); });
+            lab.appendChild(cb);
+            lab.appendChild(el("span", "grow", o.title));
+            lab.appendChild(el("span", "size", bytes(o.write_bytes)));
+            main.appendChild(lab);
+          });
+          main.appendChild(el("p", "muted", "You can add a part you left out later from its add-on file."));
+        }
+        acts.appendChild(button("primary", ok ? "Install" : (plan.missing ? "Need " + bytes(plan.missing) + " more" : "Install"), function () {
+          post({ action: "update", choices: choices });
+        }, !ok));
+        acts.appendChild(button("secondary", "Back", back));
+        main.appendChild(acts);
+        break;
+      case "done":
+        label.textContent = "Install // Done";
+        h1.textContent = "Prep Stick is ready";
+        main.appendChild(notice("ok", "Done", "Prep Stick " + (s.update ? s.update.version : "") + " is on " + (s.target || "the drive") + "."));
+        main.appendChild(el("h2", null, "Start it"));
+        main.appendChild(steps([
+          ["Eject", "Eject the drive from this computer before you pull it out."],
+          ["Plug in", "Plug it into any computer and open it."],
+          ["Start", "Double-click Start Prep Stick.exe on Windows, Prep Stick.app on a Mac, or start-linux.sh on Linux."]
+        ]));
+        main.appendChild(el("p", "muted", "The file you downloaded stays on this computer. You can use it again to make another stick."));
+        acts.appendChild(button("primary", "Done", function () { post({ action: "quit" }); }));
+        acts.appendChild(button("secondary", "Open the drive", function () { post({ action: "open_stick" }); }));
+        acts.appendChild(button("secondary", "Make another", back));
+        main.appendChild(acts);
+        break;
+      case "closed":
+        label.textContent = "Install // Closed";
+        h1.textContent = "All done";
+        main.appendChild(el("p", null, "You can close this page."));
+        break;
+      case "failed":
+      default:
+        label.textContent = "Install // Stopped";
+        h1.textContent = "Install stopped";
+        var sp = panel(true);
+        sp.appendChild(el("p", null, s.message || "The install stopped."));
+        main.appendChild(sp);
+        acts.appendChild(button("primary", "Back to drives", back));
+        main.appendChild(acts);
+    }
+  }
+
   function draw(s) {
+    if (s.screen === "install") { drawInstall(s); return; }
     main.textContent = "";
     var label = el("p", "label");
     var h1 = el("h1");

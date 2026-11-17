@@ -20,6 +20,7 @@
 pub mod backup;
 pub mod error;
 pub mod hooks;
+pub mod install;
 pub mod journal;
 pub mod plan;
 pub mod prepare;
@@ -29,6 +30,7 @@ pub mod volume;
 
 pub use error::ApplyError;
 pub use hooks::{FailPoint, Hooks};
+pub use install::{InstallError, Refusal, install};
 pub use journal::{Journal, JournalState};
 pub use plan::{BackupChoice, Choices, Plan, SpaceCase};
 pub use prepare::{Mode, Prepared, prepare};

@@ -1,0 +1,30 @@
+[package]
+name = "prepstick-apply"
+description = "Applies Prep Stick update files to a stick: check, plan, backup, staged extract, journal commit, resume"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prepstick-common.workspace = true
+prepstick-update.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tracing.workspace = true
+# Same version as prepstick-update's: the update body is a plain tar stream.
+tar = { version = "0.4.46", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+prepstick-update = { workspace = true, features = ["builder"] }

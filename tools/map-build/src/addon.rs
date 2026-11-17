@@ -121,7 +121,8 @@ pub struct CatalogRegion {
     pub boxes: Vec<[f64; 4]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// Geofabrik extract for the road graph (US states).
+    /// Geofabrik extract for the road graph and safety places (US states, New
+    /// Zealand).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geofabrik: Option<String>,
     /// Basemap extract size at the catalog's max zoom (pmtiles extract --dry-run).
@@ -406,6 +407,26 @@ fn extract_cmd(
     Ok(cmd)
 }
 
+/// `osmium extract` of an OSM extract to the region's boxes. A state's or
+/// country's extract can hold far islands (New Zealand's runs from -178 to 178
+/// degrees of longitude, with the Chatham Islands), so the road graph and the
+/// safety places are built from the boxes only, like the topo packs.
+fn clip_cmd(region: &CatalogRegion, pbf: &Path, out: &Path, dir: &Path) -> anyhow::Result<Command> {
+    let mut cmd = Command::new("osmium");
+    cmd.args(["extract", "--overwrite"]);
+    if region.boxes.len() == 1 {
+        let b = region.boxes[0];
+        cmd.arg("-b")
+            .arg(format!("{},{},{},{}", b[0], b[1], b[2], b[3]));
+    } else {
+        let gj = dir.join(format!("region-{}.geojson", region.boxes_tag()));
+        std::fs::write(&gj, serde_json::to_vec(&region.geojson())?)?;
+        cmd.arg("-p").arg(gj);
+    }
+    cmd.arg(pbf).arg("-o").arg(out);
+    Ok(cmd)
+}
+
 fn measure(cli: &AddonCli, mut catalog: Catalog) -> anyhow::Result<()> {
     let build = cli
         .build
@@ -647,6 +668,17 @@ impl Addon {
         self.write_region(None).map(|_| ())
     }
 
+    /// The OSM extract for this run, clipped to the boxes (`clip_cmd`), and where
+    /// it came from. `None` without `--pbf` or `--roads`.
+    fn clipped_pbf(&self) -> anyhow::Result<Option<(PathBuf, String, PathBuf)>> {
+        let Some((pbf, source)) = self.pbf()? else {
+            return Ok(None);
+        };
+        let clipped = self.work(&format!("clipped-{}.osm.pbf", self.region.boxes_tag()));
+        run(&mut clip_cmd(&self.region, &pbf, &clipped, &self.dir)?)?;
+        Ok(Some((clipped, source, pbf)))
+    }
+
     /// The OSM extract for this run: `--pbf`, or the catalog's Geofabrik extract
     /// (downloaded when missing) with `--roads`. `None` without either.
     fn pbf(&self) -> anyhow::Result<Option<(PathBuf, String)>> {
@@ -654,7 +686,12 @@ impl Addon {
             if !p.is_file() {
                 bail!("{} is not a file", p.display());
             }
-            return Ok(Some((p.clone(), p.display().to_string())));
+            // The file name only: the credits do not carry a local path.
+            let name = p.file_name().map(|n| n.to_string_lossy().to_string());
+            return Ok(Some((
+                p.clone(),
+                name.unwrap_or_else(|| "a local file".into()),
+            )));
         }
         if !self.cli.roads {
             return Ok(None);
@@ -751,9 +788,9 @@ impl Addon {
         let countries = world::parse_countries(&std::fs::read_to_string(&countries)?);
         let admin1 = world::parse_admin1(&std::fs::read_to_string(&admin1)?);
 
-        let pbf = self.pbf()?;
+        let pbf = self.clipped_pbf()?;
         let pois = match &pbf {
-            Some((p, _)) => self.osm_pois(p)?,
+            Some((clipped, _, _)) => self.osm_pois(clipped)?,
             None => Vec::new(),
         };
         let safety_from_osm = !pois.is_empty();
@@ -824,7 +861,7 @@ impl Addon {
             "gazetteer_bytes": file_size(&built),
         });
         let osm = match (&pbf, safety_from_osm) {
-            (Some((p, source)), true) => Some(json!({
+            (Some((_, source, p)), true) => Some(json!({
                 "source": source,
                 "pbf_downloaded": modified_utc(p),
                 "places": osm_kinds.values().sum::<u64>(),
@@ -843,11 +880,11 @@ impl Addon {
     fn roads(&self) -> anyhow::Result<()> {
         let dest = self.out("roads", "bin");
         self.refuse_overwrite(&dest)?;
-        let Some((pbf, source)) = self.pbf()? else {
+        let Some((clipped, source, pbf)) = self.clipped_pbf()? else {
             bail!("the roads step needs --roads (the catalog's Geofabrik extract) or --pbf");
         };
         let built = self.work(&format!("roads-{}.bin", self.id()));
-        let stats = roads::build_file(&pbf, &self.dir, self.region.bbox(), &built)?;
+        let stats = roads::build_file(&clipped, &self.dir, self.region.bbox(), &built)?;
         let entry = json!({
             "source": source,
             "pbf_bytes": file_size(&pbf),
@@ -1035,7 +1072,12 @@ mod tests {
             !nordic.contains(55.95, -3.19),
             "Edinburgh is between the boxes"
         );
-        assert!(c.get("new-zealand").unwrap().contains(-41.29, 174.78));
+        let nz = c.get("new-zealand").unwrap();
+        assert!(nz.contains(-41.29, 174.78));
+        assert!(
+            nz.geofabrik.is_some(),
+            "safety places and roads with --roads"
+        );
         for r in &c.regions {
             assert!(r.expected_bytes.is_some(), "{} has no size", r.id);
             assert!(

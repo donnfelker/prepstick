@@ -16,6 +16,8 @@ path = "src/main.rs"
 prepstick-common.workspace = true
 prepstick-server.workspace = true
 prepstick-update.workspace = true
+prepstick-apply.workspace = true
+axum.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
@@ -48,3 +50,4 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 tempfile.workspace = true
+prepstick-update = { workspace = true, features = ["builder"] }

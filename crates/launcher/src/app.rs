@@ -455,7 +455,21 @@ fn open_browser(url: &str) {
     }
 }
 
+/// Start-up options for a start in the same process after `--apply`.
+#[derive(Default)]
+pub struct StartOptions {
+    /// Called with the app's address instead of opening the browser (the Update screen
+    /// already open goes there).
+    pub on_url: Option<Box<dyn FnOnce(String) + Send>>,
+    /// Do not offer update files (one was just applied).
+    pub skip_update_offer: bool,
+}
+
 pub async fn run(cli: Cli) -> anyhow::Result<()> {
+    run_with(cli, StartOptions::default()).await
+}
+
+pub async fn run_with(cli: Cli, mut opts: StartOptions) -> anyhow::Result<()> {
     let paths = match StickPaths::discover(cli.stick_root.clone()) {
         Ok(p) => p,
         Err(e) => {
@@ -479,22 +493,6 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         log = ?log_path,
         "Prep Stick starting"
     );
-    // An update that stopped mid-commit leaves the stick part old, part new: do not
-    // start on it. The new launcher (U2) finishes it; this one says what to do.
-    if updates::journal_present(&paths) {
-        tracing::error!(
-            journal = %paths.update_journal().display(),
-            "{}",
-            updates::MSG_JOURNAL
-        );
-        if !cli.no_browser {
-            match updates::write_journal_page(&std::env::temp_dir()) {
-                Ok(page) => open_browser(&page.display().to_string()),
-                Err(e) => tracing::warn!("could not write the notice page: {e}"),
-            }
-        }
-        anyhow::bail!(updates::MSG_JOURNAL);
-    }
     let stick_info = updates::stick_info(&paths);
     tracing::info!(
         version = stick_info.version,
@@ -507,20 +505,22 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         let task = tokio::task::spawn_blocking(move || {
             let scan = updates::scan(&paths, &info, updates::downloads_dir().as_deref());
             updates::log_scan(&scan);
-            updates::rows(&scan)
+            scan
         });
         match tokio::time::timeout(updates::SCAN_TIMEOUT, task).await {
-            Ok(Ok(rows)) => rows,
+            Ok(Ok(scan)) => Some(scan),
             Ok(Err(e)) => {
                 tracing::warn!("update scan failed: {e}");
-                Vec::new()
+                None
             }
             Err(_) => {
                 tracing::warn!("update scan took too long; starting without it");
-                Vec::new()
+                None
             }
         }
     };
+    let update_scan = updates_found;
+    let updates_found = update_scan.as_ref().map(updates::rows).unwrap_or_default();
 
     if let Some(w) = &profile.warning {
         tracing::warn!("{w}");
@@ -534,7 +534,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         );
     }
     // One copy per data folder: a second launch opens the running one instead.
-    let instance = match instance::acquire(&profile.data.dir) {
+    let mut instance = match instance::acquire(&profile.data.dir) {
         Ok(instance::Acquire::Owner(lock)) => Some(lock),
         Ok(instance::Acquire::Running { url }) => {
             tracing::info!("Prep Stick is already running from this stick; opening it");
@@ -550,6 +550,27 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
             None
         }
     };
+    // An update that stopped leaves the stick part old, part new: finish it before
+    // starting, from the staged files or by handing off to its update file again.
+    let mut update_screen = match updates::handle_journal(&paths, cli.no_browser).await? {
+        updates::Flow::Continue(s) => s,
+        updates::Flow::HandOff(h, s) => {
+            drop(instance.take());
+            return updates::run_hand_off(h, s).await;
+        }
+    };
+    // An update file to offer: the Update screen, before anything else starts.
+    if !opts.skip_update_offer
+        && let Some(scan) = &update_scan
+    {
+        match updates::offer(&paths, scan, &stick_info, &profile.data.dir, cli.no_browser).await? {
+            updates::Flow::Continue(s) => update_screen = s,
+            updates::Flow::HandOff(h, s) => {
+                drop(instance.take());
+                return updates::run_hand_off(h, s).await;
+            }
+        }
+    }
     procguard::kill_stale(&profile.data.dir.join("engine.pid"));
     procguard::kill_stale(&profile.data.dir.join(EMBED_PID_FILE));
     procguard::kill_stale(&profile.data.dir.join(speech::PID_FILE));
@@ -684,7 +705,12 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         lock.publish(&server.browser_url());
     }
     // The server shows its own loading screen, so open the browser before the engine is up.
-    if cli.no_browser {
+    if let Some(on_url) = opts.on_url.take() {
+        on_url(server.browser_url());
+    } else if let Some(screen) = &update_screen {
+        // The Update screen is open in the browser: it goes to the app.
+        screen.redirect_then_stop(server.browser_url());
+    } else if cli.no_browser {
         // Printed, not logged: the URL carries the session token, which stays out of log files.
         println!("Open Prep Stick at {}", server.browser_url());
     } else {

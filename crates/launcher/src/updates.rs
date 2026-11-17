@@ -1,18 +1,32 @@
-//! Update files at start (phase U1 of `docs/plans/2026-11-15-stick-updater.md`).
+//! Update files at start (`docs/plans/2026-11-15-stick-updater.md`, U1 and U2).
 //!
 //! - The stick's version: `VERSION` at the stick root, else this binary's own.
-//! - The journal check: an unfinished update blocks the normal start.
+//! - The journal: an update a stop left behind is finished from its staged files, or
+//!   handed to the update file again when staging was incomplete.
 //! - The scan: update files on the stick and in Downloads are found and checked (headers
-//!   only), logged, and listed in `/api/status`. Nothing is applied yet: the hand-off
-//!   (`prepstick_update::hand_off`) runs only once `--apply` exists (U2).
+//!   only), logged, and listed in `/api/status`.
+//! - The offer: the Update screen (Update / Not now); Update runs the hand-off to the new
+//!   launcher in the file (`prepstick_update::hand_off`), which applies it (`--apply`).
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use anyhow::Context;
+use prepstick_apply::JournalState;
 use prepstick_common::{StickInfo, StickPaths, UpdateFound};
-use prepstick_update::{Action, Keys, Scan, Version, find_updates};
+use prepstick_update::{Action, HandOff, Keys, Scan, UpdateFile, Version, find_updates};
 
-pub const MSG_APPLY_NOT_BUILT: &str = "Applying updates is not built yet (U2).";
+use crate::update_screen::{FileInfo, Release, Screen, ScreenState};
+
+/// Set by the launcher that runs the hand-off: where the new launcher writes the address
+/// of its Update screen, so the page already open can go there.
+pub const ENV_URL_FILE: &str = "PREPSTICK_UPDATE_URL_FILE";
+/// Set by the launcher that runs the hand-off: the user already pressed Update.
+pub const ENV_CONFIRMED: &str = "PREPSTICK_UPDATE_CONFIRMED";
+/// `<data>/update-seen.json`: update files (by `body_sha256`) applied or declined as a
+/// Repair, so a file left in Downloads is not offered as a Repair at every start.
+pub const SEEN_FILE: &str = "update-seen.json";
 pub const MSG_JOURNAL: &str = "An update did not finish. Run it again to finish it.";
 /// Longer than this and start-up goes on without the scan (a slow Downloads folder, or
 /// the computer asking permission to read it).
@@ -25,11 +39,6 @@ pub fn stick_info(paths: &StickPaths) -> StickInfo {
         env!("CARGO_PKG_VERSION"),
         Some(env!("PREPSTICK_BUILD_DATE")),
     )
-}
-
-/// True when `.update/journal.json` says an update was being committed.
-pub fn journal_present(paths: &StickPaths) -> bool {
-    paths.update_journal().exists()
 }
 
 /// The page shown when an update did not finish (Field Kit, self-contained: it opens from
@@ -123,7 +132,7 @@ pub fn log_scan(scan: &Scan) {
         tracing::info!(
             file = %full.path.display(),
             action = full.action.code(),
-            "{MSG_APPLY_NOT_BUILT} Starting Prep Stick as it is."
+            "update file offered"
         );
     }
 }
@@ -149,18 +158,373 @@ pub fn scan(paths: &StickPaths, info: &StickInfo, downloads: Option<&Path>) -> S
     find_updates(&paths.root, downloads, &stick, &keys)
 }
 
+/// Body hashes in `<data>/update-seen.json`.
+pub fn seen(data_dir: &Path) -> BTreeSet<String> {
+    std::fs::read(data_dir.join(SEEN_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Add `body_sha256` to `<data>/update-seen.json`.
+pub fn mark_seen(data_dir: &Path, body_sha256: &str) {
+    let mut s = seen(data_dir);
+    if s.insert(body_sha256.to_string()) {
+        let json = serde_json::to_vec(&s).expect("json");
+        if let Err(e) = prepstick_apply::journal::write_atomic(&data_dir.join(SEEN_FILE), &json) {
+            tracing::warn!("could not save {SEEN_FILE}: {e}");
+        }
+    }
+}
+
+/// What start-up does next.
+pub enum Flow {
+    /// Start Prep Stick. `Some` when the Update screen is open and should go to the app.
+    Continue(Option<Screen>),
+    /// Run the hand-off: the new launcher in the file applies it.
+    HandOff(HandOff, Option<Screen>),
+}
+
+/// Open `url` in the browser or print it, as the launcher does for the app.
+pub fn show(url: &str, no_browser: bool) {
+    if no_browser {
+        // Printed, not logged: the address carries a session token.
+        println!("Open Prep Stick at {url}");
+    } else if let Err(e) = open::that_detached(url) {
+        tracing::warn!("could not open the browser: {e}");
+        eprintln!("Open this address in your browser: {url}");
+    }
+}
+
+fn notice_and_fail(no_browser: bool, why: &str) -> anyhow::Error {
+    tracing::error!("{MSG_JOURNAL} ({why})");
+    if !no_browser {
+        match write_journal_page(&std::env::temp_dir()) {
+            Ok(page) => show(&page.display().to_string(), false),
+            Err(e) => tracing::warn!("could not write the notice page: {e}"),
+        }
+    }
+    anyhow::anyhow!(MSG_JOURNAL)
+}
+
+/// The full update files on the stick and in Downloads whose signed body hash is
+/// `body_sha256` (headers only; no keys needed).
+fn find_by_body(
+    paths: &StickPaths,
+    downloads: Option<&Path>,
+    body_sha256: &str,
+) -> Option<PathBuf> {
+    let mut dirs = vec![paths.root.clone(), paths.updates()];
+    dirs.extend(downloads.map(Path::to_path_buf));
+    dirs.iter()
+        .flat_map(|d| prepstick_update::scan::list_update_files(d))
+        .find(|p| UpdateFile::open(p).is_ok_and(|f| f.header.body_sha256 == body_sha256))
+}
+
+/// An update a stop left behind (`.update/journal.json`). Finished here when every file
+/// was staged; handed to its update file when staging was incomplete; otherwise the
+/// notice page and no start.
+pub async fn handle_journal(paths: &StickPaths, no_browser: bool) -> anyhow::Result<Flow> {
+    let root = paths.root.clone();
+    let state = {
+        let root = root.clone();
+        tokio::task::spawn_blocking(move || prepstick_apply::journal::state(&root)).await?
+    };
+    match state {
+        JournalState::None => {
+            // Old files a Windows launcher held during the last update.
+            let old = root.join(prepstick_apply::journal::OLD_DIR);
+            if old.exists() {
+                let _ = std::fs::remove_dir_all(&old);
+            }
+            Ok(Flow::Continue(None))
+        }
+        JournalState::Resumable(j) => {
+            tracing::warn!(
+                to = j.to,
+                "an update did not finish; finishing it from the staged files"
+            );
+            let r = tokio::task::spawn_blocking(move || {
+                prepstick_apply::resume(&root, &prepstick_apply::Hooks::default(), &|_| {})
+            })
+            .await?;
+            match r {
+                Ok(_) => {
+                    tracing::info!("the update to {} is finished", j.to);
+                    Ok(Flow::Continue(None))
+                }
+                Err(e) => Err(notice_and_fail(no_browser, &e.to_string())),
+            }
+        }
+        JournalState::NeedsFile(j) => {
+            let downloads = downloads_dir();
+            let file = j
+                .update_file
+                .as_ref()
+                .map(PathBuf::from)
+                .filter(|p| {
+                    UpdateFile::open(p).is_ok_and(|f| f.header.body_sha256 == j.body_sha256)
+                })
+                .or_else(|| find_by_body(paths, downloads.as_deref(), &j.body_sha256));
+            let Some(file) = file else {
+                return Err(notice_and_fail(no_browser, "the update file is not here"));
+            };
+            tracing::warn!(file = %file.display(), "an update did not finish; running it again");
+            match run_hand_off_blocking(&file, &root).await {
+                Ok(h) => Ok(Flow::HandOff(h, None)),
+                Err(e) => Err(notice_and_fail(no_browser, &e.user_message())),
+            }
+        }
+        JournalState::Unreadable(why) => Err(notice_and_fail(no_browser, &why)),
+    }
+}
+
+async fn run_hand_off_blocking(
+    file: &Path,
+    root: &Path,
+) -> Result<HandOff, prepstick_update::UpdateError> {
+    let (file, root) = (file.to_path_buf(), root.to_path_buf());
+    tokio::task::spawn_blocking(move || {
+        prepstick_update::hand_off(
+            &file,
+            &root,
+            &Keys::embedded(),
+            &prepstick_update::this_platform(),
+            &std::env::temp_dir(),
+        )
+    })
+    .await
+    .unwrap_or_else(|e| Err(prepstick_update::UpdateError::Io(std::io::Error::other(e))))
+}
+
+fn release(version: &str, date: Option<&str>) -> Release {
+    Release {
+        version: version.to_string(),
+        date: date.map(str::to_string),
+    }
+}
+
+/// The Update screen at start, when the scan found a full file to offer (or one this
+/// build can't read). Returns what start-up does next.
+pub async fn offer(
+    paths: &StickPaths,
+    scan: &Scan,
+    info: &StickInfo,
+    data_dir: &Path,
+    no_browser: bool,
+) -> anyhow::Result<Flow> {
+    let stick_version = info.version.parse::<Version>().ok();
+    let seen = seen(data_dir);
+    let offered = scan.full().filter(|f| {
+        f.action != Action::Repair
+            || !f
+                .header
+                .as_ref()
+                .is_some_and(|h| seen.contains(&h.body_sha256))
+    });
+    // A dev build without keys: say so when a newer full file is here.
+    let no_keys = scan.found.iter().find(|f| {
+        f.action.code() == "no_keys"
+            && f.header.as_ref().is_some_and(|h| {
+                h.kind == prepstick_update::Kind::Full
+                    && !seen.contains(&h.body_sha256)
+                    && h.version.parse::<Version>().ok() > stick_version
+            })
+    });
+    let Some(found) = offered.or(no_keys) else {
+        return Ok(Flow::Continue(None));
+    };
+    let header = found.header.clone().context("offered file has a header")?;
+    let vol = prepstick_apply::Volume::info(&prepstick_apply::OsVolume, &paths.root).ok();
+    let is_no_keys = found.action.code() == "no_keys";
+    let kind = if found.action == Action::Repair {
+        "repair"
+    } else {
+        "update"
+    };
+    let screen = Screen::start(ScreenState {
+        screen: "offer".into(),
+        phase: if is_no_keys { "no_keys" } else { "offer" }.into(),
+        stick: Some(release(&info.version, info.built.as_deref())),
+        update: Some(release(&header.version, Some(&header.released))),
+        file: Some(FileInfo {
+            name: found.file_name(),
+            location: found.location.as_str().into(),
+            bytes: std::fs::metadata(&found.path).map_or(0, |m| m.len()),
+            kind: kind.into(),
+        }),
+        free_bytes: vol.as_ref().map(|v| v.free),
+        total_bytes: vol.as_ref().map(|v| v.total),
+        message: is_no_keys.then(|| prepstick_update::error::MSG_NO_KEYS.to_string()),
+        can_start: true,
+        ..ScreenState::default()
+    })
+    .await
+    .context("starting the Update screen")?;
+    show(&screen.url, no_browser);
+    let mut screen = screen;
+    loop {
+        let Some(action) = screen.actions.recv().await else {
+            return Ok(Flow::Continue(Some(screen)));
+        };
+        match action {
+            crate::update_screen::Action::NotNow => {
+                tracing::info!("update not now; starting Prep Stick as it is");
+                if kind == "repair" || is_no_keys {
+                    mark_seen(data_dir, &header.body_sha256);
+                }
+                screen.update(|s| s.phase = "starting".into());
+                return Ok(Flow::Continue(Some(screen)));
+            }
+            crate::update_screen::Action::Update { .. } if !is_no_keys => {
+                screen.update(|s| {
+                    s.phase = "handing_off".into();
+                    s.message = None;
+                });
+                match run_hand_off_blocking(&found.path, &paths.root).await {
+                    Ok(h) => return Ok(Flow::HandOff(h, Some(screen))),
+                    Err(e) => {
+                        tracing::warn!("hand-off failed: {e}");
+                        screen.update(|s| {
+                            s.phase = "failed".into();
+                            s.message = Some(e.user_message());
+                            s.can_start = true;
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Run the new launcher from the hand-off and wait for it. The page already open (if
+/// any) goes to the new launcher's own Update screen. When it ends, its temp folder is
+/// deleted.
+pub async fn run_hand_off(h: HandOff, screen: Option<Screen>) -> anyhow::Result<()> {
+    let url_file = h.temp_dir.join("screen.url");
+    let mut cmd = h.command();
+    cmd.env(ENV_URL_FILE, &url_file);
+    if screen.is_some() {
+        cmd.env(ENV_CONFIRMED, "1");
+    } else {
+        cmd.env_remove(ENV_URL_FILE);
+    }
+    tracing::info!(program = %h.program.display(), "handing off to the new launcher");
+    let mut child = cmd.spawn().context("starting the new launcher")?;
+    if let Some(screen) = &screen {
+        // Wait for its address; a launcher that does not write one opens its own tab.
+        let mut url = None;
+        for _ in 0..600 {
+            if let Ok(u) = std::fs::read_to_string(&url_file)
+                && !u.trim().is_empty()
+            {
+                url = Some(u.trim().to_string());
+                break;
+            }
+            if child.try_wait().ok().flatten().is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        match url {
+            Some(u) => screen.redirect_then_stop(u),
+            None => screen.update(|s| {
+                s.phase = "handing_off".into();
+                s.message = Some("The update opened in a new tab.".into());
+            }),
+        }
+    }
+    let status = tokio::task::spawn_blocking(move || child.wait())
+        .await?
+        .context("waiting for the new launcher")?;
+    if let Err(e) = std::fs::remove_dir_all(&h.temp_dir) {
+        tracing::warn!("could not delete {}: {e}", h.temp_dir.display());
+    }
+    drop(screen);
+    if status.success() {
+        Ok(())
+    } else {
+        anyhow::bail!("the new launcher stopped ({status})")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn journal_detected() {
+    #[tokio::test]
+    async fn journal_at_start() {
         let dir = tempfile::tempdir().unwrap();
         let paths = StickPaths::new(dir.path());
-        assert!(!journal_present(&paths));
+        assert!(matches!(
+            handle_journal(&paths, true).await.unwrap(),
+            Flow::Continue(None)
+        ));
+        // A journal this launcher can't read stops the start (U1's notice).
         std::fs::create_dir_all(dir.path().join(".update")).unwrap();
-        std::fs::write(dir.path().join(".update/journal.json"), "{}").unwrap();
-        assert!(journal_present(&paths));
+        std::fs::write(paths.update_journal(), "{}").unwrap();
+        let e = handle_journal(&paths, true).await.err().unwrap();
+        assert_eq!(e.to_string(), MSG_JOURNAL);
+        // A commit with every file staged is finished here, without the update file.
+        std::fs::create_dir_all(dir.path().join(".update/staging/models")).unwrap();
+        std::fs::write(dir.path().join(".update/staging/models/m.gguf"), "new").unwrap();
+        std::fs::write(
+            dir.path().join(".update/staging/VERSION"),
+            "1.1.0\n2026-12-01\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.path().join("models")).unwrap();
+        std::fs::write(dir.path().join("models/m.gguf"), "old").unwrap();
+        std::fs::write(dir.path().join("VERSION"), "1.0.0\n2026-11-15\n").unwrap();
+        let j = prepstick_apply::Journal {
+            format: 1,
+            from: Some("1.0.0".into()),
+            to: "1.1.0".into(),
+            kind: "full".into(),
+            update_file: Some("/gone.prepstick-update".into()),
+            body_sha256: "00".repeat(32),
+            staging_complete: true,
+            in_place: false,
+            backup: None,
+            leave_out: vec![],
+            steps: ["models/m.gguf", "VERSION"]
+                .iter()
+                .map(|p| prepstick_apply::journal::Step {
+                    to: p.to_string(),
+                    bytes: 3,
+                })
+                .collect(),
+            done: 0,
+            committed: false,
+            cleanup: vec![],
+            delete_update_file: false,
+        };
+        prepstick_apply::journal::write(dir.path(), &j).unwrap();
+        assert!(matches!(
+            handle_journal(&paths, true).await.unwrap(),
+            Flow::Continue(None)
+        ));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("models/m.gguf")).unwrap(),
+            "new"
+        );
+        assert_eq!(stick_info(&paths).version, "1.1.0");
+        assert!(!dir.path().join(".update").exists());
+        // Staging incomplete and no update file anywhere: the notice, no start.
+        let mut j2 = j.clone();
+        j2.staging_complete = false;
+        prepstick_apply::journal::write(dir.path(), &j2).unwrap();
+        assert!(handle_journal(&paths, true).await.is_err());
+    }
+
+    #[test]
+    fn seen_files_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(seen(dir.path()).is_empty());
+        mark_seen(dir.path(), "abc");
+        mark_seen(dir.path(), "abc");
+        assert_eq!(seen(dir.path()).len(), 1);
     }
 
     #[test]

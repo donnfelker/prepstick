@@ -1977,11 +1977,13 @@ name = "prepstick-launcher"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "clap",
  "directories",
  "hex",
  "libc",
  "open",
+ "prepstick-apply",
  "prepstick-common",
  "prepstick-server",
  "prepstick-update",

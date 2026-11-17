@@ -134,6 +134,7 @@ Other open items:
 - `repair_url` in `packaging/models/manifest.json` is `https://prepstick.example/repair`. Replace it with the real repair page before the first release.
 - The CI library is the seed fixture. Point the `stick` job at the real Essentials pack once `tools/library-build` produces it.
 - The business and account items in the plan, Phase 0 (buyer, price, update model, selling entity, test hardware list).
+- Confirm `make-update keygen` for production keys (`docs/decisions/2026-11-16-make-update-keys.md`, proposed). It changes D1: keys made by a tool in this repo, on your computer, kept outside the repo. If you accept, set that record and `2026-11-15-update-keys-at-build-time.md` to match; if not, make the keys another way and keep the key file format in `docs/update-keys-runbook.md`.
 
 ## Safety gate: no chat tier passes (decide what ships)
 

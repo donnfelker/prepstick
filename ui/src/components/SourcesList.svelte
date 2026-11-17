@@ -17,6 +17,11 @@
         <li>
           <a href={href(s)} class="title">{s.title}</a>
           {#if s.passage !== null && s.passage !== undefined}<span class="muted"> (passage {s.passage + 1})</span>{/if}
+          {#if s.historical}
+            <span class="historical" title="From a book published before 1931. Its methods may be out of date or unsafe. Check a current source.">
+              <span class="sq" aria-hidden="true"></span>Historical book
+            </span>
+          {/if}
           {#if s.original_url && s.original_url.startsWith('/library/original/')}
             <a class="orig" href={s.original_url} target="_blank" rel="noopener" title="Opens the original PDF at this page in a new tab">View original page</a>
           {/if}
@@ -79,6 +84,27 @@
     letter-spacing: 0.1em;
     text-transform: uppercase;
     white-space: nowrap;
+  }
+  .historical {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-left: 0.6rem;
+    padding: 0 0.45rem;
+    min-height: 24px;
+    border: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--caution);
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+  .sq {
+    width: 8px;
+    height: 8px;
+    background: var(--caution);
   }
   .meta {
     display: flex;

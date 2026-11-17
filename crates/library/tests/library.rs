@@ -812,3 +812,133 @@ fn wikipedia_full_ranks_below_the_emergency_packs() {
     assert!((score(&lib, "gov-water") - gov_even).abs() < 1e-9);
     assert_eq!(lib.search(q, 5).unwrap()[0].article_id, "gov-water");
 }
+
+#[test]
+fn historical_books_rank_below_and_are_labeled() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mini = make_pack(tmp.path());
+    let books = tmp.path().join("src/self-reliance");
+    std::fs::create_dir_all(&books).unwrap();
+    write(
+        &books,
+        "pack.toml",
+        "id = \"self-reliance\"\nname = \"Self-Reliance Books\"\ndate = \"2026-11-16\"\n",
+    );
+    write(
+        &books,
+        "boil.md",
+        "---\nid: gutenberg-1-boiling\ntitle: \"Cottage Economy (1833): Water\"\nsource_url: https://www.gutenberg.org/ebooks/1\nlicense: public-domain\ncredit: \"Historical book: Cottage Economy, by William Cobbett, 1833. Public domain in the United States (published before 1931).\"\n---\n\nBoil water for one full minute. Boil water to make water safe. Boiling water for one minute makes water safe.\n",
+    );
+    let out = tmp.path().join("lib");
+    let report = build::build_library(&[mini, books], &out).unwrap();
+    let lib = Library::open(&report.index, &tmp.path().join("documents.sqlite")).unwrap();
+
+    // Ranked like a reference pack: half score, below the emergency article.
+    let q = "boil water one full minute safe";
+    let hits = lib.search(q, 5).unwrap();
+    assert_eq!(hits[0].article_id, "gov-water");
+    assert!(hits.iter().any(|h| h.article_id == "gutenberg-1-boiling"));
+
+    // The model sees the label in search results and when it reads the article.
+    let mut t = CitationTracker::new();
+    let out = tools::execute(
+        &lib,
+        &mut t,
+        "search_library",
+        r#"{"query": "boil water one full minute"}"#,
+    );
+    assert!(
+        out.content
+            .contains("Cottage Economy (1833): Water (historical book)"),
+        "{}",
+        out.content
+    );
+    let read = tools::execute(
+        &lib,
+        &mut t,
+        "read_article",
+        r#"{"id": "gutenberg-1-boiling"}"#,
+    );
+    assert!(
+        read.content.contains(tools::HISTORICAL_NOTE),
+        "{}",
+        read.content
+    );
+    let gov = tools::execute(&lib, &mut t, "read_article", r#"{"id": "gov-water"}"#);
+    assert!(!gov.content.contains("Historical book"));
+
+    // The system prompt asks for current sources only when such a pack is installed.
+    let p = tools::system_prompt(&lib).unwrap();
+    assert!(p.contains(tools::HISTORICAL_RULE), "{p}");
+    assert!(!p.contains('—') && !p.contains('–'));
+    let plain = env();
+    assert!(
+        !tools::system_prompt(&plain.lib)
+            .unwrap()
+            .contains("historical")
+    );
+
+    // Citations carry the label; other sources do not send the field.
+    let sources = t.build_sources(&lib).unwrap();
+    let book = sources
+        .iter()
+        .find(|s| s.article_id == "gutenberg-1-boiling")
+        .unwrap();
+    assert!(book.historical);
+    let json = serde_json::to_value(book).unwrap();
+    assert_eq!(json["historical"], true);
+    let other = sources
+        .iter()
+        .find(|s| s.article_id == "gov-water")
+        .unwrap();
+    assert!(!other.historical);
+    assert!(
+        serde_json::to_value(other)
+            .unwrap()
+            .get("historical")
+            .is_none()
+    );
+}
+
+#[test]
+fn historical_notes_leave_grounding_only_when_a_historical_book_was_shown() {
+    let answer = "Store one gallon of water per person per day. Boil water for one full minute to make it safe.";
+    let note = "\n\nHistorically, sailors carried casks of rum and salted pork aboard frigates.";
+    let score = |lib: &Library, id: &str, text: &str| {
+        let mut t = CitationTracker::new();
+        tools::execute(lib, &mut t, "read_article", &format!(r#"{{"id": "{id}"}}"#));
+        t.grounding(lib, text)
+            .unwrap()
+            .iter()
+            .find(|g| g.article_id == id)
+            .unwrap()
+            .score
+    };
+
+    // No historical book shown: a paragraph about history still counts.
+    let e = env();
+    let plain = score(&e.lib, "gov-water", answer);
+    let with_note = score(&e.lib, "gov-water", &format!("{answer}{note}"));
+    assert!(with_note < plain, "{with_note} {plain}");
+
+    // A historical book shown: the model's note is left out of the match.
+    let tmp = tempfile::tempdir().unwrap();
+    let mini = make_pack(tmp.path());
+    let books = tmp.path().join("src/self-reliance");
+    std::fs::create_dir_all(&books).unwrap();
+    write(
+        &books,
+        "pack.toml",
+        "id = \"self-reliance\"\nname = \"Self-Reliance Books\"\ndate = \"2026-11-16\"\n",
+    );
+    write(
+        &books,
+        "boil.md",
+        "---\nid: gutenberg-1-boiling\ntitle: \"Cottage Economy (1833): Water\"\nsource_url: https://www.gutenberg.org/ebooks/1\nlicense: public-domain\n---\n\nStore one gallon of water per person per day. Boil water for one full minute to make it safe.\n",
+    );
+    let report = build::build_library(&[mini, books], &tmp.path().join("lib")).unwrap();
+    let lib = Library::open(&report.index, &tmp.path().join("documents.sqlite")).unwrap();
+    let book = score(&lib, "gutenberg-1-boiling", answer);
+    let book_note = score(&lib, "gutenberg-1-boiling", &format!("{answer}{note}"));
+    assert!((book - book_note).abs() < 1e-9, "{book} {book_note}");
+}

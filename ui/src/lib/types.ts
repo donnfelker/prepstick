@@ -152,6 +152,8 @@ export interface Source {
   credit: string | null;
   /** `/library/original/<id>?p=<passage>` when the article's source PDF is on the stick. */
   original_url?: string | null;
+  /** From a book published before 1931 (the self-reliance pack); sent only when true. */
+  historical?: boolean;
 }
 
 export type MessageStatus = 'complete' | 'stopped' | 'error';

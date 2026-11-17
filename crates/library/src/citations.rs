@@ -24,6 +24,10 @@ pub struct Source {
     /// stick: the app server redirects it to that PDF at the passage's page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_url: Option<String>,
+    /// The article is from a historical book pack ([`crate::hybrid::HISTORICAL_PACKS`]):
+    /// the UI labels the source "historical book". Sent only when true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub historical: bool,
 }
 
 /// One passage the model was shown, with the text exactly as the tool returned it.
@@ -179,12 +183,33 @@ impl CitationTracker {
         if self.general || answer.trim().is_empty() || self.shown.is_empty() {
             return Ok(Vec::new());
         }
-        let words = content_words(answer);
+        let words = if self.showed_historical(library)? {
+            content_words(&without_historical_notes(answer))
+        } else {
+            content_words(answer)
+        };
         if words.is_empty() {
             return Ok(Vec::new());
         }
         let weights = WordWeights::from_library(library, &words);
         Ok(best_passages(&self.shown, &words, &weights))
+    }
+
+    /// True when a passage the model was shown comes from a historical book pack
+    /// ([`crate::hybrid::HISTORICAL_PACKS`]).
+    fn showed_historical(&self, library: &Library) -> anyhow::Result<bool> {
+        let mut seen = HashSet::new();
+        for p in &self.shown {
+            if !seen.insert(p.article_id.as_str()) {
+                continue;
+            }
+            if let Some(info) = library.article_info(&p.article_id)?
+                && crate::hybrid::is_historical(info.pack.as_deref())
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Sources for a finished answer: the articles whose [`Grounding`] passes
@@ -198,6 +223,62 @@ impl CitationTracker {
         let report = self.grounding(library, answer)?;
         sources_for(library, &report)
     }
+}
+
+/// A paragraph of at most this many words that mentions "historical" is a note and is
+/// left out whole; in a longer one only the sentences that mention it are.
+const HISTORICAL_NOTE_MAX_WORDS: usize = 40;
+
+/// `answer` without the model's notes that a method is historical. The system prompt
+/// asks the model to say when a method comes from a historical book
+/// ([`crate::tools::HISTORICAL_RULE`]); that note is not in the book, so it is left
+/// out of the match, or every answer built from a historical book would lose its
+/// sources (and with them the "historical book" label). A short paragraph that
+/// mentions "historical" is left out whole, and in a longer paragraph only the
+/// sentences that do. The whole answer is used when nothing would be left.
+/// [`CitationTracker::grounding`] applies this only when a historical book was shown.
+pub fn without_historical_notes(answer: &str) -> String {
+    let mentions = |t: &str| {
+        t.split(|c: char| !c.is_alphanumeric())
+            .any(|w| w.eq_ignore_ascii_case("historical") || w.eq_ignore_ascii_case("historically"))
+    };
+    let normalized = answer.replace("\r\n", "\n");
+    let mut kept: Vec<String> = Vec::new();
+    for p in normalized.split("\n\n") {
+        if !mentions(p) {
+            kept.push(p.to_string());
+            continue;
+        }
+        if p.split_whitespace().count() <= HISTORICAL_NOTE_MAX_WORDS {
+            continue;
+        }
+        let rest: Vec<&str> = sentences(p).into_iter().filter(|s| !mentions(s)).collect();
+        kept.push(rest.join(" "));
+    }
+    if kept.iter().all(|p| p.trim().is_empty()) {
+        answer.to_string()
+    } else {
+        kept.join("\n\n")
+    }
+}
+
+/// The sentences of `p`, split after `.`, `!` or `?` and a space.
+fn sentences(p: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let b = p.as_bytes();
+    for i in 0..b.len() {
+        if matches!(b[i], b'.' | b'!' | b'?')
+            && b.get(i + 1).is_some_and(|c| c.is_ascii_whitespace())
+        {
+            out.push(p[start..=i].trim());
+            start = i + 1;
+        }
+    }
+    if start < p.len() && !p[start..].trim().is_empty() {
+        out.push(p[start..].trim());
+    }
+    out
 }
 
 /// Resolve the articles in `report` that pass [`Grounding::is_source`]. Articles that
@@ -478,6 +559,7 @@ fn source_for(library: &Library, id: &str, passage: Option<u32>) -> anyhow::Resu
         license: info.license,
         credit: info.credit,
         original_url,
+        historical: crate::hybrid::is_historical(info.pack.as_deref()),
     }))
 }
 
@@ -964,6 +1046,33 @@ fn looks_like_entry(line: &str) -> bool {
     }
     // A short line such as a bare title.
     t.chars().count() <= 120
+}
+
+#[cfg(test)]
+mod historical_note_tests {
+    use super::without_historical_notes;
+
+    #[test]
+    fn historical_notes_are_left_out_of_the_match() {
+        let a = "Unlay the strands and tuck each one.\n\n*Note: This method comes from a historical book published in 1914. Modern rope work may differ.*";
+        assert_eq!(
+            without_historical_notes(a),
+            "Unlay the strands and tuck each one."
+        );
+        let only = "Historically, people tucked the strands.";
+        assert_eq!(without_historical_notes(only), only);
+        let plain = "Boil water for one minute.\n\nLet it cool.";
+        assert_eq!(without_historical_notes(plain), plain);
+    }
+
+    #[test]
+    fn an_inline_note_drops_only_its_sentence() {
+        let long = "Soak the hide in a barrel of lime water for a week, turning it every day so the hair loosens evenly. Then scrape it over a smooth log with a dull knife, working from the neck toward the tail. This method is historical and may be out of date. Rinse the hide in clean water and stretch it on a frame to dry in the shade.";
+        let out = without_historical_notes(long);
+        assert!(!out.contains("historical"), "{out}");
+        assert!(out.contains("Soak the hide"));
+        assert!(out.contains("stretch it on a frame"));
+    }
 }
 
 #[cfg(test)]

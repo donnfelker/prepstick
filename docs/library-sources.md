@@ -324,6 +324,40 @@ Without the Full pack the stick uses about 17.5 GB. MedlinePlus (left off by def
 
 Checked with `scripts/make-stick.sh --include-pack wikipedia-full` (2026-11-14, macOS only, `--allow-unvetted-models`): the script rebuilt the index for Essentials + Full (1,219 s), reused 1,446,320 vectors and embedded 69, and wrote `library/` at **23.9 GB** (index 22.86 GB, vectors 0.57 GB, `LICENSES-wikipedia-full.md` 0.26 GB, `LICENSES.md` 0.02 GB, Essentials originals and pictures 0.20 GB, no markdown copies). The whole run took 22 minutes.
 
+## Self-reliance pack (`self-reliance`)
+
+An optional pack of 62 books published before 1931 (public domain in the United States) on farming, gardening, food storage, carpentry, masonry, blacksmithing, knots, woodcraft, animal care, beekeeping, soap, and household skills. Left off a stick unless `make-stick.sh --with-pack self-reliance` asks for it. Rules (what is left out, the trademark, ranking, labels) and the benchmark: `docs/decisions/2026-11-16-self-reliance-book-pack.md`.
+
+### Source and license records (public domain)
+
+The source list is `tools/library-build/data/self-reliance-books.json`: per book the Project Gutenberg id, title, author, year of the edition transcribed, and topic, plus `left_out` with the books looked at and refused and why. The source URL is `https://www.gutenberg.org/ebooks/<id>`. Texts are read from the PGLAF mirror, `https://gutenberg.pglaf.org/cache/epub/<id>/pg<id>.txt`, one request every 2 seconds, cached in `tools/library-build/out/cache`. The Project Gutenberg header, license, and every paragraph naming Project Gutenberg are removed, so the shipped text carries no trademark (license paragraph 1.E.2). Credit line per article: `Historical book: <title>, by <author>, <year>. Public domain in the United States (published before 1931).` Category: the book's topic. Medical, poison, spraying, explosive, and firearm sections, subsections, and paragraphs are left out (`tools/library-build/src/gutenberg.rs`, `SECTION_HAZARDS` and `PARAGRAPH_HAZARDS`), plus each book's `drop_sections` (oven and cold-pack canning). Each book's `sha256` pins the text as reviewed; a text that differs is skipped (`fetch gutenberg --record-hashes` prints the hashes).
+
+### Build (2026-11-16)
+
+```sh
+cargo build --release -p library-build
+B=target/release/library-build
+$B fetch gutenberg --out tools/library-build/out/packs/self-reliance \
+  --pack self-reliance --pack-name "Self-Reliance Books"
+# build into a scratch folder: `build` writes LICENSES.md for only the packs it is given
+$B build --out tools/library-build/out/self-reliance-lib4 tools/library-build/out/packs/self-reliance
+$B embed --index tools/library-build/out/self-reliance-lib4/index/self-reliance.sqlite \
+  --engine <llama-server> --model-file <bge-small-en-v1.5-q8_0.gguf> --model-id bge-small-en-v1.5-q8_0 \
+  --query-prefix "Represent this sentence for searching relevant passages: " \
+  --reuse <earlier self-reliance.vectors.bin> --reuse-index <earlier self-reliance.sqlite>
+# then copy index/self-reliance.* and packs/self-reliance-<date>/ into the library;
+# the library's own LICENSES.md is left alone (make-stick.sh writes one per stick)
+```
+
+| Step | Result |
+|---|---|
+| `fetch gutenberg` | 62 books (23 MB of text), 1,207 articles; 40 sections and subsections and 223 paragraphs left out by the safety rules, 210 Project Gutenberg notices removed |
+| `build` | 15,106 passages, `index/self-reliance.sqlite` 34.4 MB |
+| `embed` (M3 Max; the first build embedded all 15,151 passages in 96 s) | `index/self-reliance.vectors.bin` 5.9 MB, 14,909 vectors reused, 197 embedded |
+| `make-stick.sh --with-pack self-reliance` (2026-11-16, macOS only, scratch output) | `library/index/self-reliance.sqlite` and `.vectors.bin` copied, `LICENSES.md` lists all 1,207 book articles, `library/` 39 MB |
+
+On a stick the pack adds about 40 MB (index and vectors; the markdown copies are left out).
+
 ## Follow-up
 
 - Done 2026-11-14: `build_library` streams article bodies, and sticks no longer carry the `packs/` markdown copies (`docs/decisions/2026-11-14-library-large-pack-build.md`).

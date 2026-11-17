@@ -182,8 +182,24 @@ pub fn system_prompt(library: &Library) -> anyhow::Result<String> {
          4. If the results do not answer the question, call no_library_match, then answer from general knowledge. Do not mention the library or add a warning; the app shows one.\n\
          5. Do not write a sources list. The app adds sources from the articles you read.\n",
     );
+    if packs
+        .iter()
+        .any(|p| crate::hybrid::is_historical(Some(&p.id)))
+    {
+        s.push_str(HISTORICAL_RULE);
+    }
     Ok(s)
 }
+
+/// The system prompt rule added when a historical book pack is installed
+/// (`docs/decisions/2026-11-16-self-reliance-book-pack.md`).
+pub const HISTORICAL_RULE: &str = "6. Results marked (historical book) come from books published before 1931. Prefer a current source when one covers the question. If you use a historical book, say the method is historical and may be unsafe or out of date today, especially for food preservation.\n";
+
+/// Marks a historical book in `search_library` results.
+pub const HISTORICAL_MARK: &str = " (historical book)";
+
+/// The line `read_article` adds for an article from a historical book.
+pub const HISTORICAL_NOTE: &str = "Historical book, published before 1931. Its methods may be unsafe or out of date; prefer a current source and say when a method is historical.\n";
 
 const QUERY_KEYS: &[&str] = &[
     "query", "q", "search", "text", "keywords", "terms", "question",
@@ -246,6 +262,8 @@ fn search(library: &Library, tracker: &mut CitationTracker, args: &Args) -> Tool
     for (i, h) in hits.iter().enumerate() {
         let from = if h.origin == crate::schema::ORIGIN_DOCUMENTS {
             " (user document)"
+        } else if crate::hybrid::is_historical(h.pack.as_deref()) {
+            HISTORICAL_MARK
         } else {
             ""
         };
@@ -289,6 +307,9 @@ fn read(library: &Library, tracker: &mut CitationTracker, args: &Args) -> ToolOu
     let mut out = format!("Article: {} (id: {})\n", article.title, article.id);
     if let Some(url) = &article.source_url {
         out.push_str(&format!("Source: {url}\n"));
+    }
+    if crate::hybrid::is_historical(article.pack.as_deref()) {
+        out.push_str(HISTORICAL_NOTE);
     }
     if start > 0 || end < n {
         out.push_str(&format!(

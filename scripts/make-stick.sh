@@ -44,8 +44,10 @@
 #   --library DIR            default: dev-stick/library if it exists
 #   --include-pack ID        keep a library pack that is left out by default (repeatable).
 #                            Left out by default: medlineplus (pending legal review, not in
-#                            the safety eval) and wikipedia-full (Full Wikipedia, about
-#                            1 million articles, CC BY-SA 4.0; --include-pack wikipedia-full).
+#                            the safety eval), wikipedia-full (Full Wikipedia, about
+#                            1 million articles, CC BY-SA 4.0; --include-pack wikipedia-full),
+#                            and self-reliance (pre-1931 books, an optional pack pending a
+#                            second safety grader; --with-pack self-reliance).
 #                            The library index is one file per pack (index/<pack>.sqlite and
 #                            index/<pack>.vectors.bin): only the kept packs' files are
 #                            copied, and LICENSES.md is written again for the kept packs.
@@ -54,6 +56,7 @@
 #                            are built from the kept pack folders with library-build.
 #                            Article markdown copies in library/packs/ are not put on the
 #                            stick (the app reads the index only).
+#   --with-pack ID           the same as --include-pack.
 #   --library-build PATH     library-build binary for LICENSES.md, an older library's
 #                            rebuild, and missing vectors (default: target/release/library-build)
 #   --maps DIR               default: dev-stick/maps if it exists, else an empty maps/ folder
@@ -108,7 +111,7 @@ GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0; ALLOW_UNVETTED_VISION=0
 INCLUDE_PACKS=(); LIBRARY_BUILD="$ROOT/target/release/library-build"
 MAKE_UPDATE="$ROOT/target/release/make-update"
 # Packs left off a stick unless --include-pack names them.
-DEFAULT_EXCLUDED_PACKS=(medlineplus wikipedia-full)
+DEFAULT_EXCLUDED_PACKS=(medlineplus wikipedia-full self-reliance)
 # Packs whose vectors cover each article's lead passage only
 # (docs/decisions/2026-11-14-wikipedia-full-lead-vectors.md).
 LEAD_ONLY_PACKS=(wikipedia-full)
@@ -126,7 +129,7 @@ while [[ $# -gt 0 ]]; do
     --vcruntime) VCRT="$2"; shift 2 ;;
     --models) MODELS="$2"; shift 2 ;;
     --library) LIBRARY="$2"; shift 2 ;;
-    --include-pack) INCLUDE_PACKS+=("$2"); shift 2 ;;
+    --include-pack|--with-pack) INCLUDE_PACKS+=("$2"); shift 2 ;;
     --library-build) LIBRARY_BUILD="$2"; shift 2 ;;
     --make-update) MAKE_UPDATE="$2"; shift 2 ;;
     --maps) MAPS="$2"; shift 2 ;;
@@ -355,7 +358,7 @@ PY
   done <<< "$plan"
   [[ "$layout" != none ]] || die "$LIBRARY/index has no index (library-build build makes <pack>.sqlite)"
   for want in ${INCLUDE_PACKS[@]+"${INCLUDE_PACKS[@]}"}; do
-    [[ " ${keep_ids[*]:-} " == *" $want "* ]] || die "--include-pack $want: no such pack in $LIBRARY/packs"
+    [[ " ${keep_ids[*]:-} " == *" $want "* ]] || die "--include-pack/--with-pack $want: no such pack in $LIBRARY/packs"
   done
   [[ ${#keep_dirs[@]} -gt 0 ]] || die "no library packs left to put on the stick"
   kept_sorted="$(printf '%s\n' "${keep_ids[@]}" | sort | paste -sd, -)"

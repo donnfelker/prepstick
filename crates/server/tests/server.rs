@@ -104,6 +104,7 @@ impl AnswerTools for FakeAnswer {
                 license: a.license.clone(),
                 credit: None,
                 original_url: None,
+                historical: false,
             })
             .collect())
     }

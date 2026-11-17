@@ -52,8 +52,19 @@ pub struct HybridConfig {
     pub bm25_idf_scale: bool,
 }
 
-/// Packs that are general reference, not emergency material.
-pub const REFERENCE_PACKS: &[&str] = &["wikipedia-full"];
+/// Packs that are general reference, not emergency material. The historical book
+/// pack ranks with them (`docs/decisions/2026-11-16-self-reliance-book-pack.md`).
+pub const REFERENCE_PACKS: &[&str] = &["wikipedia-full", "self-reliance"];
+
+/// Packs of old books (published before 1931). Their citations carry a "historical
+/// book" label, search results tell the model so, and the system prompt asks it to
+/// prefer current sources (`docs/decisions/2026-11-16-self-reliance-book-pack.md`).
+pub const HISTORICAL_PACKS: &[&str] = &["self-reliance"];
+
+/// Is `pack` one of the [`HISTORICAL_PACKS`]?
+pub fn is_historical(pack: Option<&str>) -> bool {
+    pack.is_some_and(|p| HISTORICAL_PACKS.contains(&p))
+}
 
 impl Default for HybridConfig {
     fn default() -> Self {
@@ -445,6 +456,19 @@ mod tests {
         let w7_score = cfg.vector_weight / (k + 1.0) * cfg.reference_pack_weight;
         assert!((w7.hit.score - w7_score).abs() < 1e-12);
         assert!(out.iter().all(|r| r.key != (0, 9)));
+    }
+
+    #[test]
+    fn the_historical_pack_ranks_like_a_reference_pack() {
+        let cfg = HybridConfig::default();
+        assert_eq!(
+            pack_factor(Some("self-reliance"), &cfg),
+            REFERENCE_PACK_WEIGHT
+        );
+        assert_eq!(pack_factor(Some("essentials"), &cfg), 1.0);
+        assert!(is_historical(Some("self-reliance")));
+        assert!(!is_historical(Some("wikipedia-full")));
+        assert!(!is_historical(None));
     }
 
     #[test]

@@ -9,16 +9,19 @@
 #
 # Options:
 #   --image DIR      a stick image already built for VERSION (make-stick.sh --out DIR).
-#                    It must hold every add-on that earlier releases shipped, so their
-#                    pack credits stay in library/LICENSES.md. Without it, the image is
-#                    built with make-stick.sh --require-all --include-pack wikipedia-full
-#                    --include-pack self-reliance (both are add-on packs, never in the
-#                    full file; add --include-pack for other add-on packs after --) and
-#                    the make-stick options given after --. The image's "Read Without
-#                    the App" folder goes in the full file (component fallback) and each
-#                    map region in maps/ but the world overview becomes an add-on
-#                    (map-<region>). The self-reliance add-on is built but not published
-#                    until Donn's three calls on it are made (launch plan, "For Donn").
+#                    It must hold every add-on that earlier releases shipped. Without
+#                    it, the image is built with make-stick.sh --require-all
+#                    --include-pack wikipedia-full (an add-on pack, never in the full
+#                    file; add --include-pack for other add-on packs after --) and the
+#                    make-stick options given after --. The image's "Read Without the
+#                    App" folder goes in the full file (component fallback) and each map
+#                    region in maps/ but the world overview becomes an add-on
+#                    (map-<region>). Each add-on pack's credits are in its own
+#                    library/LICENSES-<pack>.md, which goes in its add-on only.
+#   --with-books     also build the self-reliance book pack add-on (pack-self-reliance;
+#                    make-stick.sh --include-pack self-reliance). Off until Donn's three
+#                    calls on the pack are made (launch plan, "For Donn"), and never
+#                    published before then.
 #   --out DIR        output folder (default: ~/prepstick-updates/VERSION). Earlier
 #                    releases' folders beside it are read: their release.json, so files
 #                    they shipped that this release dropped are removed by the update,
@@ -58,14 +61,15 @@ log() { echo "$*" >&2; }
 VERSION="$1"; shift
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must look like 1.7.0"
 
-IMAGE=""; OUT=""; KEYS="${PREPSTICK_KEYS_DIR:-$HOME/.prepstick-keys}"
-TOOL_ARGS=(); STICK_ARGS=(); REGION_ARGS=()
+IMAGE=""; OUT=""; WITH_BOOKS=""; KEYS="${PREPSTICK_KEYS_DIR:-$HOME/.prepstick-keys}"
+TOOL_ARGS=(); STICK_ARGS=(); REGION_ARGS=(); PACK_ARGS=(--include-pack wikipedia-full)
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --image) IMAGE="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
     --keys) KEYS="$2"; shift 2 ;;
     --region-addons) REGION_ARGS+=("$1" "$2"); shift 2 ;;
+    --with-books) PACK_ARGS+=(--include-pack self-reliance); WITH_BOOKS=1; shift ;;
     --addon|--required|--allow-missing-addon|--rebuild-addon) TOOL_ARGS+=("$1" "$2"); shift 2 ;;
     --no-addons|--allow-unvetted-models|--allow-unvetted-vision) TOOL_ARGS+=("$1"); shift ;;
     --) shift; STICK_ARGS=("$@"); break ;;
@@ -91,13 +95,14 @@ TOOL="$ROOT/target/release/make-update"
 
 if [[ -z "$IMAGE" ]]; then
   IMAGE="$OUT/.image"
-  log "== stick image (make-stick.sh --require-all --include-pack wikipedia-full --include-pack self-reliance)"
+  log "== stick image (make-stick.sh --require-all ${PACK_ARGS[*]})"
   "$HERE/make-stick.sh" --out "$IMAGE" --require-all --version "$VERSION" \
-    --include-pack wikipedia-full --include-pack self-reliance \
+    "${PACK_ARGS[@]}" \
     --make-update "$TOOL" ${REGION_ARGS[@]+"${REGION_ARGS[@]}"} ${STICK_ARGS[@]+"${STICK_ARGS[@]}"}
 else
   [[ ${#STICK_ARGS[@]} -eq 0 ]] || die "make-stick options after -- need no --image"
   [[ ${#REGION_ARGS[@]} -eq 0 ]] || die "--region-addons builds the image; with --image, build it with make-stick.sh --region-addons"
+  [[ -z "$WITH_BOOKS" ]] || die "--with-books builds the image; with --image, build it with make-stick.sh --include-pack self-reliance"
   [[ -f "$IMAGE/VERSION" ]] || die "$IMAGE has no VERSION (not a stick image)"
   have="$(head -1 "$IMAGE/VERSION")"
   [[ "$have" == "$VERSION" ]] || die "$IMAGE is version $have, not $VERSION"

@@ -1,7 +1,7 @@
 # Update file components, add-on names and versions
 
 - Date: 2026-11-16
-- Status: accepted
+- Status: accepted; its line on `library/LICENSES.md` naming every add-on pack is superseded by `2026-11-16-addon-pack-credits-in-own-file.md`
 
 ## Decision
 

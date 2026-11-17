@@ -50,7 +50,8 @@
 #                            second safety grader; --with-pack self-reliance).
 #                            The library index is one file per pack (index/<pack>.sqlite and
 #                            index/<pack>.vectors.bin): only the kept packs' files are
-#                            copied, and LICENSES.md is written again for the kept packs.
+#                            copied, and LICENSES.md (essentials) and LICENSES-<pack>.md
+#                            (each other pack) are written again for the kept packs.
 #                            An older library with one index/library.sqlite is copied as is
 #                            when it holds exactly the kept packs; otherwise per-pack files
 #                            are built from the kept pack folders with library-build.
@@ -381,10 +382,21 @@ PY
       [[ ! -f "$LIBRARY/index/$pid.vectors.bin" ]] || "${CP[@]}" "$LIBRARY/index/$pid.vectors.bin" "$OUT/library/index/"
       log "   index/$pid.sqlite: $(wc -c < "$OUT/library/index/$pid.sqlite" | tr -d ' ') bytes"
     done
-    # LICENSES.md lists every pack of the build that wrote it: write it again for the
-    # kept packs when they are not all of the library's packs.
-    if [[ "$kept_sorted" != "$index_ids" ]]; then
-      [[ -x "$LIBRARY_BUILD" ]] || die "the library holds packs $index_ids but the stick keeps $kept_sorted, so LICENSES.md must be written for them; build library-build first: cargo build --release -p library-build (or pass --library-build PATH)"
+    # LICENSES.md (the essentials pack) and LICENSES-<pack>.md (every other pack, which
+    # can be an add-on) list the packs of the build that wrote them: write them again
+    # for the kept packs when they are not all of the library's packs, or when a kept
+    # pack has no list of its own or an older one that leaves its notices to LICENSES.md
+    # (a library built before the lists were split).
+    no_list=""
+    for pid in "${keep_ids[@]}"; do
+      [[ "$pid" != essentials ]] || continue
+      lf="$OUT/library/LICENSES-$pid.md"
+      if [[ ! -f "$lf" || "$(head -5 "$lf")" == *"The notices are in LICENSES.md"* ]]; then
+        no_list="$no_list $pid"
+      fi
+    done
+    if [[ "$kept_sorted" != "$index_ids" || -n "$no_list" ]]; then
+      [[ -x "$LIBRARY_BUILD" ]] || die "the library holds packs $index_ids but the stick keeps $kept_sorted${no_list:+ (no list of its own:$no_list)}, so LICENSES.md must be written for them; build library-build first: cargo build --release -p library-build (or pass --library-build PATH)"
       rm -f "$OUT/library"/LICENSES*.md
       log "   writing LICENSES.md for $kept_sorted"
       "$LIBRARY_BUILD" licenses --out "$OUT/library" "${keep_dirs[@]}" >&2
@@ -400,7 +412,14 @@ PY
     "$LIBRARY_BUILD" build --no-article-copies --out "$OUT/library" "${keep_dirs[@]}" >&2
   fi
   [[ -f "$OUT/library/LICENSES.md" ]] || die "library has no LICENSES.md (per-source license and credit lines are required)"
-  # A pack too large to list in LICENSES.md (wikipedia-full) has its own LICENSES-<pack>.md,
+  # Every pack but essentials keeps its credits in its own list, which travels with it
+  # as an add-on (docs/decisions/2026-11-16-addon-pack-credits-in-own-file.md).
+  if [[ "$layout" == per-pack ]]; then
+    for pid in "${keep_ids[@]}"; do
+      [[ "$pid" == essentials || -f "$OUT/library/LICENSES-$pid.md" ]] || die "pack $pid has no library/LICENSES-$pid.md (run library-build licenses with the kept pack folders)"
+    done
+  fi
+  # An essentials pack too large to list in LICENSES.md has its own LICENSES-<pack>.md,
   # which LICENSES.md names. Every list it names must be on the stick.
   for lf in $(grep -o 'LICENSES-[a-z0-9-]*\.md' "$OUT/library/LICENSES.md" | sort -u); do
     [[ -f "$OUT/library/$lf" ]] || die "library/LICENSES.md points to $lf, which is missing"

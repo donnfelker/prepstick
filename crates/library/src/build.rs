@@ -44,7 +44,8 @@
 //! <out>/index/<pack>.sqlite     one complete index per pack (see `crate::bundled`)
 //! <out>/packs/<pack>-<date>/   copies of the pack's source files, plus the
 //!                              originals/ and images/ files the articles use
-//! <out>/LICENSES.md
+//! <out>/LICENSES.md            notices and credits of the essentials pack
+//! <out>/LICENSES-<pack>.md     credits of every other pack (an add-on of its own)
 //! ```
 //!
 //! Index files of other packs already in `<out>/index/` are kept: the app searches
@@ -126,8 +127,19 @@ impl Default for BuildOptions {
 
 /// Packs with more articles than this list them in their own
 /// `LICENSES-<pack>.md` instead of `LICENSES.md`, which the app sends whole to the
-/// About page.
+/// About page. For a pack that already has its own file (every pack but
+/// [`REQUIRED_PACK`]), the file says the list is too long for the About page, which
+/// shows only the part above the list.
 pub const LICENSE_LIST_INLINE_MAX: usize = 100_000;
+
+/// The pack every stick has. Its credits are in `LICENSES.md`. Every other pack is an
+/// add-on (`pack-<id>` or `wikipedia-full` in an update file) and keeps its credits in
+/// its own `LICENSES-<pack>.md`, which travels with it, so a stick lists only the packs
+/// it holds (docs/decisions/2026-11-16-addon-pack-credits-in-own-file.md).
+pub const REQUIRED_PACK: &str = "essentials";
+
+/// The table header line that starts a pack's article list.
+pub const ARTICLE_TABLE_HEADER: &str = "| Article | License | Credit | Source |";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuildReport {
@@ -680,10 +692,11 @@ pub fn build_library_with(
     })
 }
 
-/// Write `<out>/LICENSES.md` (and `LICENSES-<pack>.md` for packs over `inline_max`
-/// articles) for `packs`, removing lists left by an earlier build. The lists cover
-/// exactly these packs, so a stick that keeps only some packs writes them for those
-/// ([`write_licenses_for`], `library-build licenses`).
+/// Write `<out>/LICENSES.md` for the [`REQUIRED_PACK`] (and `LICENSES-<pack>.md` when
+/// it has more than `inline_max` articles) and `LICENSES-<pack>.md` for every other pack,
+/// removing lists left by an earlier build. The lists cover exactly these packs, so a
+/// stick that keeps only some packs writes them for those ([`write_licenses_for`],
+/// `library-build licenses`).
 pub fn write_licenses(packs: &[PackSource], out: &Path, inline_max: usize) -> Result<PathBuf> {
     std::fs::create_dir_all(out)?;
     let licenses = out.join("LICENSES.md");
@@ -699,19 +712,59 @@ pub fn write_licenses(packs: &[PackSource], out: &Path, inline_max: usize) -> Re
         }
     }
     std::fs::write(&licenses, licenses_md_with(packs, inline_max))?;
-    for p in packs.iter().filter(|p| p.articles.len() > inline_max) {
+    use std::io::Write;
+    for p in packs {
+        let addon = is_addon_pack(&p.manifest);
+        if !addon && p.articles.len() <= inline_max {
+            continue;
+        }
         let path = out.join(pack_license_file(&p.manifest));
         let mut w = std::io::BufWriter::new(std::fs::File::create(&path)?);
-        use std::io::Write;
-        writeln!(
-            w,
-            "# Library licenses: {} ({}, {})\n\nEvery article of this pack with its license, credit line, and source URL. The notices are in LICENSES.md.",
-            p.manifest.name, p.manifest.id, p.manifest.date
-        )?;
+        if addon {
+            w.write_all(addon_pack_head_md(p, inline_max).as_bytes())?;
+        } else {
+            writeln!(
+                w,
+                "# Library licenses: {} ({}, {})\n\nEvery article of this pack with its license, credit line, and source URL. The notices are in LICENSES.md.",
+                p.manifest.name, p.manifest.id, p.manifest.date
+            )?;
+        }
         write_article_table(&mut w, p)?;
         w.flush()?;
     }
     Ok(licenses)
+}
+
+/// True for a pack that is not the [`REQUIRED_PACK`]: its credits go in its own file.
+pub fn is_addon_pack(m: &PackManifest) -> bool {
+    m.id != REQUIRED_PACK
+}
+
+/// The part of an add-on pack's `LICENSES-<pack>.md` above its article table: a
+/// title, the notices its articles need, its original files and pictures, and the pack
+/// heading.
+fn addon_pack_head_md(p: &PackSource, inline_max: usize) -> String {
+    let mut s = format!(
+        "# Library licenses: {} ({}, {})\n\n\
+         This pack is part of the Prep Stick library, a separate collection from the Prep Stick app. \
+         Its articles keep the licenses listed here. \
+         Each article below lists its license, its required credit line, and its original source URL.\n",
+        p.manifest.name, p.manifest.id, p.manifest.date
+    );
+    s.push_str(&notices_md(&[p]));
+    s.push_str(&files_md(&[p]));
+    s.push_str(&format!(
+        "\n## Pack: {} ({}, {})\n",
+        p.manifest.name, p.manifest.id, p.manifest.date
+    ));
+    if p.articles.len() > inline_max {
+        s.push_str(&format!(
+            "\nThis pack has {} articles, too many to show in the app. The list of every article with its license, credit line, and source URL is below, in `{}` in the stick's `library` folder. Each article's credit line is also shown with it in the app.\n",
+            p.articles.len(),
+            pack_license_file(&p.manifest)
+        ));
+    }
+    s
 }
 
 /// [`write_licenses`] for pack folders (each with its article markdown).
@@ -853,8 +906,49 @@ pub fn licenses_md(packs: &[PackSource]) -> String {
 }
 
 /// [`licenses_md`] where packs with more than `inline_max` articles only point to
-/// their own list ([`pack_license_file`]).
+/// their own list ([`pack_license_file`]). Only the [`REQUIRED_PACK`] is listed here;
+/// every other pack has its own file ([`write_licenses`]).
 pub fn licenses_md_with(packs: &[PackSource], inline_max: usize) -> String {
+    let required: Vec<&PackSource> = packs
+        .iter()
+        .filter(|p| !is_addon_pack(&p.manifest))
+        .collect();
+    let mut s = String::from(
+        "# Library licenses\n\n\
+         The Prep Stick library is a separate collection from the Prep Stick app. \
+         The app is proprietary software; the library content keeps the licenses listed here. \
+         Each article below lists its license, its required credit line, and its original source URL. \
+         Each pack added to the stick on its own lists its articles in its own `LICENSES-<pack>.md` next to this file, \
+         and the About page shows those lists after this one.\n\n\
+         Library articles were converted from their original web pages to markdown text and split into passages for search. \
+         Links and page navigation were removed. Pictures were removed too, except the ones listed under \"Original files and pictures\" below.\n",
+    );
+    s.push_str(&notices_md(&required));
+    for p in required.iter().copied() {
+        s.push_str(&format!(
+            "\n## Pack: {} ({}, {})\n",
+            p.manifest.name, p.manifest.id, p.manifest.date
+        ));
+        if p.articles.len() > inline_max {
+            s.push_str(&format!(
+                "\nThis pack has {} articles. The list of every article with its license, credit line, and source URL is in `{}` next to this file. Each article's credit line is also shown with it in the app.\n",
+                p.articles.len(),
+                pack_license_file(&p.manifest)
+            ));
+            continue;
+        }
+        let mut buf = Vec::new();
+        // Writing to a Vec cannot fail.
+        let _ = write_article_table(&mut buf, p);
+        s.push_str(&String::from_utf8_lossy(&buf));
+    }
+    s.push_str(&files_md(&required));
+    s
+}
+
+/// The `## Notices` section for the licenses these packs' articles use (empty when
+/// they have none).
+fn notices_md(packs: &[&PackSource]) -> String {
     let all: Vec<&SourceArticle> = packs
         .iter()
         .flat_map(|p| p.articles.iter().map(|(_, a)| a))
@@ -873,15 +967,10 @@ pub fn licenses_md_with(packs: &[PackSource], inline_max: usize) -> String {
     let any_medline = all
         .iter()
         .any(|a| host_is(&host_and_path(&a.source_url).0, "medlineplus.gov"));
-
-    let mut s = String::from(
-        "# Library licenses\n\n\
-         The Prep Stick library is a separate collection from the Prep Stick app. \
-         The app is proprietary software; the library content keeps the licenses listed here. \
-         Each article below lists its license, its required credit line, and its original source URL.\n\n\
-         Library articles were converted from their original web pages to markdown text and split into passages for search. \
-         Links and page navigation were removed. Pictures were removed too, except the ones listed under \"Original files and pictures\" below.\n\n## Notices\n\n",
-    );
+    if !(any_sa || any_by || any_pd || any_medline) {
+        return String::new();
+    }
+    let mut s = String::from("\n## Notices\n\n");
     if any_pd {
         s.push_str(
             "- **Public domain.** Works of the United States federal government are not subject to copyright in the United States (17 U.S.C. 105). \
@@ -909,25 +998,6 @@ pub fn licenses_md_with(packs: &[PackSource], inline_max: usize) -> String {
              (https://creativecommons.org/licenses/by/4.0/). Credit the authors as shown below when you share them.\n",
         );
     }
-    for p in packs {
-        s.push_str(&format!(
-            "\n## Pack: {} ({}, {})\n",
-            p.manifest.name, p.manifest.id, p.manifest.date
-        ));
-        if p.articles.len() > inline_max {
-            s.push_str(&format!(
-                "\nThis pack has {} articles. The list of every article with its license, credit line, and source URL is in `{}` next to this file. Each article's credit line is also shown with it in the app.\n",
-                p.articles.len(),
-                pack_license_file(&p.manifest)
-            ));
-            continue;
-        }
-        let mut buf = Vec::new();
-        // Writing to a Vec cannot fail.
-        let _ = write_article_table(&mut buf, p);
-        s.push_str(&String::from_utf8_lossy(&buf));
-    }
-    s.push_str(&files_md(packs));
     s
 }
 
@@ -980,7 +1050,7 @@ mod image_source_tests {
 }
 
 /// `LICENSES.md` section listing every original file and picture kept in a pack.
-fn files_md(packs: &[PackSource]) -> String {
+fn files_md(packs: &[&PackSource]) -> String {
     let mut s = String::new();
     for p in packs {
         let mut originals: Vec<(String, String, String)> = Vec::new();

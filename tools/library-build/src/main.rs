@@ -339,7 +339,8 @@ mod tests {
         );
         assert!(report.index_files[0].is_file());
         assert!(out.path().join("packs/seed-2026-11-05/pack.toml").is_file());
-        let lic = std::fs::read_to_string(out.path().join("LICENSES.md")).unwrap();
+        // The seed pack is not essentials, so its credits are in its own file.
+        let lic = std::fs::read_to_string(out.path().join("LICENSES-seed.md")).unwrap();
         assert!(lic.contains("https://www.ready.gov/water"));
         assert!(lic.contains("Courtesy of MedlinePlus from the National Library of Medicine"));
 

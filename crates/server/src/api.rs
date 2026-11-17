@@ -572,6 +572,7 @@ pub async fn delete_document(State(state): S, Path(id): Path<String>) -> ApiResu
 pub async fn about(State(state): S) -> ApiResult<Json<Value>> {
     let licenses_dir = state.paths.licenses();
     let library_md = state.paths.library_licenses();
+    let paths = state.paths.clone();
     let (licenses, md) = tokio::task::spawn_blocking(move || {
         let mut out = Vec::new();
         if let Ok(entries) = std::fs::read_dir(&licenses_dir) {
@@ -594,7 +595,16 @@ pub async fn about(State(state): S) -> ApiResult<Json<Value>> {
                 out.push(json!({ "name": name, "license": license, "text": text }));
             }
         }
-        let md = std::fs::read_to_string(&library_md).unwrap_or_default();
+        let mut md = std::fs::read_to_string(&library_md).unwrap_or_default();
+        for pack in addon_pack_lists(&paths) {
+            if !md.is_empty() && !md.ends_with('\n') {
+                md.push('\n');
+            }
+            if !md.is_empty() {
+                md.push('\n');
+            }
+            md.push_str(&pack);
+        }
         (out, md)
     })
     .await
@@ -602,6 +612,61 @@ pub async fn about(State(state): S) -> ApiResult<Json<Value>> {
     Ok(Json(
         json!({ "licenses": licenses, "library_licenses_md": md }),
     ))
+}
+
+/// A pack list larger than this (Full Wikipedia's) shows only the part above its
+/// article table on the About page.
+const ABOUT_PACK_LIST_MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+/// The credits of each add-on pack on the stick: `library/LICENSES-<pack>.md` for every
+/// pack but essentials whose index file is present, sorted by pack id. Each list
+/// travels in its pack's add-on, so a stick lists only the packs it holds. The
+/// essentials pack's own list (only for a very large pack) is named by LICENSES.md.
+fn addon_pack_lists(paths: &prepstick_common::StickPaths) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(paths.library()) else {
+        return Vec::new();
+    };
+    let mut lists: Vec<(String, std::path::PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let id = name
+                .strip_prefix("LICENSES-")?
+                .strip_suffix(".md")?
+                .to_string();
+            (!id.is_empty()
+                && id != prepstick_library::build::REQUIRED_PACK
+                && !name.starts_with("._"))
+            .then(|| (id, e.path()))
+        })
+        .filter(|(id, _)| paths.library_pack_index(id).is_file())
+        .collect();
+    lists.sort();
+    lists
+        .into_iter()
+        .filter_map(|(_, p)| read_pack_list(&p))
+        .collect()
+}
+
+/// A pack list, or only the part above its article table when it is very large.
+fn read_pack_list(p: &std::path::Path) -> Option<String> {
+    use std::io::BufRead;
+    let len = std::fs::metadata(p).ok()?.len();
+    if len <= ABOUT_PACK_LIST_MAX_BYTES {
+        return std::fs::read_to_string(p).ok();
+    }
+    let mut head = String::new();
+    for line in std::io::BufReader::new(std::fs::File::open(p).ok()?).lines() {
+        let line = line.ok()?;
+        if line.trim_end() == prepstick_library::build::ARTICLE_TABLE_HEADER
+            || head.len() as u64 > ABOUT_PACK_LIST_MAX_BYTES
+        {
+            break;
+        }
+        head.push_str(&line);
+        head.push('\n');
+    }
+    Some(head)
 }
 
 /// A license file's title: its first line with a letter or digit in it, so rule lines

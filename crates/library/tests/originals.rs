@@ -58,7 +58,7 @@ fn pages_pictures_and_originals_round_trip() {
     assert!(dest.join("originals/guide.pdf").is_file());
     assert!(dest.join("images/abc123.png").is_file());
     assert!(!dest.join("images/not-used.png").exists());
-    let lic = std::fs::read_to_string(out.join("LICENSES.md")).unwrap();
+    let lic = std::fs::read_to_string(out.join("LICENSES-mini.md")).unwrap();
     assert!(lic.contains("originals/guide.pdf"), "{lic}");
     assert!(
         lic.contains("https://www.ready.gov/sites/default/files/boil.png"),

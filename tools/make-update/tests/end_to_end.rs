@@ -934,6 +934,12 @@ fn packs_the_fallback_a_fixture_region_and_the_book_pack() {
         "library/packs/self-reliance-2026-11-16/pack.toml",
         "id = \"self-reliance\"\nname = \"Self-reliance books\"\ndate = \"2026-11-16\"\n",
     );
+    // The pack's credits travel in its add-on, not in the required LICENSES.md.
+    write(
+        &image,
+        "library/LICENSES-self-reliance.md",
+        "# Library licenses: Self-reliance books\n\n| Book | public-domain |",
+    );
     write_sums(&image);
 
     let out = fx.p("out");
@@ -967,6 +973,13 @@ fn packs_the_fallback_a_fixture_region_and_the_book_pack() {
         .unwrap();
     assert_eq!(ri_compat.versions, ["2026-11-18"]);
     assert!(r.addons.iter().any(|a| a.component == "pack-self-reliance"));
+    assert!(
+        r.components
+            .iter()
+            .filter(|c| c.required)
+            .all(|c| c.files.iter().all(|f| !f.path.contains("self-reliance"))),
+        "the book pack's list is not in a required component"
+    );
 
     // Install the full file onto an empty drive, then the two add-ons.
     let stick = fx.p("drive");
@@ -988,6 +1001,7 @@ fn packs_the_fallback_a_fixture_region_and_the_book_pack() {
         "library/index/self-reliance.sqlite",
         "library/index/self-reliance.vectors.bin",
         "library/packs/self-reliance-2026-11-16/pack.toml",
+        "library/LICENSES-self-reliance.md",
     ] {
         assert_eq!(
             fs::read(stick.join(p)).unwrap(),

@@ -135,7 +135,7 @@ struct BuildArgs {
     #[arg(long = "rebuild-addon", value_name = "ID")]
     rebuild_addons: Vec<String>,
     /// Build even when an add-on that earlier releases or history.json name is not in
-    /// the image (repeatable). Its pack credits in library/LICENSES.md would be lost.
+    /// the image (repeatable). This release then does not list it.
     #[arg(long = "allow-missing-addon", value_name = "ID")]
     allow_missing_addons: Vec<String>,
     /// Allow a full file without launchers for all four platforms (test images).
@@ -486,8 +486,8 @@ fn build(a: &BuildArgs) -> Result<Vec<pack::Built>> {
     if a.no_full && addons.is_empty() {
         bail!("nothing to build (--no-full and no add-ons)");
     }
-    // Every add-on owners may have must be in the image: a full update writes
-    // library/LICENSES.md for the image's packs, so a missing pack loses its credits.
+    // Every add-on owners may have must be in the image, so this release lists it (its
+    // credits travel in its own library/LICENSES-<pack>.md, not in LICENSES.md).
     let named: BTreeSet<&str> = previous
         .iter()
         .flat_map(|r| r.addons.iter().map(|x| x.component.as_str()))

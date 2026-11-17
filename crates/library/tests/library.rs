@@ -87,13 +87,38 @@ fn build_writes_index_packs_and_licenses() {
     assert!(!out.join("index/library.sqlite").exists());
     assert!(out.join("packs/mini-2026-11-01/water.md").is_file());
     assert!(out.join("packs/mini-2026-11-01/pack.toml").is_file());
+    // `mini` is not the essentials pack, so its credits are in its own file, which
+    // travels with it as an add-on; LICENSES.md does not name it.
     let lic = std::fs::read_to_string(out.join("LICENSES.md")).unwrap();
-    assert!(lic.contains("| Emergency Water | public-domain |  | https://www.ready.gov/water |"));
-    assert!(lic.contains("Courtesy of MedlinePlus from the National Library of Medicine"));
-    assert!(lic.contains("Attribution-ShareAlike"));
-    assert!(lic.contains("| Water (encyclopedia) | CC-BY-SA-4.0 | Wikipedia contributors |"));
+    assert!(!lic.contains("Emergency Water"), "{lic}");
+    assert!(!lic.contains("mini"), "{lic}");
+    let own = std::fs::read_to_string(out.join("LICENSES-mini.md")).unwrap();
+    assert!(own.starts_with("# Library licenses: Mini (mini, 2026-11-01)"));
+    assert!(own.contains("| Emergency Water | public-domain |  | https://www.ready.gov/water |"));
+    assert!(own.contains("Courtesy of MedlinePlus from the National Library of Medicine"));
+    assert!(own.contains("Attribution-ShareAlike"));
+    assert!(own.contains("| Water (encyclopedia) | CC-BY-SA-4.0 | Wikipedia contributors |"));
+    assert!(!own.contains("too many to show"));
     // Rebuilding over an existing output works.
     build::build_library(&[tmp.path().join("src/mini")], &out).unwrap();
+}
+
+#[test]
+fn essentials_credits_stay_in_licenses_md() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = make_pack(tmp.path());
+    std::fs::write(
+        pack.join("pack.toml"),
+        "id = \"essentials\"\nname = \"Essentials\"\ndate = \"2026-11-01\"\n",
+    )
+    .unwrap();
+    let out = tmp.path().join("lib");
+    build::build_library(&[pack], &out).unwrap();
+    let lic = std::fs::read_to_string(out.join("LICENSES.md")).unwrap();
+    assert!(lic.contains("## Pack: Essentials (essentials, 2026-11-01)"));
+    assert!(lic.contains("| Emergency Water | public-domain |  | https://www.ready.gov/water |"));
+    assert!(lic.contains("Attribution-ShareAlike"));
+    assert!(!out.join("LICENSES-essentials.md").exists());
 }
 
 #[test]
@@ -130,15 +155,39 @@ fn build_without_article_copies_and_with_a_separate_license_list() {
     assert_eq!(stored, count(&report.index_files[0]).0.to_string());
     assert!(out.join("packs/mini-2026-11-01/pack.toml").is_file());
     assert!(!out.join("packs/mini-2026-11-01/water.md").exists());
+    // An add-on pack over the limit says so above its list, which the About page cuts.
     let lic = std::fs::read_to_string(out.join("LICENSES.md")).unwrap();
-    assert!(lic.contains("Attribution-ShareAlike"));
-    assert!(lic.contains("LICENSES-mini.md"), "{lic}");
     assert!(!lic.contains("| Emergency Water |"));
     let list = std::fs::read_to_string(out.join("LICENSES-mini.md")).unwrap();
-    assert!(list.contains("| Emergency Water | public-domain |  | https://www.ready.gov/water |"));
-    // A later build that lists the pack inline removes the old list.
-    build::build_library(&[tmp.path().join("src/mini")], &out).unwrap();
+    let (head, table) = list.split_once(build::ARTICLE_TABLE_HEADER).unwrap();
+    assert!(head.contains("Attribution-ShareAlike"), "{head}");
+    assert!(
+        head.contains("This pack has 4 articles, too many to show"),
+        "{head}"
+    );
+    assert!(table.contains("| Emergency Water | public-domain |  | https://www.ready.gov/water |"));
+    // A later build without the pack removes its list.
+    std::fs::write(
+        tmp.path().join("src/mini/pack.toml"),
+        "id = \"essentials\"\nname = \"Essentials\"\ndate = \"2026-11-01\"\n",
+    )
+    .unwrap();
+    let out = tmp.path().join("lib2");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("LICENSES-mini.md"), "left over").unwrap();
+    let opts = build::BuildOptions {
+        copy_articles: true,
+        license_list_inline_max: 2,
+    };
+    build::build_library_with(&[tmp.path().join("src/mini")], &out, &opts).unwrap();
     assert!(!out.join("LICENSES-mini.md").exists());
+    // The essentials pack over the limit points to its own list from LICENSES.md.
+    let lic = std::fs::read_to_string(out.join("LICENSES.md")).unwrap();
+    assert!(lic.contains("Attribution-ShareAlike"));
+    assert!(lic.contains("LICENSES-essentials.md"), "{lic}");
+    assert!(!lic.contains("| Emergency Water |"));
+    let list = std::fs::read_to_string(out.join("LICENSES-essentials.md")).unwrap();
+    assert!(list.contains("| Emergency Water | public-domain |  | https://www.ready.gov/water |"));
 }
 
 #[test]

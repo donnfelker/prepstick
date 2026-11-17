@@ -1401,6 +1401,60 @@ async fn status_settings_library_about() {
     assert_eq!(about, json!({ "licenses": [], "library_licenses_md": "" }));
 }
 
+/// An add-on pack brings its own credits (`library/LICENSES-<pack>.md`), and the About
+/// page lists them after LICENSES.md while the pack's index is on the stick.
+#[tokio::test]
+async fn about_lists_addon_pack_credits() {
+    let h = H::new().await;
+    let lib = h.dir.path().join("stick/library");
+    std::fs::create_dir_all(lib.join("index")).unwrap();
+    std::fs::write(
+        lib.join("LICENSES.md"),
+        "# Library licenses\n\nEssentials rows",
+    )
+    .unwrap();
+    std::fs::write(lib.join("index/essentials.sqlite"), b"").unwrap();
+    let (_, about) = h.json(reqwest::Method::GET, "/api/about", None).await;
+    assert_eq!(
+        about["library_licenses_md"],
+        "# Library licenses\n\nEssentials rows"
+    );
+
+    // The add-on lands: its index and its list.
+    std::fs::write(lib.join("index/self-reliance.sqlite"), b"").unwrap();
+    std::fs::write(
+        lib.join("LICENSES-self-reliance.md"),
+        "# Library licenses: Self-Reliance Books (self-reliance, 2026-11-16)\n\n| Book one |\n",
+    )
+    .unwrap();
+    // A list whose pack is not on the stick is left out.
+    std::fs::write(lib.join("LICENSES-gone.md"), "# Gone pack\n").unwrap();
+    // A very large list shows only the part above its article table.
+    std::fs::write(lib.join("index/wikipedia-full.sqlite"), b"").unwrap();
+    let mut big = String::from("# Library licenses: Full Wikipedia\n\nNotices here.\n\n");
+    big.push_str(prepstick_library::build::ARTICLE_TABLE_HEADER);
+    big.push_str("\n|---|---|---|---|\n");
+    while big.len() < 5 * 1024 * 1024 {
+        big.push_str("| Some article | CC-BY-SA-4.0 | Wikipedia contributors | https://en.wikipedia.org/wiki/X |\n");
+    }
+    std::fs::write(lib.join("LICENSES-wikipedia-full.md"), big).unwrap();
+
+    let (s, about) = h.json(reqwest::Method::GET, "/api/about", None).await;
+    assert_eq!(s, 200);
+    let md = about["library_licenses_md"].as_str().unwrap();
+    assert!(
+        md.starts_with(
+            "# Library licenses\n\nEssentials rows\n\n# Library licenses: Self-Reliance Books"
+        ),
+        "{md}"
+    );
+    assert!(md.contains("| Book one |"));
+    assert!(!md.contains("Gone pack"));
+    assert!(md.contains("# Library licenses: Full Wikipedia\n\nNotices here."));
+    assert!(!md.contains("Some article"));
+    assert!(md.find("Self-Reliance").unwrap() < md.find("Full Wikipedia").unwrap());
+}
+
 #[tokio::test]
 async fn engine_not_ready_is_409() {
     let h = H::new().await;

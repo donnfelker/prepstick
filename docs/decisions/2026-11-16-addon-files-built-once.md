@@ -1,7 +1,7 @@
 # Add-on files are built once; `make-update addon` takes maps and packs only
 
 - Date: 2026-11-16
-- Status: accepted. Adds to `2026-11-16-update-file-components.md`.
+- Status: accepted; the reason in its first bullet (a missing pack would lose its credits in `LICENSES.md`) is superseded by `2026-11-16-addon-pack-credits-in-own-file.md`. Adds to `2026-11-16-update-file-components.md`.
 
 ## Decision
 

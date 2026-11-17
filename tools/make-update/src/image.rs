@@ -8,9 +8,9 @@
 //! | `app` | yes | everything not listed below: launchers, engines, licenses, `README.txt`, `models/manifest.json`, the embedding and speech models, map attribution |
 //! | `model-standard` | yes | each chat model below the Large tier and its vision projector |
 //! | `large-model` | no | each Large tier chat model and its projector |
-//! | `library-essentials` | yes | the `essentials` pack and the library-wide files (`LICENSES.md`, `hazards.json`) |
+//! | `library-essentials` | yes | the `essentials` pack and the library-wide files (`LICENSES.md`, which credits the `essentials` pack only, and `hazards.json`) |
 //! | `wikipedia-full` | no | the `wikipedia-full` pack |
-//! | `pack-<id>` | no | any other pack: `library/index/<id>.*`, `library/packs/<folder>/`, `library/LICENSES-<id>.md` |
+//! | `pack-<id>` | no | any other pack: `library/index/<id>.*`, `library/packs/<folder>/`, `library/LICENSES-<id>.md` (its credits, required) |
 //! | `map-<region>` | no, unless the region is the overview (`"overview": true`) | `maps/<kind>-<region>.<ext>` for each `maps/region-<region>.json` |
 //! | `fallback` | yes | `Read Without the App/` |
 //!
@@ -492,6 +492,23 @@ pub fn read_image(root: &Path, required: &BTreeSet<String>) -> Result<Image> {
             if !r.overview {
                 c.version = Some(r.built.clone().unwrap_or_else(|| built.clone()));
             }
+        }
+    }
+    // An add-on pack carries its credits in its own list, so a stick that gets it as an
+    // add-on lists it (docs/decisions/2026-11-16-addon-pack-credits-in-own-file.md).
+    for p in packs.iter().filter(|p| p.id != "essentials") {
+        let list = format!("library/LICENSES-{}.md", p.id);
+        let comp = pack_component_id(&p.id);
+        let has = by_id
+            .get(&comp)
+            .is_some_and(|c| c.files.iter().any(|f| f.path == list));
+        if !has {
+            bail!(
+                "pack {} has no {list}: an add-on pack keeps its credits in its own list. \
+                 Write the library's lists again (library-build licenses, or make-stick.sh, \
+                 which does it for packs without one)",
+                p.id
+            );
         }
     }
     for id in required {

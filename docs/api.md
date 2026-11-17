@@ -191,7 +191,7 @@ Computer only (a phone gets `403 computer_only`). `LockStatus` = `{ "enabled", "
 - `DELETE /api/documents/{id}` → `204` (removes file and index rows).
 
 ### About
-- `GET /api/about` → `{ "licenses": [ { "name", "license", "text" } ], "library_licenses_md": string }`. Read from `licenses/` and `library/LICENSES.md`; missing files give empty lists.
+- `GET /api/about` → `{ "licenses": [ { "name", "license", "text" } ], "library_licenses_md": string }`. Read from `licenses/` and `library/LICENSES.md`, then each add-on pack's `library/LICENSES-<pack>.md` whose `library/index/<pack>.sqlite` is on the stick, sorted by pack id (a list over 4 MiB, Full Wikipedia's, only up to its article table); missing files give empty lists.
 
 ### Maps
 Region packs live in `maps/` on the stick (see `docs/maps.md`). A missing folder means no regions, not an error. When `maps/` cannot be read, these endpoints return `503 maps_unavailable` (`/api/status` shows `maps.available: false` and `maps.error`).

@@ -64,14 +64,14 @@
     table.appendChild(tr);
   }
   function where(loc) {
-    return loc === "downloads" ? "this computer's Downloads folder" : "the stick";
+    return loc === "downloads" ? "in this computer's Downloads folder" : "on the stick";
   }
   function versions(s) {
     var p = panel(false);
     var t = el("table", "data");
     if (s.stick) row(t, "This stick", s.stick.version + (s.stick.date ? " · " + s.stick.date : ""));
     if (s.update) row(t, "Update", s.update.version + (s.update.date ? " · " + s.update.date : ""));
-    if (s.file) row(t, "File", s.file.name + " (" + bytes(s.file.bytes) + ", in " + where(s.file.location) + ")");
+    if (s.file) row(t, "File", s.file.name + " (" + bytes(s.file.bytes) + ", " + where(s.file.location) + ")");
     if (s.free_bytes !== null && s.free_bytes !== undefined) {
       row(t, "Free on the stick", bytes(s.free_bytes) + (s.total_bytes ? " of " + bytes(s.total_bytes) : ""));
     }

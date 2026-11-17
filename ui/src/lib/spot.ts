@@ -79,6 +79,9 @@ export interface SpotFacts {
   spot: SpotResponse | null;
 }
 
+/** Same words as the server's notice for a spot outside every detailed region. */
+export const WORLD_ONLY_NOTICE = 'No detailed map here. The world map shows towns and main roads only.';
+
 const NEAREST_LABELS: [string, string][] = [
   ['settlement', 'Nearest town or place'],
   ['hospital', 'Nearest hospital'],
@@ -94,11 +97,16 @@ export function spotFactLines(f: SpotFacts): string[] {
   const lines: string[] = [];
   const region = f.spot?.region ? ` (${f.spot.region})` : '';
   lines.push(`Location: ${f.lat.toFixed(5)}, ${f.lon.toFixed(5)}${region}`);
-  if (f.spot?.outside_region) {
+  const worldOnly = !!(f.spot?.outside_region && f.spot.overview);
+  if (worldOnly) {
+    lines.push(`Map region: ${f.spot?.notice ?? WORLD_ONLY_NOTICE} No hospitals, shelters, water sources, or flood zones are mapped here`);
+  } else if (f.spot?.outside_region) {
     lines.push('Map region: this spot is outside the offline map on this stick, so no places are listed for it');
   }
   lines.push(f.elevationM !== null ? `Elevation: about ${formatElevation(f.elevationM)}` : 'Elevation: no elevation data here');
-  if (f.flood === null) {
+  if (worldOnly) {
+    lines.push('Flood zones: not checked (no flood map here)');
+  } else if (f.flood === null) {
     lines.push('Flood zones: not checked (no flood layer here)');
   } else if (f.flood.length) {
     lines.push(`Flood zones: inside ${[...new Set(f.flood)].join('; ')}. FEMA flood maps can be out of date.`);

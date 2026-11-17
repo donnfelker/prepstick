@@ -351,6 +351,10 @@ export interface MapRegion {
   roads?: { file: string; size_bytes: number } | null;
   size_bytes: number;
   attribution: string[];
+  /** Tile schema: `prepstick` (our regional packs) or `protomaps`. Older servers omit it. */
+  schema?: string;
+  /** The world overview: drawn under the detailed regions, searched after them. */
+  overview?: boolean;
 }
 
 export interface MapPacks {
@@ -366,6 +370,10 @@ export interface Place {
   lon: number;
   region: string;
   distance_km?: number;
+  /** Region and country, for places from the world list. */
+  area?: string;
+  /** From the world overview, outside every detailed region's list. */
+  overview?: boolean;
 }
 
 export interface Pin {
@@ -405,8 +413,12 @@ export interface SpotResponse {
   lat: number;
   lon: number;
   region: string | null;
-  /** The spot is outside the maps on this stick; nearby and nearest are then empty. */
+  /** The spot is outside every detailed region; nearby and nearest are then empty unless `overview`. */
   outside_region?: boolean;
+  /** Outside every detailed region but on the world map: towns from the world list only. */
+  overview?: boolean;
+  /** "No detailed map here. ..." when `overview` is set. */
+  notice?: string | null;
   nearby: NearPlace[];
   /** settlement, hospital, shelter, drinking_water, fire_station, police, pharmacy (missing when none). */
   nearest: Record<string, NearPlace>;

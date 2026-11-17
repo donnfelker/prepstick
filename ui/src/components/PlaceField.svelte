@@ -70,7 +70,7 @@
         <ul class="results" role="listbox" aria-label={`${label} places`}>
           {#each results as r, i (i)}
             <li role="option" aria-selected="false">
-              <button type="button" onclick={() => pick(r)}>{r.name}<span class="kind">{r.kind.replace(/_/g, ' ')}</span></button>
+              <button type="button" onclick={() => pick(r)}>{r.name}<span class="kind">{r.kind.replace(/_/g, ' ')}{r.area ? ` · ${r.area}` : ''}</span></button>
             </li>
           {/each}
         </ul>

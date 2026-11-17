@@ -69,7 +69,7 @@ Each workstream runs on its own branch in its own git worktree under `.claude/wo
 
 - `library-build fallback`: writes `Read Without the App/` with a plain `index.html` that works offline with no scripts, the Quick Topics cards and their articles as HTML with pictures, and a short list of key original PDFs. Budget: 300 MB.
 - `make-stick.sh` copies it. `README.txt` says when to use it. Update files carry it as a required component.
-- [x] Done on `build/i4-fallback`: `8387d1a` (Quick Topics list to JSON), `bd36ce0` (`library-build fallback`), `a85db05` (`make-stick.sh`, README, docs, decision record). Built from `dev-stick`: 362 articles, 114 pictures, 11 PDFs, 70.4 MB of the 300 MB budget (`docs/fallback-folder.md`).
+- [x] Done on `build/i4-fallback`: `8387d1a` (Quick Topics list to JSON), `bd36ce0` (`library-build fallback`), `a85db05` (`make-stick.sh`, README, docs, decision record), review fixes `5f1cfdb`, `3b8e0fd`, `e0820d2`. Built from `dev-stick`: 362 articles, 114 pictures, 11 PDFs, 70.4 MB of the 300 MB budget (`docs/fallback-folder.md`).
 
 ### W7. I1: cited answers first (branch `build/i1-citations`)
 

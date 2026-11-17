@@ -58,9 +58,10 @@
 #   --maps DIR               default: dev-stick/maps if it exists, else an empty maps/ folder
 #   --fallback DIR           copy this prebuilt "Read Without the App" folder instead of
 #                            building it. By default it is built from the stick's library/
-#                            with library-build fallback (essentials pack only), so it
+#                            with library-build fallback (the essentials pack, or every
+#                            non-reference pack when there is no essentials), so it
 #                            matches the packs on the stick. --require-all needs it.
-#   --no-fallback            leave the folder out (test images only)
+#   --no-fallback            leave the folder out (test images only; not with --require-all)
 #   --version X.Y.Z          default: [workspace.package] version in Cargo.toml
 # Signing:
 #   --sign IDENTITY          macOS codesign identity (default "-", ad hoc). Windows files are
@@ -134,7 +135,7 @@ while [[ $# -gt 0 ]]; do
     --sign) SIGN="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --exfat-image) EXFAT_IMAGE="$2"; shift 2 ;;
-    -h|--help) sed -n '2,71p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -162,6 +163,7 @@ if [[ "$REQUIRE_ALL" == 1 ]]; then
   [[ -n "$BIN_MAC_ARM" && -n "$BIN_MAC_X64" ]] || die "--require-all: need both --bin-macos-arm64 and --bin-macos-x64"
   [[ -n "$BIN_LINUX" && -n "$APPIMAGE" ]] || die "--require-all: need --bin-linux and --appimage"
   [[ -n "$BIN_WIN" ]] || die "--require-all: need --bin-windows"
+  [[ "$NO_FALLBACK" != 1 ]] || die "--require-all and --no-fallback cannot be used together"
 fi
 if [[ -n "$EXFAT_IMAGE" ]]; then
   [[ "$HOST_OS" == Darwin ]] || die "--exfat-image needs macOS (hdiutil)"
@@ -446,7 +448,7 @@ elif [[ -d "$OUT/library/index" && -x "$LIBRARY_BUILD" ]]; then
 else
   log "   warning: no Read Without the App folder (needs a library and $LIBRARY_BUILD, or --fallback DIR)"
 fi
-if [[ "$REQUIRE_ALL" == 1 && "$NO_FALLBACK" != 1 ]]; then
+if [[ "$REQUIRE_ALL" == 1 ]]; then
   [[ -f "$FB_DIR/index.html" ]] || die "--require-all: the Read Without the App folder is missing (build library-build: cargo build --release -p library-build)"
 fi
 [[ ! -f "$FB_DIR/index.html" ]] || log "   Read Without the App: $(du -sh "$FB_DIR" | cut -f1)"

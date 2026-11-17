@@ -1137,7 +1137,6 @@ fn disk_image_exfat_and_fat32_vhd() {
 
 #[test]
 fn io_error_mid_commit_is_finished_by_the_next_run() {
-    let mut finished = 0;
     for i in 0..64 {
         let fx = fixture();
         let p = prep(&fx.file, &fx.root);
@@ -1148,7 +1147,7 @@ fn io_error_mid_commit_is_finished_by_the_next_run() {
         };
         match p.run(&plan, &Choices::default(), &big(&fx.root), &hooks, quiet()) {
             Ok(_) => {
-                assert!(finished >= 9, "every commit step was tried");
+                assert!(i >= 9, "every commit step was tried");
                 return;
             }
             Err(e) => {
@@ -1173,7 +1172,6 @@ fn io_error_mid_commit_is_finished_by_the_next_run() {
         );
         assert_updated(&fx.root);
         assert_eq!(fs::read_dir(fx.root.join("backups")).unwrap().count(), 1);
-        finished += 1;
     }
     panic!("never got past the commit");
 }

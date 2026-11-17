@@ -269,6 +269,9 @@ pub fn clean_update_dir(root: &Path) {
     }
 }
 
+/// [`rank`] of the launchers (and the per-OS start files).
+pub const RANK_LAUNCHER: u8 = 4;
+
 /// Commit rank: lower goes first. Data files, then engines, then launchers, then the
 /// model manifest, `release.json`, `SHA256SUMS`, and `VERSION` last.
 pub fn rank(path: &str) -> u8 {
@@ -289,10 +292,10 @@ pub fn rank(path: &str) -> u8 {
         "prepstick" | "prepstick.exe" | "Prep_Stick.AppImage" | "VERSION"
     );
     if parts.len() == 1 && (file.ends_with(".exe") || file.ends_with(".sh")) {
-        return 4;
+        return RANK_LAUNCHER;
     }
     if parts[0].ends_with(".app") || (parts[0] == "bin" && launcher_file) {
-        return 4;
+        return RANK_LAUNCHER;
     }
     if parts[0] == "bin" {
         // Other files beside the engines (libraries the engines load).

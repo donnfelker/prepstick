@@ -15,6 +15,7 @@ serde.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true
 chrono.workspace = true
+sha2.workspace = true
 # Terrain-RGB tile encoding (pure Rust, build tool only).
 png = "0.18.1"
 

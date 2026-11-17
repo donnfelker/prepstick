@@ -7,7 +7,9 @@
 //! the previous steps' files from the work folder. See `docs/maps.md`.
 //!
 //! Network access happens here, at build time only (Geofabrik, USGS 3DEP, FEMA,
-//! Natural Earth). The app never downloads anything.
+//! Natural Earth, Protomaps, GeoNames). The app never downloads anything.
+//!
+//! `map-build world` builds the world overview pack instead (see [`world`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +23,7 @@ use serde_json::{Value, json};
 mod osm;
 mod roads;
 mod terrain;
+mod world;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Bbox {
@@ -819,7 +822,7 @@ impl Ctx {
             self.out("region", "json"),
             serde_json::to_vec_pretty(&meta)?,
         )?;
-        std::fs::write(self.cli.out.join("ATTRIBUTION.md"), ATTRIBUTION_MD)?;
+        write_attribution(&self.cli.out)?;
         let total: u64 = sizes.values().sum();
         eprintln!("sizes (bytes): {sizes:?}, total {total}");
         Ok(())
@@ -865,7 +868,56 @@ The offline maps on this stick are built from these sources.
 Map software: MapLibre GL JS (BSD-3-Clause), PMTiles (BSD-3-Clause), Planetiler (Apache 2.0, used to build the tiles).
 ";
 
+/// The credits heading, shared by the regional and world sections.
+const ATTRIBUTION_HEAD: &str = "# Map data credits
+
+The offline maps on this stick are built from these sources.
+
+";
+
+/// `ATTRIBUTION.md` for the packs in `out`: the regional credits when a regional
+/// pack is there, and the world overview credits when it is.
+fn attribution_md(out: &Path) -> anyhow::Result<String> {
+    let mut regional = false;
+    let mut world = None;
+    for e in std::fs::read_dir(out)?.filter_map(Result::ok) {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name == format!("region-{}.json", world::REGION) {
+            world = Some(serde_json::from_slice::<Value>(&std::fs::read(e.path())?)?);
+        } else if name.starts_with("region-") && name.ends_with(".json") {
+            regional = true;
+        }
+    }
+    let mut md = if regional || world.is_none() {
+        ATTRIBUTION_MD.to_string()
+    } else {
+        ATTRIBUTION_HEAD.to_string()
+    };
+    if let Some(meta) = world {
+        if regional {
+            md.push('\n');
+        }
+        md.push_str(&world::attribution_section(&meta));
+    }
+    Ok(md)
+}
+
+fn write_attribution(out: &Path) -> anyhow::Result<()> {
+    let md = attribution_md(out)?;
+    let path = out.join("ATTRIBUTION.md");
+    let part = path.with_extension("part");
+    std::fs::write(&part, md)?;
+    std::fs::rename(&part, &path)?;
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "world") {
+        let mut rest = vec![format!("{} world", args[0])];
+        rest.extend(args.into_iter().skip(2));
+        return world::main(rest);
+    }
     let cli = Cli::parse();
     if cli.region.is_empty()
         || !cli
@@ -926,6 +978,32 @@ mod tests {
         assert!(parse_bbox("10,0,5,1").is_err());
         assert!(b.contains(-82.5, 35.6));
         assert!(!b.contains(-83.5, 35.6));
+    }
+
+    #[test]
+    fn attribution_lists_regional_and_world_credits() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        // Regional only: the same text as before the world map.
+        std::fs::write(d.join("region-buncombe-nc.json"), "{}").unwrap();
+        assert_eq!(attribution_md(d).unwrap(), ATTRIBUTION_MD);
+        std::fs::write(
+            d.join("region-world.json"),
+            r#"{"max_zoom":8,"sources":{"protomaps":{"build":"20261115"}}}"#,
+        )
+        .unwrap();
+        let md = attribution_md(d).unwrap();
+        assert!(md.starts_with(ATTRIBUTION_MD));
+        assert!(md.contains("## World overview") && md.contains("GeoNames"));
+        // World only: no regional sources listed.
+        std::fs::remove_file(d.join("region-buncombe-nc.json")).unwrap();
+        let md = attribution_md(d).unwrap();
+        assert!(md.starts_with(ATTRIBUTION_HEAD) && !md.contains("USGS"));
+        write_attribution(d).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(d.join("ATTRIBUTION.md")).unwrap(),
+            md
+        );
     }
 
     #[test]

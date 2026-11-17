@@ -464,8 +464,9 @@ impl Maps {
     }
 
     /// Place search: matches from the detailed regions first, then from the world
-    /// overview. Within each group the best text match comes first, or the nearest
-    /// to `origin` when one is given (with its straight-line distance in km). Every
+    /// overview. Within each group the best text match comes first; with an `origin`,
+    /// exact names first, then names that start with the query, then the rest, each
+    /// nearest first (with its straight-line distance in km). Every
     /// word must match; when no place in any group matches them all, any word may.
     /// `skip` drops candidates (for example the town measured from).
     pub fn find(
@@ -495,7 +496,13 @@ impl Maps {
                 })
                 .collect();
             if origin.is_some() {
-                v.sort_by(|a, b| a.1.unwrap_or(0.0).total_cmp(&b.1.unwrap_or(0.0)));
+                // A place named exactly so comes before a longer name that starts the
+                // same ("Paris" before "Paris 12e Arrondissement"), then the nearest.
+                v.sort_by(|a, b| {
+                    gazetteer::name_tier(query, &a.0.name)
+                        .cmp(&gazetteer::name_tier(query, &b.0.name))
+                        .then(a.1.unwrap_or(0.0).total_cmp(&b.1.unwrap_or(0.0)))
+                });
             }
             // A town in a detailed region is often in the world list too.
             v.retain(|(p, _)| {
@@ -1025,6 +1032,22 @@ mod tests {
                 120,
                 "Tennessee, United States",
             ),
+            (
+                "Paris 12e Arrondissement",
+                "suburb",
+                48.8350,
+                2.4213,
+                100,
+                "Île-de-France, France",
+            ),
+            (
+                "Seyssinet-Pariset",
+                "town",
+                45.1786,
+                5.6985,
+                110,
+                "Auvergne-Rhône-Alpes, France",
+            ),
         ] {
             g.add_place(name, kind, lat, lon, imp, Some(area)).unwrap();
         }
@@ -1050,7 +1073,7 @@ mod tests {
         let w = maps.regions().iter().find(|r| r.id == "world").unwrap();
         assert!(w.overview);
         assert_eq!(w.schema, SCHEMA_PROTOMAPS);
-        assert_eq!(w.gazetteer.as_ref().unwrap().place_count, 5);
+        assert_eq!(w.gazetteer.as_ref().unwrap().place_count, 7);
         let t = maps.regions().iter().find(|r| r.id == "test").unwrap();
         assert!(!t.overview);
         assert_eq!(t.schema, SCHEMA_PREPSTICK);
@@ -1072,7 +1095,7 @@ mod tests {
         assert_eq!(hits.last().unwrap().name, "Spring Hill");
         assert!(hits.last().unwrap().overview);
         // Bigger towns first among world matches; the area tells them apart.
-        let hits = maps.search("paris", 5).unwrap();
+        let hits = maps.search("paris", 2).unwrap();
         assert_eq!(hits.len(), 2);
         assert_eq!(hits[0].area.as_deref(), Some("Île-de-France, France"));
         assert!(hits.iter().all(|p| p.overview));
@@ -1083,6 +1106,11 @@ mod tests {
         let near = maps.search_near("paris", 35.6, -82.55, 5).unwrap();
         assert!(near[0].0.area.as_deref().unwrap().starts_with("Texas"));
         assert!(near[0].1 < near[1].1);
+        // From Lyon: Paris itself first, before nearer names that only contain it.
+        let near = maps.search_near("paris", 45.75, 4.85, 5).unwrap();
+        assert_eq!(near[0].0.area.as_deref(), Some("Île-de-France, France"));
+        assert_eq!(near[0].0.name, "Paris");
+        assert_eq!(near[2].0.name, "Paris 12e Arrondissement");
         // Kinds the world list does not have stay regional.
         assert!(
             maps.search("hospital", 5)

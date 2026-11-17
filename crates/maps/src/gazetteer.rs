@@ -268,19 +268,23 @@ impl Gazetteer {
     }
 }
 
+/// How well a name matches a query: 0 for the same words, 1 when the name starts
+/// with them, 2 otherwise.
+pub fn name_tier(query: &str, name: &str) -> u8 {
+    let q = tokens(query).join(" ");
+    let n = tokens(name).join(" ");
+    if n == q {
+        0
+    } else if n.starts_with(&q) {
+        1
+    } else {
+        2
+    }
+}
+
 /// Order candidates: exact name, then name prefix, then importance, then BM25.
 pub fn rank(query: &str, mut hits: Vec<(Place, f64)>, limit: usize) -> Vec<Place> {
-    let q = tokens(query).join(" ");
-    let tier = |p: &Place| {
-        let n = tokens(&p.name).join(" ");
-        if n == q {
-            0
-        } else if n.starts_with(&q) {
-            1
-        } else {
-            2
-        }
-    };
+    let tier = |p: &Place| name_tier(query, &p.name);
     hits.sort_by(|(a, sa), (b, sb)| {
         tier(a)
             .cmp(&tier(b))

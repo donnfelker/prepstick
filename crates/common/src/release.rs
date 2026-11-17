@@ -183,7 +183,10 @@ impl Release {
                 }
                 // Compared case-insensitively: exFAT and NTFS fold case.
                 let low = f.path.to_lowercase();
-                if GENERATED_PATHS.iter().any(|g| g.eq_ignore_ascii_case(&f.path)) {
+                if GENERATED_PATHS
+                    .iter()
+                    .any(|g| g.eq_ignore_ascii_case(&f.path))
+                {
                     return bad(format!("{} is written by the launcher", f.path));
                 }
                 if ["data/", ".update/", "backups/"]

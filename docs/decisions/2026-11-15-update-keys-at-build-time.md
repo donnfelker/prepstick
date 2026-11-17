@@ -1,7 +1,7 @@
 # Update keys are embedded at build time; test keys can never ship
 
 - Date: 2026-11-15
-- Status: accepted. `2026-11-16-make-update-keys.md` (proposed) would supersede the last bullet of the Decision once Donn accepts it
+- Status: accepted; last bullet of the Decision superseded by `2026-11-16-make-update-keys.md` (accepted 2026-11-17)
 
 ## Decision
 

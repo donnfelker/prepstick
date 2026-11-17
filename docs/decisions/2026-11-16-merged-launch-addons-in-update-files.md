@@ -1,7 +1,7 @@
 # The merged launch work in update files: book pack, region add-ons, fallback, .fseventsd
 
 - Date: 2026-11-16
-- Status: accepted; its first bullet (the book pack in every release image) is superseded by `2026-11-16-addon-pack-credits-in-own-file.md`. Adds to `2026-11-16-addon-files-built-once.md` (its line on add-on packs after `--`) and `2026-11-16-update-file-components.md`.
+- Status: accepted; its first bullet (the book pack in every release image) is superseded by `2026-11-16-addon-pack-credits-in-own-file.md`, and its opt-in rule for region add-ons by `2026-11-17-every-release-ships-all-maps.md`. Adds to `2026-11-16-addon-files-built-once.md` (its line on add-on packs after `--`) and `2026-11-16-update-file-components.md`.
 
 ## Decision
 

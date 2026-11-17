@@ -28,10 +28,14 @@
 #                    and their files/downloads.json, so an add-on published already under
 #                    the same name is listed again, not built again (keep those folders).
 #   --region-addons DIR
-#                    map region add-ons to pack (map-build extract-region output, such
-#                    as tools/map-build/out/addons/maps), passed to make-stick.sh when it
-#                    builds the image (repeatable). With --image, the image's maps/ must
-#                    hold them already (make-stick.sh --region-addons).
+#                    map region add-ons to pack (map-build extract-region output), passed
+#                    to make-stick.sh when it builds the image (repeatable). Default:
+#                    tools/map-build/out/addons/maps. Every region in
+#                    tools/map-build/regions.json must be there (or, with --image, in the
+#                    image's maps/), so a release ships all the maps; build a missing one
+#                    with map-build extract-region <id>.
+#   --no-region-addons
+#                    build without the map region add-ons (pilot files only)
 #   --keys DIR       folder holding signing.keys and launcher.keys
 #                    (default: $PREPSTICK_KEYS_DIR, else ~/.prepstick-keys)
 #   --addon ID       build only this add-on (repeatable; default: every add-on in the image)
@@ -62,13 +66,14 @@ VERSION="$1"; shift
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must look like 1.7.0"
 
 IMAGE=""; OUT=""; WITH_BOOKS=""; KEYS="${PREPSTICK_KEYS_DIR:-$HOME/.prepstick-keys}"
-TOOL_ARGS=(); STICK_ARGS=(); REGION_ARGS=(); PACK_ARGS=(--include-pack wikipedia-full)
+NO_REGIONS=""; TOOL_ARGS=(); STICK_ARGS=(); REGION_ARGS=(); PACK_ARGS=(--include-pack wikipedia-full)
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --image) IMAGE="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
     --keys) KEYS="$2"; shift 2 ;;
     --region-addons) REGION_ARGS+=("$1" "$2"); shift 2 ;;
+    --no-region-addons) NO_REGIONS=1; shift ;;
     --with-books) PACK_ARGS+=(--include-pack self-reliance); WITH_BOOKS=1; shift ;;
     --addon|--required|--allow-missing-addon|--rebuild-addon) TOOL_ARGS+=("$1" "$2"); shift 2 ;;
     --no-addons|--allow-unvetted-models|--allow-unvetted-vision) TOOL_ARGS+=("$1"); shift ;;
@@ -83,6 +88,30 @@ for v in CI GITHUB_ACTIONS; do
 done
 [[ -f "$KEYS/signing.keys" && -f "$KEYS/launcher.keys" ]] \
   || die "no signing.keys and launcher.keys in $KEYS (docs/update-keys-runbook.md, \"Making the keys\")"
+
+# Every catalog region must reach the release (all maps by default).
+missing_regions() {
+  local id
+  for id in $(jq -r '.regions[].id' "$ROOT/tools/map-build/regions.json"); do
+    local d hit=""
+    for d in "$@"; do [[ ! -f "$d/region-$id.json" ]] || hit=1; done
+    [[ -n "$hit" ]] || echo "$id"
+  done
+}
+if [[ -n "$NO_REGIONS" ]]; then
+  [[ ${#REGION_ARGS[@]} -eq 0 ]] || die "--no-region-addons and --region-addons together"
+  log "warning: no map region add-ons (--no-region-addons): pilot files only, never a release you publish"
+else
+  if [[ -z "$IMAGE" ]]; then
+    [[ ${#REGION_ARGS[@]} -gt 0 ]] || REGION_ARGS=(--region-addons "$ROOT/tools/map-build/out/addons/maps")
+    dirs=(); for ((i = 1; i < ${#REGION_ARGS[@]}; i += 2)); do dirs+=("${REGION_ARGS[i]}"); done
+    for d in "${dirs[@]}"; do [[ -d "$d" ]] || die "no map region add-ons in $d (build them with map-build extract-region <id>, or pass --no-region-addons)"; done
+  else
+    dirs=("$IMAGE/maps")
+  fi
+  missing="$(missing_regions "${dirs[@]}" | tr '\n' ' ')"
+  [[ -z "$missing" ]] || die "map regions missing from ${dirs[*]}: $missing(build each with map-build extract-region <id>, or pass --no-region-addons)"
+fi
 
 [[ -n "$OUT" ]] || OUT="$HOME/prepstick-updates/$VERSION"
 [[ ! -e "$OUT" || -z "$(ls -A "$OUT" 2>/dev/null)" ]] || die "$OUT is not empty; pick a new --out"

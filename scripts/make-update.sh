@@ -9,16 +9,23 @@
 #
 # Options:
 #   --image DIR      a stick image already built for VERSION (make-stick.sh --out DIR).
-#                    Without it, the image is built with make-stick.sh --require-all and
-#                    the make-stick options given after --.
+#                    It must hold every add-on that earlier releases shipped, so their
+#                    pack credits stay in library/LICENSES.md. Without it, the image is
+#                    built with make-stick.sh --require-all --include-pack wikipedia-full
+#                    (add --include-pack for other add-on packs, such as self-reliance,
+#                    after --) and the make-stick options given after --.
 #   --out DIR        output folder (default: ~/prepstick-updates/VERSION). Earlier
-#                    releases' release.json in its parent folder are read, so files they
-#                    shipped that this release dropped are removed by the update.
+#                    releases' folders beside it are read: their release.json, so files
+#                    they shipped that this release dropped are removed by the update,
+#                    and their files/downloads.json, so an add-on published already under
+#                    the same name is listed again, not built again (keep those folders).
 #   --keys DIR       folder holding signing.keys and launcher.keys
 #                    (default: $PREPSTICK_KEYS_DIR, else ~/.prepstick-keys)
 #   --addon ID       build only this add-on (repeatable; default: every add-on in the image)
 #   --no-addons      build the full file only
 #   --required ID    put an optional component in the full file (repeatable)
+#   --allow-missing-addon ID
+#                    build although the image lacks this add-on (repeatable)
 #   --allow-unvetted-models, --allow-unvetted-vision
 #                    pack models or projectors that have not passed evals/gate.json
 #                    (pilot files only, never a file you publish)
@@ -34,7 +41,7 @@ ROOT="$(cd "$HERE/.." && pwd)"
 die() { echo "error: $*" >&2; exit 1; }
 log() { echo "$*" >&2; }
 
-[[ $# -ge 1 && "$1" != -* ]] || { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[[ $# -ge 1 && "$1" != -* ]] || { sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 2; }
 VERSION="$1"; shift
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION must look like 1.7.0"
 
@@ -45,10 +52,10 @@ while [[ $# -gt 0 ]]; do
     --image) IMAGE="$2"; shift 2 ;;
     --out) OUT="$2"; shift 2 ;;
     --keys) KEYS="$2"; shift 2 ;;
-    --addon|--required) TOOL_ARGS+=("$1" "$2"); shift 2 ;;
+    --addon|--required|--allow-missing-addon) TOOL_ARGS+=("$1" "$2"); shift 2 ;;
     --no-addons|--allow-unvetted-models|--allow-unvetted-vision) TOOL_ARGS+=("$1"); shift ;;
     --) shift; STICK_ARGS=("$@"); break ;;
-    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option: $1 (try --help)" ;;
   esac
 done
@@ -70,8 +77,9 @@ TOOL="$ROOT/target/release/make-update"
 
 if [[ -z "$IMAGE" ]]; then
   IMAGE="$OUT/.image"
-  log "== stick image (make-stick.sh --require-all)"
+  log "== stick image (make-stick.sh --require-all --include-pack wikipedia-full)"
   "$HERE/make-stick.sh" --out "$IMAGE" --require-all --version "$VERSION" \
+    --include-pack wikipedia-full \
     --make-update "$TOOL" ${STICK_ARGS[@]+"${STICK_ARGS[@]}"}
 else
   [[ ${#STICK_ARGS[@]} -eq 0 ]] || die "make-stick options after -- need no --image"
@@ -81,11 +89,13 @@ else
   "$HERE/stick-sums.sh" --check "$IMAGE"
 fi
 
-# Earlier releases' release.json beside this one (~/prepstick-updates/<version>/release.json).
+# Earlier releases beside this one: ~/prepstick-updates/<version>/release.json, and
+# <version>/files/downloads.json for the add-ons they published.
 PREVIOUS=()
 for r in "$(dirname "$OUT")"/*/release.json; do
   [[ -f "$r" && "$(dirname "$r")" != "$OUT" ]] || continue
   PREVIOUS+=(--previous "$r")
+  [[ ! -f "$(dirname "$r")/files/downloads.json" ]] || PREVIOUS+=(--published "$(dirname "$r")/files")
 done
 
 log "== update files -> $OUT/files"

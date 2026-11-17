@@ -11,13 +11,13 @@ use prepstick_common::release::{RELEASE_FILE, Release};
 use prepstick_update::builder::{BuildOptions, Entry, LauncherSource, build_update_entries};
 use prepstick_update::format::{DEFAULT_CHUNK_SIZE, EXTENSION, Header};
 use prepstick_update::{Kind, UpdateFile};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::keys::BuildKeys;
 
 /// One built file, as the download page lists it (`downloads.json`).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Built {
     /// File name, `PrepStick-1.7.0.prepstick-update`.
     pub file: String,
@@ -128,24 +128,32 @@ pub fn build_one(job: &Job) -> Result<Header> {
 /// match the header, `release.json` is the one built, and every release file in the body
 /// has its listed size and SHA-256 (the image did not change while it was packed).
 pub fn check_built(file: &Path, release: &Release, keys: &BuildKeys) -> Result<()> {
+    check_keys(file, keys)?;
+    check_body(file, release, keys)
+}
+
+/// Every signing key verifies `file` and every launcher key opens it.
+pub fn check_keys(file: &Path, keys: &BuildKeys) -> Result<()> {
     for s in 0..keys.signing.len() {
         let k = keys.reader(s, 0);
         UpdateFile::open(file)?
             .verify(&k)
             .with_context(|| format!("signature by {} does not verify", keys.signing[s].0))?;
     }
-    let mut verified = None;
     for l in 0..keys.launcher.len() {
         let k = keys.reader(0, l);
-        let v = UpdateFile::open(file)?.verify(&k)?;
-        let key = v
+        UpdateFile::open(file)?
+            .verify(&k)?
             .unwrap_key(&k)
             .with_context(|| format!("launcher key {} can't open it", keys.launcher[l].0))?;
-        if verified.is_none() {
-            verified = Some((v, key));
-        }
     }
-    let (v, key) = verified.context("no launcher key")?;
+    Ok(())
+}
+
+fn check_body(file: &Path, release: &Release, keys: &BuildKeys) -> Result<()> {
+    let k = keys.reader(0, 0);
+    let v = UpdateFile::open(file)?.verify(&k)?;
+    let key = v.unwrap_key(&k)?;
     let header = v.header().clone();
     let launchers: BTreeMap<&str, (&str, u64)> = header
         .launchers
@@ -234,6 +242,20 @@ pub fn describe(file: &Path, release: &Release, released: &str) -> Result<Built>
         content_bytes: release.total_bytes(),
         min_stick_bytes: release.min_stick_bytes,
     })
+}
+
+/// The files an earlier release published: `dir/downloads.json`, by file name.
+pub fn read_listing(dir: &Path) -> Result<BTreeMap<String, Built>> {
+    #[derive(Deserialize)]
+    struct Listing {
+        files: Vec<Built>,
+    }
+    let p = dir.join("downloads.json");
+    let l: Listing = serde_json::from_slice(
+        &fs::read(&p).with_context(|| format!("cannot read {}", p.display()))?,
+    )
+    .with_context(|| format!("{} is not a downloads.json", p.display()))?;
+    Ok(l.files.into_iter().map(|b| (b.file.clone(), b)).collect())
 }
 
 /// Write `downloads.json` and `SHA256SUMS` for the built files into `dir`.

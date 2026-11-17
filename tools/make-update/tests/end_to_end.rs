@@ -754,6 +754,89 @@ fn refuses_unsafe_builds() {
 }
 
 #[test]
+fn reuses_published_addons_and_refuses_missing_ones() {
+    let fx = Fx::new();
+    let first = fx.p("1.0.9");
+    ok(&build_args(&fx, &first, &["--addon", "map-nc"]));
+    let nc = "PrepStick-addon-map-nc-2026-11-20.prepstick-update";
+    let listing = |dir: &Path| -> serde_json::Value {
+        serde_json::from_slice(&fs::read(dir.join("downloads.json")).unwrap()).unwrap()
+    };
+    let entry = |dir: &Path| {
+        listing(dir)["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["file"] == nc)
+            .cloned()
+            .unwrap()
+    };
+
+    // The next build lists the published add-on and does not build it again.
+    let second = fx.p("1.1.0");
+    let pubd = first.display().to_string();
+    ok(&build_args(
+        &fx,
+        &second,
+        &["--addon", "map-nc", "--published", &pubd],
+    ));
+    assert!(!second.join(nc).exists(), "not built again");
+    assert_eq!(entry(&second), entry(&first));
+    let sums = fs::read_to_string(second.join("SHA256SUMS")).unwrap();
+    assert!(
+        sums.contains(&format!(
+            "{}  {nc}",
+            entry(&first)["sha256"].as_str().unwrap()
+        )),
+        "{sums}"
+    );
+
+    // A published file that changed on disk, or is gone, is refused.
+    let saved = fs::read(first.join(nc)).unwrap();
+    fs::write(first.join(nc), b"not the published file").unwrap();
+    let e = fails(&build_args(
+        &fx,
+        &fx.p("o2"),
+        &["--addon", "map-nc", "--published", &pubd],
+    ));
+    assert!(e.contains("published SHA-256"), "{e}");
+    fs::remove_file(first.join(nc)).unwrap();
+    let e = fails(&build_args(
+        &fx,
+        &fx.p("o3"),
+        &["--addon", "map-nc", "--published", &pubd],
+    ));
+    assert!(e.contains("keep each release's files folder"), "{e}");
+    fs::write(first.join(nc), saved).unwrap();
+
+    // An add-on that history.json names must be in the image.
+    let history = fx.p("history.json");
+    fs::write(
+        &history,
+        r#"{"addons": {"pack-self-reliance": {"versions": ["2026-11-16"]}}}"#,
+    )
+    .unwrap();
+    let h = history.display().to_string();
+    let e = fails(&build_args(
+        &fx,
+        &fx.p("o4"),
+        &["--no-addons", "--history", &h],
+    ));
+    assert!(e.contains("pack-self-reliance"), "{e}");
+    ok(&build_args(
+        &fx,
+        &fx.p("o5"),
+        &[
+            "--no-addons",
+            "--history",
+            &h,
+            "--allow-missing-addon",
+            "pack-self-reliance",
+        ],
+    ));
+}
+
+#[test]
 fn inspect_prints_the_header_without_keys() {
     let fx = Fx::new();
     let out = fx.p("out");

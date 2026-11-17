@@ -124,6 +124,16 @@ struct BuildArgs {
     /// Build no full file (add-ons only).
     #[arg(long)]
     no_full: bool,
+    /// An earlier release's output folder (its downloads.json and files). An add-on whose
+    /// file name it lists is not built again: the published file is checked against the
+    /// keys and its listed SHA-256, and its entry goes in this release's listing
+    /// (repeatable). Published files are never replaced (docs/download-page.md).
+    #[arg(long = "published", value_name = "DIR")]
+    published: Vec<PathBuf>,
+    /// Build even when an add-on that earlier releases or history.json name is not in
+    /// the image (repeatable). Its pack credits in library/LICENSES.md would be lost.
+    #[arg(long = "allow-missing-addon", value_name = "ID")]
+    allow_missing_addons: Vec<String>,
     /// Allow a full file without launchers for all four platforms (test images).
     #[arg(long)]
     allow_missing_launchers: bool,
@@ -472,6 +482,33 @@ fn build(a: &BuildArgs) -> Result<Vec<pack::Built>> {
     if a.no_full && addons.is_empty() {
         bail!("nothing to build (--no-full and no add-ons)");
     }
+    // Every add-on owners may have must be in the image: a full update writes
+    // library/LICENSES.md for the image's packs, so a missing pack loses its credits.
+    let named: BTreeSet<&str> = previous
+        .iter()
+        .flat_map(|r| r.addons.iter().map(|x| x.component.as_str()))
+        .chain(history.addons.keys().map(String::as_str))
+        .collect();
+    let missing: Vec<&str> = named
+        .into_iter()
+        .filter(|id| image.component(id).is_none())
+        .filter(|id| !a.allow_missing_addons.iter().any(|x| x == id))
+        .collect();
+    if !missing.is_empty() {
+        bail!(
+            "the image does not hold add-on(s) {} that earlier releases or history.json \
+             name. Build the image with them (make-stick.sh --include-pack ...), or pass \
+             --allow-missing-addon ID",
+            missing.join(", ")
+        );
+    }
+    // Add-ons an earlier release published under the same name.
+    let mut published: BTreeMap<String, (PathBuf, pack::Built)> = BTreeMap::new();
+    for dir in &a.published {
+        for (name, b) in pack::read_listing(dir)? {
+            published.entry(name).or_insert((dir.join(&b.file), b));
+        }
+    }
     check_out_dir(&a.out)?;
 
     // Hash what goes in: the required components (always, for release.json) and the
@@ -537,7 +574,14 @@ fn build(a: &BuildArgs) -> Result<Vec<pack::Built>> {
             addon_min_stick(full.min_stick_bytes, &comp),
         )?;
         let v = comp.version.as_deref().expect("checked");
-        let out = a.out.join(format!("{}.{EXTENSION}", addon_name(id, v)));
+        let name = format!("{}.{EXTENSION}", addon_name(id, v));
+        if let Some((file, b)) = published.get(&name) {
+            eprintln!("-- {name}: published already, checking {}", file.display());
+            reuse_published(file, b, &r, &keys)?;
+            built.push(b.clone());
+            continue;
+        }
+        let out = a.out.join(&name);
         eprintln!("-- {} ({} of files)", out.display(), gb(r.total_bytes()));
         pack::build_one(&pack::Job {
             release: &r,
@@ -562,6 +606,41 @@ fn build(a: &BuildArgs) -> Result<Vec<pack::Built>> {
         keys.launcher.len()
     );
     Ok(built)
+}
+
+/// A published add-on may go in this release's listing when it is the same add-on (kind,
+/// component, version, size of its files), the file on disk is the one listed, and the
+/// current keys verify and open it (keys rotated since need a new build: the runbook).
+fn reuse_published(file: &Path, b: &pack::Built, r: &Release, keys: &BuildKeys) -> Result<()> {
+    let c = &r.components[0];
+    if b.kind != "addon"
+        || b.component.as_deref() != Some(c.id.as_str())
+        || b.component_version != c.version
+        || b.content_bytes != r.total_bytes()
+    {
+        bail!(
+            "{} is published with other content than this image's {}. Give the add-on a \
+             new version (published files are never replaced)",
+            b.file,
+            c.id
+        );
+    }
+    if !file.is_file() {
+        bail!(
+            "{} is listed as published but not in {}; keep each release's files folder",
+            b.file,
+            file.parent().unwrap_or(file).display()
+        );
+    }
+    if pack::file_sha256(file)? != b.sha256 {
+        bail!("{} does not match its published SHA-256", file.display());
+    }
+    pack::check_keys(file, keys).with_context(|| {
+        format!(
+            "{} was built with other keys. See docs/update-keys-runbook.md (rotating keys)",
+            b.file
+        )
+    })
 }
 
 /// Where a `make-update addon` file may go: a map region's files or a library pack's.

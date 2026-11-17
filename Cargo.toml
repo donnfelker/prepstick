@@ -11,6 +11,7 @@ members = [
     "tools/library-build",
     "tools/map-build",
     "tools/eval",
+    "tools/make-update",
 ]
 
 [workspace.package]

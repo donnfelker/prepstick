@@ -8,6 +8,7 @@
 #   start-linux.sh              Linux launcher (copies to ~/.cache/prepstick/, then runs)
 #   README.txt
 #   VERSION                     stick version, then the build date (YYYY-MM-DD, UTC)
+#   release.json                every component on the stick with its files (make-update)
 #   bin/windows-x64/engine-*/   llama-server.exe + DLLs + VC++ runtime DLLs (app-local)
 #                               engine-speech/: whisper-server.exe (voice input) + VCOMP140.DLL
 #   bin/linux-x64/              prepstick, VERSION, Prep_Stick.AppImage, engine-*/ (+ libgomp)
@@ -82,6 +83,10 @@
 #                            "vision" section of FILE). Separate from --allow-unvetted-models:
 #                            without it a kept model ships with photo input turned off.
 #   --no-sums                do not write SHA256SUMS
+#   --make-update PATH       make-update binary that writes the stick's release.json (every
+#                            component on the stick, so updates know its add-ons)
+#                            (default: target/release/make-update; skipped with a warning
+#                            when it is not built: cargo build --release -p make-update)
 #   --force                  replace DIR if it already holds a stick image
 # Disk image (macOS only):
 #   --exfat-image FILE       also write FILE (.dmg, read/write UDIF, MBR, one exFAT partition
@@ -101,6 +106,7 @@ LIBRARY=""; MAPS=""; VERSION=""; EXFAT_IMAGE=""; FALLBACK=""; NO_FALLBACK=0
 LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0; REQUIRE_ALL=0
 GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0; ALLOW_UNVETTED_VISION=0
 INCLUDE_PACKS=(); LIBRARY_BUILD="$ROOT/target/release/library-build"
+MAKE_UPDATE="$ROOT/target/release/make-update"
 # Packs left off a stick unless --include-pack names them.
 DEFAULT_EXCLUDED_PACKS=(medlineplus wikipedia-full)
 # Packs whose vectors cover each article's lead passage only
@@ -122,6 +128,7 @@ while [[ $# -gt 0 ]]; do
     --library) LIBRARY="$2"; shift 2 ;;
     --include-pack) INCLUDE_PACKS+=("$2"); shift 2 ;;
     --library-build) LIBRARY_BUILD="$2"; shift 2 ;;
+    --make-update) MAKE_UPDATE="$2"; shift 2 ;;
     --maps) MAPS="$2"; shift 2 ;;
     --fallback) FALLBACK="$2"; shift 2 ;;
     --no-fallback) NO_FALLBACK=1; shift ;;
@@ -654,6 +661,18 @@ find "$OUT" \( -name '._*' -o -name '.DS_Store' \) -delete
 if [[ "$HOST_OS" == Darwin ]]; then
   xattr -cr "$OUT" 2>/dev/null || true
   [[ ! -d "$OUT/Prep Stick.app" ]] || codesign --verify --strict "$OUT/Prep Stick.app" || die "app signature broke after cleanup"
+fi
+
+# ---- release.json ----
+# The stick's own release.json (docs/update-file-format.md): every component on the stick,
+# required and add-on, so the first update knows which add-ons this stick holds.
+if [[ -x "$MAKE_UPDATE" ]]; then
+  log "-- release.json"
+  "$MAKE_UPDATE" stick-release --image "$OUT" --history "$PKG/update/history.json" >&2
+elif [[ "$REQUIRE_ALL" == 1 ]]; then
+  die "no make-update at $MAKE_UPDATE; a release image needs release.json (cargo build --release -p make-update)"
+else
+  log "-- release.json: skipped, no make-update at $MAKE_UPDATE (cargo build --release -p make-update)"
 fi
 
 if [[ "$SUMS" == 1 ]]; then

@@ -198,6 +198,30 @@ impl Manifest {
             .iter()
             .filter(move |m| host_tier.can_run(m.tier))
     }
+
+    /// Drop the chat models an add-on brings (the Large model) when that add-on is not on
+    /// this stick: the model's file is missing and no component of the stick's
+    /// `release.json` lists it. A missing file that `release.json` does list stays, so
+    /// the launcher still says the stick needs repair. Returns the ids dropped.
+    /// `docs/decisions/2026-11-16-update-file-components.md`.
+    pub fn drop_models_not_installed(
+        &mut self,
+        release: &crate::release::Release,
+        models_dir: &Path,
+    ) -> Vec<String> {
+        let listed: std::collections::BTreeSet<&str> =
+            release.files().map(|(_, f)| f.path.as_str()).collect();
+        let mut dropped = Vec::new();
+        self.models.retain(|m| {
+            let path = format!("models/{}", m.file);
+            let keep = listed.contains(path.as_str()) || models_dir.join(&m.file).exists();
+            if !keep {
+                dropped.push(m.id.clone());
+            }
+            keep
+        });
+        dropped
+    }
 }
 
 #[cfg(test)]
@@ -217,6 +241,53 @@ mod tests {
             small_model_notice: false,
             mmproj: None,
         }
+    }
+
+    #[test]
+    fn drops_models_whose_add_on_is_not_installed() {
+        use crate::release::{Component, Release, ReleaseFile};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("small.gguf"), b"x").unwrap();
+        let mut m = Manifest {
+            version: 1,
+            repair_url: String::new(),
+            models: vec![
+                entry("small", Tier::Standard),
+                entry("large", Tier::Large),
+                entry("damaged", Tier::Large),
+            ],
+            embedding: None,
+            speech: None,
+        };
+        let file = |p: &str| ReleaseFile {
+            path: p.into(),
+            sha256: "a".repeat(64),
+            bytes: 1,
+        };
+        let release = Release {
+            schema: 1,
+            kind: "full".into(),
+            version: "1.0.0".into(),
+            built: "2026-12-01".into(),
+            min_stick_bytes: 1,
+            components: vec![Component {
+                id: "model-standard".into(),
+                required: true,
+                title: None,
+                version: None,
+                files: vec![file("models/small.gguf"), file("models/damaged.gguf")],
+            }],
+            remove: vec![],
+            model_replacements: Default::default(),
+            addons: vec![],
+            filesystem_features: vec![],
+            extra: Default::default(),
+        };
+        // `large` is missing and listed nowhere: its add-on is not on the stick.
+        // `damaged` is missing but listed: kept, so the launcher reports it.
+        assert_eq!(m.drop_models_not_installed(&release, dir.path()), ["large"]);
+        let ids: Vec<&str> = m.models.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["small", "damaged"]);
     }
 
     #[test]

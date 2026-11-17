@@ -32,7 +32,7 @@ The server agent implements this; the UI agent builds against it. Change it only
   "host": { "os": "macos", "arch": "aarch64", "cpu_brand": "...", "total_ram_bytes": 0, "unified_memory": true, "gpus": [], "cpu_features": {"avx2": false, "neon": true}, "os_version": null },
   "host_tier": "standard",
   "active_model": { "id": "...", "display_name": "...", "tier": "standard", "small_model_notice": true, "license": "Apache-2.0", "size_bytes": 0, "file": "...", "sha256": "...", "context_length": 8192 },
-  "models": [ /* ModelEntry for every model the host can run */ ],
+  "models": [ /* ModelEntry for every model the host can run whose file is on the stick. A model from an add-on that is not installed (no file, and not listed in the stick's release.json) is left out, and /api/models/switch and PUT /api/settings refuse its id: docs/decisions/2026-11-16-update-file-components.md */ ],
   "library": { "packs": [ { "id": "essentials", "name": "Essentials", "date": "2026-11-01", "article_count": 0 } ], "available": true, "error": null, "search": { "mode": "hybrid", "embedding_model": "bge-small-en-v1.5-q8_0", "library_vectors": 479238 } },
   "profile_warning": null,
   "stick": { "version": "1.0.0", "built": "2026-11-15" },

@@ -590,7 +590,19 @@ pub async fn run_with(cli: Cli, mut opts: StartOptions) -> anyhow::Result<()> {
     );
 
     let manifest = match Manifest::load(&paths.manifest()) {
-        Ok(m) => Some(m),
+        Ok(mut m) => {
+            // A model from an add-on that is not on this stick (the Large model) is not
+            // offered; the stick's release.json says which files it should hold.
+            if let Some(r) = std::fs::read(paths.release_file())
+                .ok()
+                .and_then(|b| prepstick_common::release::Release::parse(&b).ok())
+            {
+                for id in m.drop_models_not_installed(&r, &paths.models()) {
+                    tracing::info!(model = id, "model not on this stick (add-on not installed)");
+                }
+            }
+            Some(m)
+        }
         Err(e) => {
             tracing::error!("{e}");
             None

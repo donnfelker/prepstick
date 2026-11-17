@@ -1,15 +1,17 @@
-//! TEST ONLY, never ship. Builds update files so the reader is tested end to end.
+//! Builds update files. Never in the launcher that ships.
 //!
-//! Exists only with `cfg(test)` or the `builder` feature; the launcher on the stick never
-//! enables it. Real update files are built by `scripts/make-update.sh` (U3) with Donn's
-//! keys on his own computer.
+//! Exists only with `cfg(test)` or the `builder` feature. The reader's tests use it, and
+//! so does `tools/make-update` (`scripts/make-update.sh`), which builds real update files
+//! with Donn's keys on his own computer. The launcher on the stick never enables the
+//! feature (release builds are `cargo build -p prepstick-launcher`).
 //!
-//! Streams: the tar goes to a temp file, the body is encrypted chunk by chunk into a
-//! second temp file, then the header, signatures and body are written out. No step holds
-//! more than one chunk in memory.
+//! Streams: the tar is written straight into the chunk sealer, which encrypts one chunk
+//! at a time into a temp file beside `out`; then the header, signatures and body are
+//! written out. No step holds more than one chunk in memory, and the only extra disk
+//! space is the encrypted body (about the size of the update file).
 
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -18,6 +20,9 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
+
+/// The Ed25519 signing key type the builder takes, for tools that load keys from files.
+pub use ed25519_dalek::SigningKey as Ed25519SigningKey;
 
 use crate::format::{
     DEFAULT_CHUNK_SIZE, FORMAT_VERSION, Header, KEY_LEN, Kind, LauncherEntry, MAGIC, NONCE_LEN,
@@ -30,6 +35,14 @@ pub struct LauncherSource {
     pub platform: String,
     /// File name inside `launcher/<platform>/`, e.g. `prepstick` or `prepstick.exe`.
     pub name: String,
+    pub source: PathBuf,
+}
+
+/// A release file to put in the body after the launchers: `source` on disk, stored at
+/// `path` (`/` separated, relative to the stick root, or `release.json`).
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub path: String,
     pub source: PathBuf,
 }
 
@@ -127,81 +140,165 @@ fn random<const N: usize>() -> [u8; N] {
     b
 }
 
+/// Encrypts what is written to it in chunks of `chunk` bytes, as format 1 lays them out.
+/// A full chunk is sealed only when more bytes arrive, so the last chunk is known when
+/// [`Sealer::finish`] runs (it carries the last-chunk flag).
+struct Sealer<W: Write> {
+    cipher: XChaCha20Poly1305,
+    prefix: [u8; NONCE_PREFIX_LEN],
+    chunk: usize,
+    buf: Vec<u8>,
+    index: u64,
+    out: W,
+    hash: Sha256,
+    body_bytes: u64,
+    plain_bytes: u64,
+}
+
+impl<W: Write> Sealer<W> {
+    fn new(key: &[u8; KEY_LEN], prefix: [u8; NONCE_PREFIX_LEN], chunk: usize, out: W) -> Self {
+        Self {
+            cipher: XChaCha20Poly1305::new_from_slice(key).expect("32-byte key"),
+            prefix,
+            chunk,
+            buf: Vec::with_capacity(chunk),
+            index: 0,
+            out,
+            hash: Sha256::new(),
+            body_bytes: 0,
+            plain_bytes: 0,
+        }
+    }
+
+    fn seal(&mut self, last: bool) -> io::Result<()> {
+        let sealed = self
+            .cipher
+            .encrypt(
+                &chunk_nonce(&self.prefix, self.index),
+                Payload {
+                    msg: &self.buf,
+                    aad: &chunk_aad(self.index, last),
+                },
+            )
+            .expect("encryption");
+        self.hash.update(&sealed);
+        self.body_bytes += sealed.len() as u64;
+        self.out.write_all(&sealed)?;
+        self.index += 1;
+        self.buf.clear();
+        Ok(())
+    }
+
+    /// Seal the last chunk (one empty chunk for an empty body). Returns the writer, the
+    /// body's SHA-256, `body_bytes` and `plain_bytes`.
+    fn finish(mut self) -> io::Result<(W, [u8; 32], u64, u64)> {
+        self.seal(true)?;
+        self.out.flush()?;
+        Ok((
+            self.out,
+            self.hash.finalize().into(),
+            self.body_bytes,
+            self.plain_bytes,
+        ))
+    }
+}
+
+impl<W: Write> Write for Sealer<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let mut rest = data;
+        while !rest.is_empty() {
+            if self.buf.len() == self.chunk {
+                self.seal(false)?;
+            }
+            let take = (self.chunk - self.buf.len()).min(rest.len());
+            self.buf.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+        }
+        self.plain_bytes += data.len() as u64;
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        // A partial chunk is sealed only by `finish`.
+        Ok(())
+    }
+}
+
 /// Build `out` from the files under `src` (relative paths kept; `release.json`, if any,
 /// goes right after the launchers). Returns the header written.
 pub fn build_update(src: &Path, opts: &BuildOptions, out: &Path) -> io::Result<Header> {
-    let tar_path = out.with_extension("tar.tmp");
-    let body_path = out.with_extension("body.tmp");
-
-    // 1. The plain tar: launchers, release.json, then the files.
-    let mut launchers = Vec::new();
-    {
-        let mut tar = tar::Builder::new(BufWriter::new(File::create(&tar_path)?));
-        for l in &opts.launchers {
-            let path = format!("launcher/{}/{}", l.platform, l.name);
-            let (sha, bytes) = sha256_file(&l.source)?;
-            append(&mut tar, &l.source, &path)?;
-            launchers.push(LauncherEntry {
-                platform: l.platform.clone(),
-                path,
-                bytes,
-                sha256: opts.launcher_sha256_override.clone().unwrap_or(sha),
-            });
-        }
-        let release = src.join("release.json");
-        if release.is_file() {
-            append(&mut tar, &release, "release.json")?;
-        }
-        for f in files_under(src)? {
-            if f == release {
-                continue;
-            }
-            let rel = f
-                .strip_prefix(src)
-                .expect("under src")
-                .to_string_lossy()
-                .replace('\\', "/");
-            append(&mut tar, &f, &rel)?;
-        }
-        tar.into_inner()?.flush()?;
+    let release = src.join("release.json");
+    let mut entries = Vec::new();
+    if release.is_file() {
+        entries.push(Entry {
+            path: "release.json".into(),
+            source: release.clone(),
+        });
     }
-    let plain_bytes = std::fs::metadata(&tar_path)?.len();
+    for f in files_under(src)? {
+        if f == release {
+            continue;
+        }
+        let rel = f
+            .strip_prefix(src)
+            .expect("under src")
+            .to_string_lossy()
+            .replace('\\', "/");
+        entries.push(Entry {
+            path: rel,
+            source: f,
+        });
+    }
+    build_update_entries(&entries, opts, out)
+}
 
-    // 2. Encrypt in chunks, hashing the ciphertext.
+/// Build `out` with the launchers in `opts`, then `entries` in the order given. Returns
+/// the header written. The caller puts `release.json` first among `entries`.
+pub fn build_update_entries(
+    entries: &[Entry],
+    opts: &BuildOptions,
+    out: &Path,
+) -> io::Result<Header> {
+    let body_path = out.with_extension("body.tmp");
+    let result = build_inner(entries, opts, out, &body_path);
+    // The encrypted body is copied into `out`; never leave it behind, even on an error.
+    let _ = std::fs::remove_file(&body_path);
+    result
+}
+
+fn build_inner(
+    entries: &[Entry],
+    opts: &BuildOptions,
+    out: &Path,
+    body_path: &Path,
+) -> io::Result<Header> {
+    // 1 and 2. The plain tar (launchers, then the entries), encrypted in chunks as it is
+    // written, hashing the ciphertext.
     let content_key: [u8; KEY_LEN] = random();
     let prefix: [u8; NONCE_PREFIX_LEN] = random();
-    let cipher = XChaCha20Poly1305::new_from_slice(&content_key).expect("32-byte key");
-    let chunk = opts.chunk_size as usize;
-    let chunk_count = plain_bytes.div_ceil(chunk as u64).max(1);
-    let mut body_hash = Sha256::new();
-    let mut body_bytes = 0u64;
-    {
-        let mut input = BufReader::new(File::open(&tar_path)?);
-        let mut output = BufWriter::new(File::create(&body_path)?);
-        let mut buf = vec![0u8; chunk];
-        for index in 0..chunk_count {
-            let want = if index + 1 == chunk_count {
-                (plain_bytes - index * chunk as u64) as usize
-            } else {
-                chunk
-            };
-            input.read_exact(&mut buf[..want])?;
-            let sealed = cipher
-                .encrypt(
-                    &chunk_nonce(&prefix, index),
-                    Payload {
-                        msg: &buf[..want],
-                        aad: &chunk_aad(index, index + 1 == chunk_count),
-                    },
-                )
-                .expect("encryption");
-            body_hash.update(&sealed);
-            body_bytes += sealed.len() as u64;
-            output.write_all(&sealed)?;
-        }
-        output.flush()?;
+    let sealer = Sealer::new(
+        &content_key,
+        prefix,
+        opts.chunk_size as usize,
+        BufWriter::new(File::create(body_path)?),
+    );
+    let mut tar = tar::Builder::new(sealer);
+    let mut launchers = Vec::new();
+    for l in &opts.launchers {
+        let path = format!("launcher/{}/{}", l.platform, l.name);
+        let (sha, bytes) = sha256_file(&l.source)?;
+        append(&mut tar, &l.source, &path)?;
+        launchers.push(LauncherEntry {
+            platform: l.platform.clone(),
+            path,
+            bytes,
+            sha256: opts.launcher_sha256_override.clone().unwrap_or(sha),
+        });
     }
-    std::fs::remove_file(&tar_path)?;
+    for e in entries {
+        append(&mut tar, &e.source, &e.path)?;
+    }
+    let (body_writer, body_hash, body_bytes, plain_bytes) = tar.into_inner()?.finish()?;
+    drop(body_writer);
 
     // 3. Header, wrapped keys, signatures.
     let recipients = opts
@@ -239,7 +336,7 @@ pub fn build_update(src: &Path, opts: &BuildOptions, out: &Path) -> io::Result<H
         body_sha256: opts
             .body_sha256_override
             .clone()
-            .unwrap_or_else(|| hex::encode(body_hash.finalize())),
+            .unwrap_or_else(|| hex::encode(body_hash)),
         min_stick_bytes: opts.min_stick_bytes,
         entries_first: launchers
             .first()
@@ -267,11 +364,93 @@ pub fn build_update(src: &Path, opts: &BuildOptions, out: &Path) -> io::Result<H
         w.write_all(id.as_bytes())?;
         w.write_all(&key.sign(&digest).to_bytes())?;
     }
-    let mut body = File::open(&body_path)?;
-    body.seek(SeekFrom::Start(0))?;
+    let mut body = File::open(body_path)?;
     io::copy(&mut body, &mut w)?;
-    w.flush()?;
-    drop(body);
-    std::fs::remove_file(&body_path)?;
+    w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
     Ok(header)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+
+    use super::*;
+    use crate::format::UpdateFile;
+    use crate::test_keys;
+
+    /// The body read back through the frozen reader, with its whole-body hash checked.
+    fn read_back(out: &Path) -> (Header, Vec<u8>) {
+        let keys = test_keys::keys(&[1], &[1]);
+        let v = UpdateFile::open(out).unwrap().verify(&keys).unwrap();
+        let key = v.unwrap_key(&keys).unwrap();
+        let mut body = v.body(&key).unwrap();
+        let mut plain = Vec::new();
+        body.read_to_end(&mut plain).unwrap();
+        body.finish().unwrap();
+        (v.header().clone(), plain)
+    }
+
+    /// Tar sizes that end exactly on a chunk boundary, one byte past it, and well inside
+    /// one: the sealer must mark the right chunk as last and never write an empty chunk.
+    #[test]
+    fn chunk_boundaries_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        // One file of `n` bytes makes a tar of 512 + pad512(n) + 1024 bytes.
+        for (n, chunks) in [(512usize, 2u64), (513, 3), (0, 2), (5000, 7)] {
+            let src = dir.path().join(format!("f{n}"));
+            std::fs::write(&src, vec![7u8; n]).unwrap();
+            let mut o = BuildOptions::new("1.0.0");
+            o.chunk_size = 1024;
+            o.signing = vec![(test_keys::signing_id(1), test_keys::signing(1))];
+            o.recipients = vec![(test_keys::launcher_id(1), test_keys::launcher(1))];
+            let out = dir.path().join(format!("u{n}.prepstick-update"));
+            let entries = [Entry {
+                path: "a/b.bin".into(),
+                source: src,
+            }];
+            let h = build_update_entries(&entries, &o, &out).unwrap();
+            assert_eq!(h.plain_bytes.div_ceil(1024), chunks, "{n}");
+            assert_eq!(h.body_bytes, h.plain_bytes + 16 * chunks, "{n}");
+            assert!(
+                !out.with_extension("body.tmp").exists(),
+                "temp body removed"
+            );
+            let (_, plain) = read_back(&out);
+            assert_eq!(plain.len() as u64, h.plain_bytes);
+            let mut ar = tar::Archive::new(&plain[..]);
+            let mut e = ar.entries().unwrap().next().unwrap().unwrap();
+            assert_eq!(e.path().unwrap().to_str(), Some("a/b.bin"));
+            let mut got = Vec::new();
+            e.read_to_end(&mut got).unwrap();
+            assert_eq!(got, vec![7u8; n]);
+        }
+    }
+
+    #[test]
+    fn entries_keep_their_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut entries = Vec::new();
+        for name in ["release.json", "z/last.txt", "a/first.txt"] {
+            let src = dir.path().join(name.replace('/', "_"));
+            std::fs::write(&src, name).unwrap();
+            entries.push(Entry {
+                path: name.into(),
+                source: src,
+            });
+        }
+        let mut o = BuildOptions::new("1.0.0");
+        o.signing = vec![(test_keys::signing_id(1), test_keys::signing(1))];
+        o.recipients = vec![(test_keys::launcher_id(1), test_keys::launcher(1))];
+        let out = dir.path().join("u.prepstick-update");
+        let h = build_update_entries(&entries, &o, &out).unwrap();
+        assert_eq!(h.entries_first, "release.json");
+        let (_, plain) = read_back(&out);
+        let mut ar = tar::Archive::new(&plain[..]);
+        let names: Vec<String> = ar
+            .entries()
+            .unwrap()
+            .map(|e| e.unwrap().path().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["release.json", "z/last.txt", "a/first.txt"]);
+    }
 }

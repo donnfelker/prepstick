@@ -58,6 +58,7 @@ Each workstream runs on its own branch in its own git worktree under `.claude/wo
 - A region catalog (`tools/map-build/regions.json`): the 15 world regions and the 50 US states, with bounds and expected sizes.
 - The UI and server handle several Protomaps-schema regions next to our own topo region.
 - Build one US state (North Carolina, with roads) and one small non-US region as samples. Add-on packing comes from W2's generic add-on.
+- [x] Done on `build/i5-region-addons`: region boxes and credits in `crates/maps` `d9fc0c3`, spot places only from the regions around the point `03e1fe5`, `map-build extract-region` and `tools/map-build/regions.json` (sizes measured with `pmtiles extract --dry-run`) `20704af`, UI `9a08937`, docs and decision records `fc404d7`. Samples in `tools/map-build/out/addons/maps`: `us-nc` (basemap 900 MB, gazetteer 58,953 places, roads 219 MB) and `new-zealand` (basemap 635 MB, 42,913 places), checked on a fixture stick through a second app instance on port 4791. Component id `map-<id>`; packing waits for W2.
 
 ### W5. I6: digital edition, "Prep Stick Maker" (branch `build/i6-install`, after W1)
 

@@ -29,6 +29,8 @@ Each workstream runs on its own branch in its own git worktree under `.claude/wo
 
 ### W1. U2: applying update files (branch `build/u2-apply`)
 
+Done: commits a10781c to 412b937 (`crates/apply`, launcher `--apply` and Update screen, fixture databases, decision records 2026-11-16-release-json-schema, -applying-update-files, -update-screen-and-hand-off).
+
 - `release.json` types in `crates/common` (not the frozen reader). Fields: version, build date, `min_stick_bytes`, components (id, required or optional, files with path, SHA-256, size), `remove`, `model_replacements`, compatible add-on versions, required filesystem features. Documented in `docs/update-file-format.md` as body content (the envelope stays format 1).
 - `prepstick --apply <file> --stick-root <root>`: check, plan, back up `data/`, extract to `.update/staging/` with hash checks, commit through `.update/journal.json` in the order the updater plan gives, then clean up. A journal left at start is resumed, without needing the update file when staging is complete.
 - Version rules (newer: update, same: Repair, older: refused, newer format: bridge message). The four space cases, the out-of-space-mid-update case, and the filesystem check (refuse FAT32 for files over 4 GiB, note NTFS and APFS).

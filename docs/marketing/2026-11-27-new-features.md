@@ -13,7 +13,7 @@ Live app for screenshots: the URL in the herdr message (port 4747, local only).
 ## 2. Street maps for your region (add-ons)
 
 - Street-level maps (zoom 15) for 15 world regions (North America, South America, UK and Ireland, Western Europe, Southern Europe, Central and Eastern Europe, Nordic and Baltic, Africa, Middle East, Russia and Central Asia, South Asia, East Asia, Southeast Asia, Australia, New Zealand) and all 50 US states.
-- Each add-on has place search and safety places (hospitals, shelters, fire and police stations, pharmacies) from OpenStreetMap where available. US state add-ons also have offline turn-by-turn directions by car and on foot.
+- Each add-on has place search and safety places (hospitals, shelters, fire and police stations, pharmacies) from OpenStreetMap where available. US state add-ons and New Zealand also have offline turn-by-turn directions by car and on foot; the other world regions are too large for a road graph, so they have maps and place search only.
 - They are downloads you add to the stick, not all on the stick at once: together they are about 200 GB; one state is small, North America is about 36 GB.
 - Directions have no live traffic or closures, and the app says so on every route. Don't claim "real-time" anything.
 

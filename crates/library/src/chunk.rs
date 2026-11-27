@@ -7,6 +7,9 @@
 //! - A heading (a markdown `#` line) always travels with the text that follows it,
 //!   so a passage never ends with a dangling heading. A heading starts a new
 //!   passage when the current one already holds at least [`MIN_CHARS`].
+//! - A heading with nothing under it before the next heading of the same or a higher
+//!   level is dropped (a "Gallery" whose pictures were removed). A picture marker
+//!   counts as something; a page marker does not.
 //! - Lengths are counted in characters, not bytes.
 
 /// Aim for passages about this long.
@@ -27,7 +30,7 @@ pub fn chunk_with(text: &str, target: usize, min: usize) -> Vec<String> {
     let mut cur = String::new();
     let mut pending_headings: Vec<String> = Vec::new();
 
-    for para in paragraphs(&normalized) {
+    for para in without_empty_sections(paragraphs(&normalized)) {
         // Page and picture markers travel with the text that follows them, like
         // headings, but never start a new passage on their own.
         if is_marker(&para) {
@@ -209,6 +212,45 @@ fn flush(chunks: &mut Vec<String>, cur: &mut String) {
     cur.clear();
 }
 
+/// `text` with every heading that has nothing under it removed (the rule in the module
+/// docs), paragraphs joined by blank lines. Used by the pack converters too.
+pub fn drop_empty_sections(text: &str) -> String {
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut out = without_empty_sections(paragraphs(&normalized)).join("\n\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
+}
+
+fn heading_level(para: &str) -> Option<usize> {
+    is_heading(para).then(|| para.trim_start().chars().take_while(|c| *c == '#').count())
+}
+
+fn without_empty_sections(paras: Vec<String>) -> Vec<String> {
+    let has_body = |i: usize, level: usize| {
+        for p in &paras[i + 1..] {
+            match heading_level(p) {
+                Some(n) if n <= level => return false,
+                Some(_) => {}
+                None if page_marker(p).is_none() => return true,
+                None => {}
+            }
+        }
+        false
+    };
+    let keep: Vec<bool> = paras
+        .iter()
+        .enumerate()
+        .map(|(i, p)| heading_level(p).is_none_or(|n| has_body(i, n)))
+        .collect();
+    paras
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(p, k)| k.then_some(p))
+        .collect()
+}
+
 /// Paragraphs: runs of non-blank lines, trimmed at the ends.
 fn paragraphs(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -355,6 +397,17 @@ mod tests {
 
     fn words(n: usize, word: &str) -> String {
         vec![word; n].join(" ")
+    }
+
+    #[test]
+    fn headings_with_nothing_under_them_are_dropped() {
+        let text = "# Afterimage\n\nText.\n\n## Gallery\n\n## Causes\n\n### Early\n\nMore.\n\n## Images\n\n### Additional images\n\n<!-- page 4 -->\n\n## Figures\n\n![A map](images/a.png)\n\n## Notes\n";
+        assert_eq!(
+            drop_empty_sections(text),
+            "# Afterimage\n\nText.\n\n## Causes\n\n### Early\n\nMore.\n\n<!-- page 4 -->\n\n## Figures\n\n![A map](images/a.png)\n"
+        );
+        let chunks = chunk_with("# A\n\nBody text here.\n\n## Gallery\n", 1500, 1);
+        assert_eq!(chunks, vec!["# A\n\nBody text here.".to_string()]);
     }
 
     #[test]

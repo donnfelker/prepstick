@@ -129,7 +129,7 @@ pub fn to_markdown_with_images(html: &str, opts: &Options<'_>) -> (String, Vec<I
     w.block(root);
     w.flush_line();
     let images = w.images.take().unwrap_or_default();
-    (tidy(&w.out), images)
+    (drop_empty_sections(&tidy(&w.out)), images)
 }
 
 struct Writer<'a> {
@@ -397,6 +397,12 @@ fn tidy(s: &str) -> String {
     }
 }
 
+/// Drop headings with nothing under them, such as a "Gallery" whose pictures were
+/// removed (`prepstick_library::chunk::drop_empty_sections`), then [`tidy`] again.
+fn drop_empty_sections(s: &str) -> String {
+    tidy(&prepstick_library::chunk::drop_empty_sections(s))
+}
+
 /// Text of the first element matching `selector`, collapsed.
 pub fn select_text(html: &str, selector: &str) -> Option<String> {
     let doc = Html::parse_document(html);
@@ -410,6 +416,22 @@ pub fn select_text(html: &str, selector: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drops_headings_with_nothing_under_them() {
+        let md = drop_empty_sections(
+            "# Afterimage\n\nText.\n\n## Gallery\n\n## Causes\n\n### Early\n\nMore.\n\n## Images\n\n### Additional images\n\n## See\n\nLast.\n\n## Notes\n",
+        );
+        assert_eq!(
+            md,
+            "# Afterimage\n\nText.\n\n## Causes\n\n### Early\n\nMore.\n\n## See\n\nLast.\n"
+        );
+        assert_eq!(drop_empty_sections("#hashtag line\n"), "#hashtag line\n");
+        assert_eq!(
+            drop_empty_sections("- one\n  - two\n\nText.\n"),
+            "- one\n  - two\n\nText.\n"
+        );
+    }
 
     #[test]
     fn converts_common_blocks() {

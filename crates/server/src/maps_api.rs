@@ -26,6 +26,12 @@ static PINS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Bytes read per chunk when streaming a range.
 const CHUNK: usize = 256 * 1024;
 
+/// Bytes to read next when `left` bytes of a range remain: at most [`CHUNK`], and
+/// computed in u64 so a range of 4 GiB or more is not cut short on 32-bit hosts.
+fn chunk_len(left: u64) -> usize {
+    left.min(CHUNK as u64) as usize
+}
+
 /// Open `maps/`. A missing folder is not an error (no regions).
 pub fn open(paths: &StickPaths) -> (Option<Arc<Maps>>, Option<String>) {
     match Maps::open(&paths.maps()) {
@@ -538,11 +544,14 @@ pub async fn tile_file(State(state): S, Path(file): Path<String>, headers: Heade
     {
         return ApiError::internal(e).into_response();
     }
+    // Offsets and lengths stay u64 (a continent's archive is many GB). A tile is
+    // usually a few KB, and the map asks for dozens at once, so the buffer is no
+    // bigger than the range.
     let body = Body::from_stream(async_stream::stream! {
         let mut left = count;
-        let mut buf = vec![0u8; CHUNK];
+        let mut buf = vec![0u8; chunk_len(left)];
         while left > 0 {
-            let want = (left as usize).min(CHUNK);
+            let want = chunk_len(left);
             match f.read(&mut buf[..want]).await {
                 Ok(0) => break,
                 Ok(n) => {
@@ -724,5 +733,29 @@ mod tests {
         assert_eq!(parse_range(Some("bytes=0-1,5-6"), 100), Full);
         assert_eq!(parse_range(Some("items=0-1"), 100), Full);
         assert_eq!(parse_range(Some("bytes=x-1"), 100), Full);
+        // A continent's archive: offsets past 4 GiB.
+        let len = 20_000_000_000u64;
+        assert_eq!(
+            parse_range(Some("bytes=17179869184-17179869199"), len),
+            Part(17_179_869_184, 17_179_869_199)
+        );
+        assert_eq!(parse_range(Some("bytes=-16"), len), Part(len - 16, len - 1));
+        assert_eq!(
+            parse_range(Some("bytes=19999999999-"), len),
+            Part(len - 1, len - 1)
+        );
+    }
+
+    /// What matters is 32-bit hosts, where a `left as usize` cast would cut 4 GiB
+    /// to 0. CI builds 64-bit only, where that cast passes these too: they pin
+    /// the arithmetic, they do not prove it on a 32-bit build.
+    #[test]
+    fn chunks_are_cut_in_u64() {
+        assert_eq!(chunk_len(0), 0);
+        assert_eq!(chunk_len(10), 10);
+        assert_eq!(chunk_len(CHUNK as u64 + 1), CHUNK);
+        // 4 GiB exactly would be 0 if cast to a 32-bit usize first.
+        assert_eq!(chunk_len(1 << 32), CHUNK);
+        assert_eq!(chunk_len(u64::MAX), CHUNK);
     }
 }

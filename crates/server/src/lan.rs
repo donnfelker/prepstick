@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::Extension;
+use axum::serve::ListenerExt;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -240,7 +241,7 @@ impl Lan {
         let app = crate::router(Arc::clone(state)).layer(Extension(Listener::Lan));
         let stop_serve = stop.clone();
         let serve = tokio::spawn(async move {
-            if let Err(e) = axum::serve(listener, app)
+            if let Err(e) = axum::serve(listener.tap_io(crate::no_delay), app)
                 .with_graceful_shutdown(stop_serve.cancelled_owned())
                 .await
             {

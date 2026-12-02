@@ -12,6 +12,7 @@ use anyhow::Context;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, patch, post};
+use axum::serve::ListenerExt;
 use prepstick_common::{
     ControlEvent, DataPaths, EngineState, HostInfo, Manifest, Settings, StickPaths, Tier,
 };
@@ -325,7 +326,7 @@ pub async fn start_with(
     let stop_serving = CancellationToken::new();
     let stop = stop_serving.clone();
     let serve = tokio::spawn(async move {
-        if let Err(e) = axum::serve(listener, app)
+        if let Err(e) = axum::serve(listener.tap_io(no_delay), app)
             .with_graceful_shutdown(async move { stop.cancelled().await })
             .await
         {
@@ -458,6 +459,16 @@ fn router(state: Arc<AppState>) -> Router {
         // Outermost, so the guard's own refusals get it too.
         .layer(axum::middleware::from_fn(auth::no_store_api))
         .with_state(state)
+}
+
+/// Send each write on an accepted connection at once (`TCP_NODELAY`). With Nagle's
+/// algorithm on, a map tile response, whose body follows its headers in a second
+/// write, waited for the browser's delayed ACK on a kept-alive connection: about
+/// 40 ms per tile on Linux (measured with `examples/maps_bench.rs`).
+pub(crate) fn no_delay(tcp: &mut tokio::net::TcpStream) {
+    if let Err(e) = tcp.set_nodelay(true) {
+        tracing::debug!("could not set TCP_NODELAY: {e}");
+    }
 }
 
 /// Send Quit when the deadline set by the last heartbeat passes (see `api::heartbeat`).

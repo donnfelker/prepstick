@@ -128,11 +128,19 @@ scripts/make-stick.sh --out target/build/stick ... \
   --maps dev-stick/maps --region-addons <folder with only the north-america files>
 ```
 
-The 2026-12-02 build is such a folder: `tools/map-build/out/na-te1.2/maps/` on the build server (gitignored). `map-build extract-region north-america --out <empty folder>` writes another, but only while Protomaps build `20261201` can still be downloaded or its cut is cached in `tools/map-build/out/regions/` (`docs/maps.md`, "North America"). `scripts/make-update.sh` puts every catalog region in its image instead (`tools/map-build/out/addons/maps` by default), which is what update files need and not what a sold stick carries. This recipe is read from the script, not yet run with the real files.
+The 2026-12-02 build is such a folder: `tools/map-build/out/na-te1.2/maps/` on the build server (gitignored). `map-build extract-region north-america --out <empty folder>` writes another, but only while Protomaps build `20261201` can still be downloaded or its cut is cached in `tools/map-build/out/regions/` (`docs/maps.md`, "North America"). `scripts/make-update.sh` puts every catalog region in its image instead (`tools/map-build/out/addons/maps` by default), which is what update files need and not what a sold stick carries. This recipe was checked by reading the script (`make-stick.sh`, the `--region-addons` loop) on 2026-12-02, not yet run with the real files.
 
 Big files: `make-stick.sh` copies map files with `cp` (`cp -X` on macOS) and sets no file size limit, and exFAT has no 4 GiB file limit, so the 9.0 GB basemap needs no flag. The 22.9 GB Wikipedia index already ships as one file. A FAT32 stick cannot hold either.
 
-In update files, North America is the optional add-on `map-north-america`, `PrepStick-addon-map-north-america-<version>.prepstick-update`, about 9.3 GB, and not part of the full file (`docs/decisions/2026-11-16-update-file-components.md`). Its `release.json` lists `large_files` in `filesystem_features` because the basemap is over 4 GiB (`docs/update-file-format.md`), and the apply step checks every file against the stick's file system, so it will not put the basemap on a FAT32 stick (`crates/apply/src/plan.rs`, `volume.rs`). The basemap's tar entry is over 8 GiB: the pinned `tar` crate (0.4.46) writes such sizes in the GNU base-256 form and reads them back exactly, checked in a scratch crate at 8,589,934,592, 8,900,000,000 and 22,900,000,000 bytes. A full `make-update` and apply of the real file has not been run yet (bead ps-te1.2).
+In update files, North America is the optional add-on `map-north-america`, `PrepStick-addon-map-north-america-<version>.prepstick-update`, about 9.3 GB, and not part of the full file (`docs/decisions/2026-11-16-update-file-components.md`). Its `release.json` lists `large_files` in `filesystem_features` because the basemap is over 4 GiB (`docs/update-file-format.md`), and the apply step checks every file against the stick's file system, so it will not put the basemap on a FAT32 stick (`crates/apply/src/plan.rs`, `volume.rs`). The basemap's tar entry is over 8 GiB: the pinned `tar` crate (0.4.46) writes such sizes in the GNU base-256 form and reads them back exactly.
+
+Run end to end on 2026-12-02 with test keys, on the build server (bead ps-te1.2):
+
+- Build: `make-update addon --dir <the three North America files> --prefix maps --id map-north-america --addon-version 20261201 ...` wrote `PrepStick-addon-map-north-america-20261201.prepstick-update`, 9,270,226,202 bytes, in 2 min 16 s (peak memory 8 MB). `make-update` writes the encrypted body to a temporary file and then copies it, so building this add-on needs about twice its size free, about 18.6 GB.
+- Apply (`crates/apply/examples/apply_bench.rs`, onto a scratch stick folder): prepare 33.6 s (the whole body read and its signed hash checked), extract 43.2 s, 1 min 17 s in all, peak memory 8 MB. `scripts/stick-sums.sh --check` passed afterwards, and the stick's `release.json` lists `map-north-america` version 20261201.
+- On a simulated FAT32 stick the plan marks `map-north-america` as blocked by the file system, and the run refuses before any backup or write.
+
+Not covered yet: `prepstick --apply` and the Update screen with real keys, a real USB stick, Windows and macOS.
 
 ## macOS first run
 

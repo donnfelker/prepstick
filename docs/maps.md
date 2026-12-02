@@ -170,7 +170,7 @@ Coverage: 11 boxes, listed in `docs/decisions/2026-12-02-north-america-maps-size
 
 What the map shows at zoom 13, read from real tiles of the built archive on 2026-12-02 (downtown Asheville, central Toronto, rural Kansas, Mexico City, Anchorage, Nuuk; counts on bead ps-te1.4):
 
-- Streets, including residential streets and service roads (parking aisles, alleys, driveways), as lines. Names are on main roads (motorway to tertiary) only: residential and service streets carry no names in the tiles, so they have no labels at any zoom (the map overzooms past 13).
+- Streets, including residential streets and service roads (parking aisles, alleys, driveways), as lines. Names are on roads OpenStreetMap tags motorway to tertiary only, which in a city includes collector streets (in Toronto, Harbord Street and Dovercourt Road are labelled). Residential, service, and unclassified streets carry no name in any of the tiles checked, so they have no labels at any zoom (the map overzooms past 13).
 - Footpaths, cycleways, steps, and tracks.
 - Building outlines (1,883 in the central Toronto tile, 388 in downtown Asheville). Whether every building is drawn at zoom 13 was not checked.
 - Named points: hospitals, schools, post offices, libraries, parks, stations, hotels. None of the tiles checked has a pharmacy or gas station point.
@@ -199,7 +199,17 @@ Speed, measured with `cargo run --release -p prepstick-server --example maps_ben
 | Search "hospital" near New York | 687 ms | 37 ms |
 | Search "creek" near Denver | 546 ms | 309 ms |
 
-Server memory (RSS) peaked at 13 to 20 MB across a continent pan at z0 to z4, six z13 city pans, and a z13 pan from New York to Boston. Browser memory was not measured. The same test on a real 64 GB USB 3.2 stick is a step in `docs/needs-donn.md`.
+Server memory (RSS) peaked at 13 to 20 MB across a continent pan at z0 to z4, six z13 city pans, and a z13 pan from New York to Boston.
+
+In a browser (headless Chrome with software GL on the build server, the app run from a scratch stick folder holding only the North America pack, 2026-12-02, bead ps-te1.2): every view drew with no errors. Time from opening the page to the first map frame, then to the map's tile requests going quiet:
+
+| View | First frame | Tiles settled |
+|---|---:|---:|
+| Default view, the whole pack, first open | 1,126 ms | 2,301 ms |
+| z4 over the continent | 369 ms | 765 ms |
+| z13 Toronto, Denver, Mexico City, San Juan, Anchorage, Nuuk | 207 to 374 ms | 418 to 748 ms |
+
+After 12 drags at z4 the page's JavaScript heap used 20.7 MB, and at z13 over Toronto 18.4 MB; Chrome's 9 processes together held about 490 to 510 MB (PSS). A real GPU, an 8 GB laptop, and Windows and macOS browsers were not tried. The same test on a real 64 GB USB 3.2 stick is a step in `docs/needs-donn.md`.
 
 ## Measured sizes
 

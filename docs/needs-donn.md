@@ -215,7 +215,7 @@ The North America pack (`docs/maps.md`, "North America") was built and measured 
 
 1. Build the sold-stick image (`docs/packaging.md`, "Maps on a sold stick"), copy it to the stick, and time the copy. Check `scripts/stick-sums.sh --check` on the stick. Expected: about 45.0 GB used and 19.0 GB free (`docs/library-sources.md`).
 2. Start Prep Stick from the stick on the 8 GB baseline laptop and on a Mac. Open the map and time how long the first map takes to draw.
-3. Pan from the whole continent (zoom 4) to a city at zoom 13 (for example Toronto, Mexico City, Anchorage) and back. Pass: no blank tiles that stay blank and no stalls longer than a second or two. Note the browser's memory (Task Manager or Activity Monitor) after the pans; it has not been measured.
+3. Pan from the whole continent (zoom 4) to a city at zoom 13 (for example Toronto, Mexico City, Anchorage) and back. Pass: no blank tiles that stay blank and no stalls longer than a second or two. Note the browser's memory (Task Manager or Activity Monitor) after the pans; so far it was measured only in headless Chrome with software GL (`docs/maps.md`, "North America").
 4. Search "hospital" near a town and right click "Ask about this spot" in Canada or Mexico; both should answer within a second or two.
 
 Record the times on bead ps-te1 or in `docs/maps.md`, "North America".

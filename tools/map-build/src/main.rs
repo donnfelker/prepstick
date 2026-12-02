@@ -837,6 +837,8 @@ The offline maps on this stick are built from these sources.
 - Land outline: Natural Earth. Public domain.
 
 Map software: MapLibre GL JS (BSD-3-Clause), PMTiles (BSD-3-Clause), Planetiler (Apache 2.0, used to build the tiles).
+
+How these files were made: the topo pack is built with map-build from a Geofabrik OpenStreetMap extract cut to the pack's box with `osmium extract`. Map tiles are made with Planetiler, places and safety places are read with GDAL's OpenStreetMap driver (`ogr2ogr`), and the road graph uses `osmium tags-filter w/highway` and fast_paths. The source file and the box are listed under \"notes\" in maps/region-<id>.json.
 ";
 
 /// The credits heading, shared by the regional and world sections.

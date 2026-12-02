@@ -830,7 +830,7 @@ const ATTRIBUTION_MD: &str = "# Map data credits
 
 The offline maps on this stick are built from these sources.
 
-- Roads, road graph for directions, places, land cover, water, hospitals, pharmacies, fuel, police, fire stations, shelters, and water sources: © OpenStreetMap contributors. Available under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright. The map tiles and place list are a Produced Work and derived database from OpenStreetMap data.
+- Roads, road graph for directions, places, land cover, water, hospitals, pharmacies, fuel, police, fire stations, shelters, and water sources: © OpenStreetMap contributors. Available under the Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/1-0/ (full text in licenses/OpenStreetMap-ODbL-1.0.txt on this stick), see https://www.openstreetmap.org/copyright. The map tiles and place list are a Produced Work and derived database from OpenStreetMap data.
 - Elevation, hillshade, and contour lines: U.S. Geological Survey 3D Elevation Program (3DEP), 1/3 arc-second DEM. Public domain.
 - Flood zones: FEMA National Flood Hazard Layer (NFHL). Public domain. Flood zones are for reference only and can be out of date.
 - Shelter sites: FEMA National Shelter System. Public domain. A listed site is not a sign that a shelter is open.

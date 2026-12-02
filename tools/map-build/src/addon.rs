@@ -1008,11 +1008,11 @@ pub fn credits_md(name: &str, max_zoom: u8, sources: &BTreeMap<String, Value>) -
             .map(|v| format!(", basemap schema {v}"))
             .unwrap_or_default();
         md.push_str(&format!(
-            "- Map tiles (roads, buildings, places, points of interest, land cover, and water to zoom level {max_zoom}): the Protomaps basemap, daily build {build}{version}, https://protomaps.com. Made from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright, and from Natural Earth (public domain). The tiles are a Produced Work from OpenStreetMap data. Land cover at zoom 0 to 7: ESA WorldCover 2020, © ESA WorldCover project / contains modified Copernicus Sentinel data (2020) processed by the ESA WorldCover consortium, CC BY 4.0.\n"
+            "- Map tiles (roads, buildings, places, points of interest, land cover, and water to zoom level {max_zoom}): the Protomaps basemap, daily build {build}{version}, https://protomaps.com. Made from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/1-0/ (full text in licenses/OpenStreetMap-ODbL-1.0.txt on this stick), see https://www.openstreetmap.org/copyright, and from Natural Earth (public domain). The tiles are a Produced Work from OpenStreetMap data. Land cover at zoom 0 to 7: ESA WorldCover 2020, © ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium, CC BY 4.0.\n"
         ));
     }
     if sources.contains_key("geonames") {
-        md.push_str("- Place search: GeoNames, https://www.geonames.org, the allCountries list cut to this region. Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. Changed for Prep Stick: limited to the region and to current places (towns, hospitals, schools, peaks, lakes, parks, and other named places), sorted into kinds, with region and country names added. GeoNames lists can be out of date.\n");
+        md.push_str("- Place search: GeoNames, https://www.geonames.org, the allCountries list cut to this region. Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. Changed for Prep Stick: limited to the region and to current places (towns, hospitals, schools, peaks, lakes, parks, and other named places), sorted into kinds, with region and country names added. GeoNames provides the data \"as is\", without warranty or any representation of accuracy, timeliness, or completeness, and its lists can be out of date.\n");
     }
     if let Some(o) = sources.get("osm_pois") {
         let source = o["source"].as_str().unwrap_or("an OpenStreetMap extract");
@@ -1021,7 +1021,7 @@ pub fn credits_md(name: &str, max_zoom: u8, sources: &BTreeMap<String, Value>) -
             .map(|d| format!(", downloaded {d}"))
             .unwrap_or_default();
         md.push_str(&format!(
-            "- Hospitals, clinics, pharmacies, gas stations, police and fire stations, shelters, and drinking water in place search: OpenStreetMap data from {source}{date}, © OpenStreetMap contributors, ODbL 1.0. A derived database.\n"
+            "- Hospitals, clinics, pharmacies, gas stations, police and fire stations, shelters, and drinking water in place search: OpenStreetMap data from {source}{date}, © OpenStreetMap contributors. A derived database, available under the ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/.\n"
         ));
     }
     if let Some(r) = sources.get("roads") {
@@ -1031,7 +1031,7 @@ pub fn credits_md(name: &str, max_zoom: u8, sources: &BTreeMap<String, Value>) -
             .map(|d| format!(", downloaded {d}"))
             .unwrap_or_default();
         md.push_str(&format!(
-            "- Road graph for directions: OpenStreetMap data from {source}{date}, © OpenStreetMap contributors, ODbL 1.0. A derived database.\n"
+            "- Road graph for directions: OpenStreetMap data from {source}{date}, © OpenStreetMap contributors. A derived database, available under the ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/.\n"
         ));
     }
     md

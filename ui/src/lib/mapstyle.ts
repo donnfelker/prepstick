@@ -4,8 +4,9 @@
 //
 // Two tile schemas: our own (`prepstick`, the regional topo packs) and the Protomaps
 // basemap (`protomaps`, the world overview and the region add-ons). The world
-// overview draws first, then the region add-ons (street level, z15), then the topo
-// regions, so the most detailed map covers the others where they overlap.
+// overview draws first, then the region add-ons (North America to z13 under the
+// street-level z15 ones), then the topo regions, so the most detailed map covers
+// the others where they overlap.
 
 import type { StyleSpecification, LayerSpecification, FilterSpecification, ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { FeatureCollection } from 'geojson';
@@ -881,10 +882,14 @@ function addonLayers(r: MapRegion, p: Palette, t: Toggles): LayerSpecification[]
 /**
  * Drawing order: the world overview first, then the region add-ons (Protomaps,
  * street level), then our topo regions, so the most detailed map covers the others.
+ * Add-ons with fewer zoom levels draw first (North America to z13 under a z15 state
+ * or country, whatever their ids); add-ons with the same zoom keep the server's order.
  */
 export function drawOrder(regions: MapRegion[]): MapRegion[] {
   const addon = (r: MapRegion) => !r.overview && r.schema === 'protomaps';
-  return [...regions.filter((r) => r.overview), ...regions.filter(addon), ...regions.filter((r) => !r.overview && !addon(r))];
+  const maxZoom = (r: MapRegion) => Math.max(0, ...r.layers.map((l) => l.max_zoom));
+  const addons = regions.filter(addon).sort((a, b) => maxZoom(a) - maxZoom(b));
+  return [...regions.filter((r) => r.overview), ...addons, ...regions.filter((r) => !r.overview && !addon(r))];
 }
 
 /** The whole style. Region layers in order, then pins, "I'm here", and the focus marker. */

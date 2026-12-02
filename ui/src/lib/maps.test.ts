@@ -125,6 +125,15 @@ describe('map style', () => {
     });
     const regions = [region, addon('us-nc'), world, addon('new-zealand')];
     expect(drawOrder(regions).map((r) => r.id)).toEqual(['world', 'us-nc', 'new-zealand', 'test']);
+    // North America (z13) goes under every z15 add-on, whatever the ids say.
+    const na: MapRegion = { ...addon('north-america'), layers: [{ ...addon('north-america').layers[0], max_zoom: 13 }] };
+    expect(drawOrder([addon('caribbean'), region, na, world, addon('us-nc')]).map((r) => r.id)).toEqual([
+      'world',
+      'north-america',
+      'caribbean',
+      'us-nc',
+      'test',
+    ]);
     const s = buildStyle({
       origin: 'http://127.0.0.1:4321',
       basePath: '/',

@@ -1,8 +1,9 @@
 //! `map-build extract-region <id>`: a map region add-on (`map-<id>`).
 //!
 //! - `basemap`: `pmtiles extract` of the region's boxes from the same pinned
-//!   Protomaps build as the world overview, to z15 by default
-//!   (`basemap-<id>.pmtiles`, Protomaps basemap schema).
+//!   Protomaps build as the world overview, to the catalog's zoom (z15), or to the
+//!   region's own `max_zoom` when the catalog gives one (North America stops at
+//!   z13 to fit a 64 GB stick) (`basemap-<id>.pmtiles`, Protomaps basemap schema).
 //! - `gazetteer`: GeoNames `allCountries` cut to the boxes, with the feature classes
 //!   a person looks for on a map: towns, hospitals and clinics, fire and police
 //!   stations, schools, airports, huts, peaks and passes, lakes, springs, wells,
@@ -62,7 +63,7 @@ struct AddonCli {
     #[arg(long)]
     list: bool,
     /// Measure every region (or those in --only) with pmtiles extract --dry-run
-    /// and rewrite the catalog's expected sizes.
+    /// and rewrite the catalog's expected sizes, each at the region's zoom.
     #[arg(long)]
     measure: bool,
     /// With --measure: only these region ids, comma separated.
@@ -74,7 +75,9 @@ struct AddonCli {
     /// Protomaps daily build to cut from, as YYYYMMDD. Default: the catalog's.
     #[arg(long)]
     build: Option<String>,
-    /// Highest zoom kept. Default: the catalog's (15).
+    /// Highest zoom kept. Default: the region's in the catalog (15 unless the
+    /// region gives its own). With --measure, the measured regions are recorded at
+    /// this zoom.
     #[arg(long)]
     max_zoom: Option<u8>,
     /// Build the road graph (and take safety places) from the region's Geofabrik
@@ -125,7 +128,10 @@ pub struct CatalogRegion {
     /// Zealand).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geofabrik: Option<String>,
-    /// Basemap extract size at the catalog's max zoom (pmtiles extract --dry-run).
+    /// Highest zoom for this region, when it is not the catalog's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_zoom: Option<u8>,
+    /// Basemap extract size at the region's max zoom (pmtiles extract --dry-run).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_bytes: Option<u64>,
     /// Size of the Geofabrik extract (a road graph is about half of it).
@@ -159,6 +165,11 @@ impl Catalog {
             if r.boxes.is_empty() {
                 bail!("region {:?} has no boxes", r.id);
             }
+            if let Some(z) = r.max_zoom
+                && !(1..=15).contains(&z)
+            {
+                bail!("region {:?}: max_zoom {z} is not 1 to 15", r.id);
+            }
             for b in &r.boxes {
                 if !(b[0] < b[2]
                     && b[1] < b[3]
@@ -176,6 +187,11 @@ impl Catalog {
 
     pub fn get(&self, id: &str) -> Option<&CatalogRegion> {
         self.regions.iter().find(|r| r.id == id)
+    }
+
+    /// The highest zoom a region is cut to: its own, else the catalog's.
+    pub fn zoom_for(&self, r: &CatalogRegion) -> u8 {
+        r.max_zoom.unwrap_or(self.max_zoom)
     }
 
     /// The catalog file: the header fields, then one region per line.
@@ -279,9 +295,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     if cli.list {
         for r in &catalog.regions {
             println!(
-                "{:<24} {:<28} {:>10}{}",
+                "{:<24} {:<28} z{:<3} {:>10}{}",
                 r.id,
                 r.name,
+                catalog.zoom_for(r),
                 r.expected_bytes.map(human).unwrap_or_else(|| "?".into()),
                 if r.geofabrik.is_some() {
                     "  roads available"
@@ -310,7 +327,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     if build.len() != 8 || !build.chars().all(|c| c.is_ascii_digit()) {
         bail!("--build is a Protomaps daily build date, YYYYMMDD");
     }
-    let max_zoom = cli.max_zoom.unwrap_or(catalog.max_zoom);
+    let max_zoom = cli.max_zoom.unwrap_or(catalog.zoom_for(&region));
     if !(1..=15).contains(&max_zoom) {
         bail!("--max-zoom is 1 to 15");
     }
@@ -432,14 +449,18 @@ fn measure(cli: &AddonCli, mut catalog: Catalog) -> anyhow::Result<()> {
         .build
         .clone()
         .unwrap_or_else(|| catalog.protomaps_build.clone());
-    let max_zoom = cli.max_zoom.unwrap_or(catalog.max_zoom);
+    if cli.max_zoom.is_some_and(|z| !(1..=15).contains(&z)) {
+        bail!("--max-zoom is 1 to 15");
+    }
     let url = format!("{PROTOMAPS_BASE}/{build}.pmtiles");
     let dir = cli.work.join("regions");
     std::fs::create_dir_all(&dir)?;
+    let default_zoom = catalog.max_zoom;
     for r in catalog.regions.iter_mut() {
         if !cli.only.is_empty() && !cli.only.contains(&r.id) {
             continue;
         }
+        let max_zoom = measure_zoom(r, default_zoom, cli.max_zoom);
         let out = dir.join("dry-run.pmtiles");
         let o = extract_cmd(r, &url, &out, &dir, max_zoom)?
             .arg("--dry-run")
@@ -459,8 +480,9 @@ fn measure(cli: &AddonCli, mut catalog: Catalog) -> anyhow::Result<()> {
             r.pbf_bytes = remote_size(g).or(r.pbf_bytes);
         }
         eprintln!(
-            "{:<24} {:>10}{}",
+            "{:<24} z{:<3} {:>10}{}",
             r.id,
+            max_zoom,
             human(r.expected_bytes.unwrap_or(0)),
             r.pbf_bytes
                 .map(|b| format!("  (Geofabrik extract {})", human(b)))
@@ -468,9 +490,42 @@ fn measure(cli: &AddonCli, mut catalog: Catalog) -> anyhow::Result<()> {
         );
     }
     catalog.protomaps_build = build;
-    catalog.max_zoom = max_zoom;
     catalog.measured = Some(chrono::Utc::now().format("%Y-%m-%d").to_string());
     world::write_atomic(&cli.catalog, catalog.to_text()?.as_bytes())
+}
+
+/// Read every directory of a cut (no tile data) and check it against its header,
+/// so a cut that stopped early or was damaged fails here instead of on a stick.
+fn check_cut(path: &Path, max_zoom: u8) -> anyhow::Result<prepstick_maps::pmtiles::ArchiveCheck> {
+    let c = prepstick_maps::pmtiles::check_archive(path)
+        .with_context(|| format!("{} is not a whole PMTiles archive", path.display()))?;
+    if c.header.max_zoom != max_zoom {
+        bail!(
+            "{} has tiles to zoom {}, not {max_zoom}",
+            path.display(),
+            c.header.max_zoom
+        );
+    }
+    eprintln!(
+        "  checked: {} tiles in {} entries, {} leaf directories (the largest {} entries, {} bytes), {} directory bytes read",
+        c.addressed_tiles,
+        c.tile_entries,
+        c.leaf_directories,
+        c.largest_leaf_entries,
+        c.largest_leaf_bytes,
+        c.bytes_read
+    );
+    Ok(c)
+}
+
+/// The zoom a region is measured at, recorded on the region so its expected size
+/// and its zoom always go together: `--max-zoom` when given (kept on the region
+/// unless it is the catalog's), else the region's own zoom, else the catalog's.
+fn measure_zoom(r: &mut CatalogRegion, default_zoom: u8, asked: Option<u8>) -> u8 {
+    if let Some(z) = asked {
+        r.max_zoom = (z != default_zoom).then_some(z);
+    }
+    r.max_zoom.unwrap_or(default_zoom)
 }
 
 /// The steps a run does, in order: the named ones, or by default basemap,
@@ -720,16 +775,19 @@ impl Addon {
             self.max_zoom,
             self.region.boxes_tag()
         ));
-        if !cut.is_file() {
+        let check = if !cut.is_file() {
             let part = cut.with_extension("part");
             run(
                 extract_cmd(&self.region, &url, &part, &self.dir, self.max_zoom)?
                     .arg("--download-threads=4"),
             )?;
+            let check = check_cut(&part, self.max_zoom)?;
             std::fs::rename(&part, &cut)?;
+            check
         } else {
             eprintln!("  using the cached extract {}", cut.display());
-        }
+            check_cut(&cut, self.max_zoom)?
+        };
         let entry = json!({
             "build": self.build,
             "url": url,
@@ -740,6 +798,7 @@ impl Addon {
             "boxes": self.region.boxes,
             "extract_bytes": file_size(&cut),
             "extract_sha256": world::sha256_file(&cut)?,
+            "tiles": check.addressed_tiles,
         });
         self.finish_step("basemap", &cut, &dest, &[("protomaps", Some(entry))])
     }
@@ -1060,7 +1119,11 @@ mod tests {
             && s.geofabrik.as_deref().is_some_and(|g| {
                 g.starts_with("https://download.geofabrik.de/north-america/us/")
             })));
-        assert_eq!(c.protomaps_build, world::PROTOMAPS_BUILD);
+        // Add-ons moved to a newer build when 20261115 was deleted; the world
+        // overview keeps its cached 20261115 extract
+        // (docs/decisions/2026-12-02-protomaps-build-20261201.md).
+        assert_eq!(c.protomaps_build, "20261201");
+        assert_eq!(world::PROTOMAPS_BUILD, "20261115");
         assert_eq!(c.max_zoom, 15, "street level with buildings");
         let nc = c.get("us-nc").unwrap();
         assert_eq!(nc.name, "North Carolina");
@@ -1072,6 +1135,38 @@ mod tests {
             !nordic.contains(55.95, -3.19),
             "Edinburgh is between the boxes"
         );
+        // North America stops at z13; every other region is street level.
+        let na = c.get("north-america").unwrap();
+        assert_eq!(c.zoom_for(na), 13);
+        assert!(
+            c.regions
+                .iter()
+                .all(|r| r.id == na.id || c.zoom_for(r) == 15)
+        );
+        for (lat, lon, place) in [
+            (43.65, -79.38, "Toronto"),
+            (61.22, -149.9, "Anchorage"),
+            (51.88, -176.66, "Adak"),
+            (21.31, -157.86, "Honolulu"),
+            (19.43, -99.13, "Mexico City"),
+            (8.98, -79.52, "Panama City"),
+            (18.47, -66.11, "San Juan"),
+            (12.11, -68.93, "Willemstad"),
+            (10.65, -61.51, "Port of Spain"),
+            (32.29, -64.78, "Hamilton, Bermuda"),
+            (82.5, -62.3, "Alert"),
+            (64.18, -51.69, "Nuuk"),
+        ] {
+            assert!(na.contains(lat, lon), "{place}");
+        }
+        for (lat, lon, place) in [
+            (10.48, -66.9, "Caracas"),
+            (10.96, -74.8, "Barranquilla"),
+            (64.15, -21.94, "Reykjavik"),
+            (65.68, -18.09, "Akureyri"),
+        ] {
+            assert!(!na.contains(lat, lon), "{place}");
+        }
         let nz = c.get("new-zealand").unwrap();
         assert!(nz.contains(-41.29, 174.78));
         assert!(
@@ -1115,6 +1210,51 @@ mod tests {
         let mut c = catalog();
         c.regions[0].id = "Bad Id".into();
         assert!(c.check().is_err());
+        for z in [0, 16] {
+            let mut c = catalog();
+            c.regions[0].max_zoom = Some(z);
+            assert!(c.check().unwrap_err().to_string().contains("max_zoom"));
+        }
+    }
+
+    #[test]
+    fn a_region_can_stop_below_the_catalog_zoom() {
+        let mut c = catalog();
+        let i = c.regions.iter().position(|r| r.id == "us-nc").unwrap();
+        c.regions[i].max_zoom = Some(13);
+        c.check().unwrap();
+        assert_eq!(c.zoom_for(&c.regions[i]), 13);
+        assert_eq!(c.zoom_for(c.get("us-sc").unwrap()), c.max_zoom);
+        // Written on the region's own line (North America already has one), and
+        // read back.
+        let text = c.to_text().unwrap();
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|l| l.trim_start().starts_with("{\"id\"") && l.contains("\"max_zoom\""))
+            .collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains("\"id\":\"north-america\""));
+        assert!(lines[1].contains("\"id\":\"us-nc\"") && lines[1].contains("\"max_zoom\":13"));
+        let back: Catalog = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.zoom_for(back.get("us-nc").unwrap()), 13);
+    }
+
+    #[test]
+    fn measuring_at_a_zoom_keeps_the_zoom_with_the_size() {
+        let c = catalog();
+        let mut r = c.get("us-nc").unwrap().clone();
+        r.max_zoom = None;
+        assert_eq!(measure_zoom(&mut r, 15, None), 15);
+        assert_eq!(r.max_zoom, None);
+        // --max-zoom 13 --only us-nc: that region is now a z13 region; the
+        // catalog's zoom (and every other region) stays as it was.
+        assert_eq!(measure_zoom(&mut r, 15, Some(13)), 13);
+        assert_eq!(r.max_zoom, Some(13));
+        // Measured again without --max-zoom: at its own zoom.
+        assert_eq!(measure_zoom(&mut r, 15, None), 13);
+        // Back to the catalog's zoom.
+        assert_eq!(measure_zoom(&mut r, 15, Some(15)), 15);
+        assert_eq!(r.max_zoom, None);
     }
 
     #[test]

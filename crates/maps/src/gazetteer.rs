@@ -152,8 +152,20 @@ pub struct Gazetteer {
     pub overview: bool,
     /// The file has the `area` column (files from before the world map do not).
     has_area: bool,
+    /// Every kind in the file, when it has the [`PLACES_INDEX`] index (files from
+    /// before the North America pack do not, and are scanned in full).
+    kinds: Option<Vec<String>>,
     conn: Mutex<Connection>,
 }
+
+/// The index [`Gazetteer::nearest`] searches a box with. Added to the file by
+/// [`GazetteerWriter::finish`]; a continent's place list is millions of rows, too
+/// many to scan for each "Ask about this spot".
+pub const PLACES_INDEX: &str = "places_kind_lat";
+
+/// Half-heights (degrees of latitude) of the boxes [`Gazetteer::nearest`] tries,
+/// smallest first. The last holds the whole world.
+const NEAREST_WINDOWS: [f64; 6] = [0.05, 0.2, 0.8, 3.2, 12.8, 400.0];
 
 impl Gazetteer {
     pub fn open(path: &Path, region: &str) -> anyhow::Result<Self> {
@@ -174,10 +186,30 @@ impl Gazetteer {
         let has_area = conn
             .prepare("SELECT 1 FROM pragma_table_info('places') WHERE name = 'area'")?
             .exists([])?;
+        let indexed = conn
+            .prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1")?
+            .exists([PLACES_INDEX])?;
+        let kinds = if indexed {
+            // One index seek per kind, not a pass over every place.
+            let mut stmt = conn.prepare(
+                "WITH RECURSIVE k(kind) AS (
+                     SELECT min(kind) FROM places
+                     UNION ALL
+                     SELECT (SELECT min(kind) FROM places WHERE kind > k.kind) FROM k
+                     WHERE k.kind IS NOT NULL
+                 )
+                 SELECT kind FROM k WHERE kind IS NOT NULL",
+            )?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            Some(rows.collect::<Result<Vec<_>, _>>()?)
+        } else {
+            None
+        };
         Ok(Self {
             region: region.to_string(),
             overview: false,
             has_area,
+            kinds,
             conn: Mutex::new(conn),
         })
     }
@@ -237,11 +269,43 @@ impl Gazetteer {
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
+
+    /// FTS matches for `query` with every word (`all`) or any word, nearest to a
+    /// point first (the flat-earth estimate of [`Gazetteer::nearest`]), with their
+    /// text scores. Near a point the list is read nearest first, and with thousands
+    /// of matches ("hospital" in a continent) the best text matches can all be far
+    /// from it.
+    pub fn matches_near(
+        &self,
+        query: &str,
+        all: bool,
+        lat: f64,
+        lon: f64,
+    ) -> anyhow::Result<Vec<(Place, f64)>> {
+        let Some(expr) = match_expression(query, all) else {
+            return Ok(Vec::new());
+        };
+        let k = lat.to_radians().cos().powi(2);
+        let c = self.lock()?;
+        let mut stmt = c.prepare_cached(&format!(
+            "SELECT p.name, p.kind, p.lat, p.lon, p.importance, {}, bm25(places_fts, 10.0, 1.0)
+             FROM places_fts JOIN places p ON p.id = places_fts.rowid
+             WHERE places_fts MATCH ?1
+             ORDER BY (p.lat - ?3) * (p.lat - ?3) + (p.lon - ?4) * (p.lon - ?4) * ?5 LIMIT ?2",
+            self.area_column()
+        ))?;
+        let rows = stmt.query_map(params![expr, CANDIDATES as i64, lat, lon, k], |r| {
+            Ok((self.place(r)?, r.get::<_, f64>(6)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
 }
 
 impl Gazetteer {
     /// Places nearest to a point, of the given kinds (any kind when empty), closest
-    /// first by a flat-earth estimate. A full scan; gazetteers are small.
+    /// first by a flat-earth estimate. With the [`PLACES_INDEX`] index, boxes of
+    /// growing size around the point are searched until the nearest `limit` are
+    /// sure to be in the box; files without it are scanned in full.
     pub fn nearest(
         &self,
         lat: f64,
@@ -249,32 +313,105 @@ impl Gazetteer {
         kinds: &[&str],
         limit: usize,
     ) -> anyhow::Result<Vec<Place>> {
+        self.nearest_within(lat, lon, kinds, limit, f64::INFINITY)
+    }
+
+    /// [`Gazetteer::nearest`], looking no farther than `within` degrees of
+    /// latitude (and as far east and west), so a point far out at sea does not
+    /// search the whole file. Places near the corners of that box can be a little
+    /// farther than `within`; callers that need a distance filter by it.
+    pub fn nearest_within(
+        &self,
+        lat: f64,
+        lon: f64,
+        kinds: &[&str],
+        limit: usize,
+        within: f64,
+    ) -> anyhow::Result<Vec<Place>> {
         let k = lat.to_radians().cos().powi(2);
-        let filter = if kinds.is_empty() {
-            String::new()
+        // `d` degrees of latitude, and as far in longitude.
+        let around = |d: f64| {
+            let w = if k > 1e-12 { d / k.sqrt() } else { 360.0 };
+            [lon - w, lat - d, lon + w, lat + d]
+        };
+        let Some(every_kind) = &self.kinds else {
+            let bbox = within.is_finite().then(|| around(within));
+            return self.nearest_in_box(lat, lon, k, kinds, limit, bbox);
+        };
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        // Any kind: each kind in turn, so the index is used.
+        let kinds: Vec<&str> = if kinds.is_empty() {
+            every_kind.iter().map(String::as_str).collect()
         } else {
-            format!(
-                "WHERE kind IN ({})",
-                (0..kinds.len())
-                    .map(|i| format!("?{}", i + 5))
+            kinds.to_vec()
+        };
+        let metric = |p: &Place| (p.lat - lat).powi(2) + (p.lon - lon).powi(2) * k;
+        let windows = NEAREST_WINDOWS
+            .into_iter()
+            .filter(|&d| d < within)
+            .chain(within.is_finite().then_some(within));
+        let mut out = Vec::new();
+        for d in windows {
+            out = self.nearest_in_box(lat, lon, k, &kinds, limit, Some(around(d)))?;
+            // Every place outside the box is farther than `d`, so when the last of
+            // the nearest `limit` in the box is within `d`, they are the nearest.
+            if out.len() == limit && out.last().is_some_and(|p| metric(p) <= d * d) {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The `limit` places nearest a point, of the given kinds (any when empty),
+    /// inside `bbox` (`[west, south, east, north]`) when given.
+    fn nearest_in_box(
+        &self,
+        lat: f64,
+        lon: f64,
+        k: f64,
+        kinds: &[&str],
+        limit: usize,
+        bbox: Option<[f64; 4]>,
+    ) -> anyhow::Result<Vec<Place>> {
+        use rusqlite::types::Value;
+        let mut values: Vec<Value> = vec![lat.into(), lon.into(), k.into(), (limit as i64).into()];
+        let mut filter = Vec::new();
+        if !kinds.is_empty() {
+            let first = values.len() + 1;
+            filter.push(format!(
+                "p.kind IN ({})",
+                (first..first + kinds.len())
+                    .map(|i| format!("?{i}"))
                     .collect::<Vec<_>>()
                     .join(",")
-            )
+            ));
+            values.extend(kinds.iter().map(|s| Value::from(s.to_string())));
+        }
+        if let Some([west, south, east, north]) = bbox {
+            let i = values.len() + 1;
+            filter.push(format!(
+                "p.lat BETWEEN ?{} AND ?{} AND p.lon BETWEEN ?{} AND ?{}",
+                i,
+                i + 1,
+                i + 2,
+                i + 3
+            ));
+            values.extend([south.into(), north.into(), west.into(), east.into()]);
+        }
+        let filter = if filter.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", filter.join(" AND "))
         };
         let sql = format!(
             "SELECT p.name, p.kind, p.lat, p.lon, p.importance, {} FROM places p {filter}
-             ORDER BY (lat - ?1) * (lat - ?1) + (lon - ?2) * (lon - ?2) * ?3 LIMIT ?4",
+             ORDER BY (p.lat - ?1) * (p.lat - ?1) + (p.lon - ?2) * (p.lon - ?2) * ?3 LIMIT ?4",
             self.area_column()
         );
         let c = self.lock()?;
         let mut stmt = c.prepare_cached(&sql)?;
-        let mut values: Vec<rusqlite::types::Value> =
-            vec![lat.into(), lon.into(), k.into(), (limit as i64).into()];
-        values.extend(
-            kinds
-                .iter()
-                .map(|s| rusqlite::types::Value::from(s.to_string())),
-        );
         let rows = stmt.query_map(rusqlite::params_from_iter(values), |r| self.place(r))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -415,9 +552,12 @@ impl GazetteerWriter {
     }
 
     pub fn finish(self) -> anyhow::Result<()> {
-        self.conn.execute_batch(
-            "COMMIT; INSERT INTO places_fts(places_fts) VALUES ('optimize'); VACUUM;",
-        )?;
+        self.conn.execute_batch(&format!(
+            "COMMIT;
+             CREATE INDEX {PLACES_INDEX} ON places(kind, lat, lon);
+             INSERT INTO places_fts(places_fts) VALUES ('optimize');
+             VACUUM;"
+        ))?;
         Ok(())
     }
 }
@@ -479,6 +619,107 @@ mod tests {
             g.nearest(35.7, -82.56, &[], 1).unwrap()[0].name,
             "Weaverville"
         );
+    }
+
+    #[test]
+    fn nearest_with_the_index_matches_a_full_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gazetteer-many.sqlite");
+        let w = GazetteerWriter::create(&path).unwrap();
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut unit = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for i in 0..20_000 {
+            let kind = match i % 100 {
+                0 => "hospital",
+                1..=40 => "stream",
+                41..=70 => "town",
+                _ => "peak",
+            };
+            let (lat, lon) = (5.0 + 79.0 * unit(), -170.0 + 159.0 * unit());
+            w.add(&format!("P{i}"), kind, lat, lon).unwrap();
+        }
+        w.finish().unwrap();
+        let g = Gazetteer::open(&path, "many").unwrap();
+        assert_eq!(
+            g.kinds.as_deref().unwrap(),
+            ["hospital", "peak", "stream", "town"]
+        );
+        let kind_sets: [&[&str]; 5] = [
+            &[],
+            &["hospital"],
+            &["town", "peak"],
+            &["no-such-kind"],
+            &["hospital", "no-such-kind"],
+        ];
+        for i in 0..300 {
+            // Inside the places, at their edges, and far outside (the far south,
+            // near the pole, past 180 degrees).
+            let (lat, lon) = match i % 4 {
+                0 | 1 => (5.0 + 79.0 * unit(), -170.0 + 159.0 * unit()),
+                2 => (-60.0 + 149.9 * unit(), -180.0 + 360.0 * unit()),
+                _ => (89.99, 179.9),
+            };
+            let kinds = kind_sets[i % kind_sets.len()];
+            let limit = 1 + i % 8;
+            let k = lat.to_radians().cos().powi(2);
+            let fast: Vec<String> = g
+                .nearest(lat, lon, kinds, limit)
+                .unwrap()
+                .into_iter()
+                .map(|p| p.name)
+                .collect();
+            let scan = g.nearest_in_box(lat, lon, k, kinds, limit, None).unwrap();
+            let names = |v: &[Place]| v.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+            assert_eq!(fast, names(&scan), "{lat},{lon} {kinds:?} {limit}");
+
+            // With a radius: the nearest that are within it, then perhaps a few
+            // more from the corners of the box, never anything outside the box.
+            let within = [0.1, 1.0, 5.0][i % 3];
+            let capped = g.nearest_within(lat, lon, kinds, limit, within).unwrap();
+            let metric = |p: &Place| (p.lat - lat).powi(2) + (p.lon - lon).powi(2) * k;
+            let close: Vec<Place> = scan
+                .into_iter()
+                .filter(|p| metric(p) <= within * within)
+                .collect();
+            assert_eq!(
+                names(&capped[..close.len()]),
+                names(&close),
+                "{lat},{lon} {kinds:?} {limit} within {within}"
+            );
+            assert!(capped.iter().all(|p| (p.lat - lat).abs() <= within));
+        }
+    }
+
+    #[test]
+    fn files_without_the_index_are_scanned() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gazetteer-old.sqlite");
+        let w = GazetteerWriter::create(&path).unwrap();
+        w.add("Weaverville", "town", 35.7, -82.56).unwrap();
+        w.add("Mission Hospital", "hospital", 35.58, -82.55)
+            .unwrap();
+        w.finish().unwrap();
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(&format!("DROP INDEX {PLACES_INDEX}"))
+            .unwrap();
+        drop(c);
+        let g = Gazetteer::open(&path, "old").unwrap();
+        assert!(g.kinds.is_none());
+        let near = g.nearest(35.6, -82.55, &[], 5).unwrap();
+        assert_eq!(near[0].name, "Mission Hospital");
+        assert_eq!(near.len(), 2);
+        assert_eq!(
+            g.nearest(35.6, -82.55, &["town"], 5).unwrap()[0].name,
+            "Weaverville"
+        );
+        let close = g.nearest_within(35.6, -82.55, &[], 5, 0.05).unwrap();
+        assert_eq!(close.len(), 1);
+        assert_eq!(close[0].name, "Mission Hospital");
     }
 
     #[test]

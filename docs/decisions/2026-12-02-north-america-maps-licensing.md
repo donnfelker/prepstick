@@ -1,7 +1,7 @@
 # North America map pack: licensing and attribution
 
 - Date: 2026-12-02
-- Status: proposed. The notices under "Decision" are in place on branch `maps/north-america`. The calls under "Open calls for Donn" are not made yet (bead ps-te1.3, `NEEDS-DONN:` comments).
+- Status: accepted 2026-12-02. Licensing verdict for Donn on bead ps-te1 (19:17 UTC): ship on this reading. Of the "Open calls for Donn", call 4 is decided (Decision, point 5); calls 1 to 3 are pre-launch steps, not ship blocks. The notices are on branch `maps/north-america`: `bcd6bec` (ODbL text, About page), `c830182` (credit text), `e94b21b` (how the files were made).
 
 **Not legal advice.** This record reads the license texts and the publishers' own pages, quoted below with their addresses, as of 2026-12-02. A lawyer should review it before sticks with this pack are sold (`docs/needs-donn.md`, section 7).
 
@@ -67,9 +67,10 @@ Text: https://opendatacommons.org/licenses/odbl/1-0/ (the copy shipped on the st
 ## Decision
 
 1. **The North America pack is credited like every region add-on.** Its `credits_md` comes from `credits_md()` in `tools/map-build/src/addon.rs` with `max_zoom` 13: the Protomaps build, OpenStreetMap (ODbL), Natural Earth, ESA WorldCover, and GeoNames (CC BY 4.0, what was changed). Its map corner list is the add-on list: "© OpenStreetMap contributors · Protomaps basemap, build 20261201 · GeoNames (CC BY 4.0) · Natural Earth (public domain) · ESA WorldCover 2020 (CC BY 4.0)". The app adds `credits_md` to `ATTRIBUTION.md` when the file lacks it (`Maps::attribution_md`), so the pack is credited however it arrives. Nothing North America specific is needed.
-2. **The credit text names the ODbL itself and keeps GeoNames' disclaimer.** In `credits_md`, the world section and the topo `ATTRIBUTION.md`: the license address https://opendatacommons.org/licenses/odbl/1-0/ next to the OSM copyright page (ODbL 4.2.b), "A derived database, available under the ODbL 1.0" for OSM places and road graphs (4.4), GeoNames' "as is" notice (CC BY 3(a)(1)(A)(iv)), and ESA's credit with the year. These strings are applied by the owner of `tools/map-build/src` (ps-te1.2) and take effect when each pack is rebuilt; packs built before keep their older `credits_md`.
+2. **The credit text names the ODbL itself and keeps GeoNames' disclaimer.** In `credits_md`, the world section and the topo `ATTRIBUTION.md`: the license address https://opendatacommons.org/licenses/odbl/1-0/ next to the OSM copyright page (ODbL 4.2.b), "A derived database, available under the ODbL 1.0" for OSM places and road graphs (4.4), GeoNames' "as is" notice (CC BY 3(a)(1)(A)(iv)), and ESA's credit with the year. These strings are in `tools/map-build/src` (commit `c830182`) and take effect when each pack is rebuilt; packs built before keep their older `credits_md`.
 3. **The full ODbL text ships on every stick**: `packaging/licenses/OpenStreetMap-ODbL-1.0.txt` (copied to `licenses/`, part of the `app` update component). It starts with a short note on which map files are Produced Works and which are derived databases, then the license text from the SPDX License List (https://github.com/spdx/license-list-data/blob/main/text/ODbL-1.0.txt; the opendatacommons.org plain text address now returns a web page). CC BY 4.0 allows a link instead of the text, so no CC BY file is added.
 4. **The app shows the full map credits.** The About page section "Map sources and licenses" renders `attribution_md` from `GET /api/maps`, replacing the old line "Offline maps are planned for a later version." Before this, `attribution_md` was served but shown nowhere, so the only credit in the app was the map corner line. The header menu's "About and licenses" is the "‘About’ option in a menu" the OSMF guidelines describe.
+5. **Each pack says how its files were made (ODbL 4.6).** After the credits, every add-on's `credits_md` ends with "How these files were made": the `map-build` command; the Protomaps planet build it was cut from (address, size, BLAKE3), with `--maxzoom`, the boxes, and the cut's size and SHA-256; the GeoNames file, its SHA-256, and the filter; and, when the pack has them, the steps for the OSM safety places and the road graph. All of it comes from the fields each build records, and a field a build did not record is left out (`method_md` in `tools/map-build/src/addon.rs`). The world overview's section says the same for its cut and its GeoNames list (`world.rs`), and the topo packs' `ATTRIBUTION.md` has a fixed paragraph that points to the source file and box in `region-<id>.json` (`main.rs`). Commit `e94b21b`. The derived files themselves are on the stick. There is no written offer of copies on request; whether one is needed stays with the lawyer (call 3).
 
 ## Why
 
@@ -86,8 +87,10 @@ On bead ps-te1.3 as `NEEDS-DONN:` comments, each with options and a recommendati
 3. Lawyer review of: tiles as Produced Work or database; how Prep Stick meets ODbL 4.6 for the derived databases it ships; encrypted update files under ODbL 4.7 and CC BY 4.0 2(a)(5)(B); GeoNames' Ordnance Survey line for British places.
 4. How to meet ODbL 4.6 in practice: rely on the derived files being on the stick plus a written method in `ATTRIBUTION.md`, publish the `map-build` source, or offer copies on request at a support address.
 
+Decided 2026-12-02 (verdict on bead ps-te1): call 4 is the written method with the files on the stick (Decision, point 5). Calls 1 to 3 stay open as pre-launch steps, listed in `docs/needs-donn.md` section 7. The Protomaps email is a draft for Donn on bead ps-te1.3; agents do not send it.
+
 ## Follow-up
 
-- ps-te1.4: `docs/maps.md` "Credits" names `licenses/OpenStreetMap-ODbL-1.0.txt`, and `docs/needs-donn.md` section 7 lists the calls above.
-- Rebuild the sample add-ons (`us-nc`, `new-zealand`) and the world overview's `region-world.json` before release, so their `credits_md` carries the text in point 2.
+- Done in ps-te1.4 (`8370806`, `e245f7b`): `docs/maps.md` "Credits" names `licenses/OpenStreetMap-ODbL-1.0.txt`, and `docs/needs-donn.md` section 7 lists the calls above.
+- Rebuild the sample add-ons (`us-nc`, `new-zealand`) and rerun the world overview's `manifest` step before release, so their credits carry the text in points 2 and 5. The North America pack built on 2026-12-02 already does (its `region-north-america.json` was rewritten after `e94b21b`).
 - If the North America pack is built with an OSM extract (safety places), its `credits_md` gets the derived database line by itself.

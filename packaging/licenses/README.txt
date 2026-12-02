@@ -36,7 +36,11 @@ Wikipedia-CC-BY-SA-4.0.txt        Wikipedia and WikiMed text in the library (CC 
 
 The reference library's sources and licenses are listed in library/LICENSES.md (and
 library/LICENSES-<pack>.md for a pack too large to list there, such as wikipedia-full).
-Map data licenses (OpenStreetMap, ODbL) will be added with the map packs.
+
+OpenStreetMap-ODbL-1.0.txt        OpenStreetMap map data in maps/ (tiles, place lists, road
+                                  graphs), Open Database License 1.0, with the full license
+                                  text. Every map source and its license is listed in
+                                  maps/ATTRIBUTION.md.
 
 Noto-Sans-OFL.txt
     Noto Sans font glyphs used for map labels (ui/public/glyphs/), SIL Open Font License 1.1.

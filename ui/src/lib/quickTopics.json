@@ -1,0 +1,14 @@
+[
+  { "label": "Bleeding", "query": "bleeding wound pressure bandage" },
+  { "label": "Burns", "query": "burns burn" },
+  { "label": "CPR and choking", "query": "cpr choking heimlich" },
+  { "label": "Water", "query": "water safe drinking storage", "categories": ["Water"] },
+  { "label": "Food safety", "query": "food safety spoiled", "categories": ["Food", "Food safety"] },
+  { "label": "Carbon monoxide", "query": "carbon monoxide generator" },
+  { "label": "Power outage", "query": "power outage", "categories": ["Power outages", "Power outage"] },
+  { "label": "Shelter", "query": "shelter evacuation" },
+  { "label": "Hypothermia and heat", "query": "hypothermia frostbite heat stroke" },
+  { "label": "Medicines", "query": "medicine medication dose", "categories": ["Medicines"] },
+  { "label": "Poisoning", "query": "poison poisoning", "categories": ["Poisoning"] },
+  { "label": "Emergency kits", "query": "emergency kit supplies", "categories": ["Emergency kits"] }
+]

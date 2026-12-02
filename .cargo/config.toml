@@ -1,0 +1,4 @@
+# Windows: link the C runtime statically so "Start Prep Stick.exe" needs no
+# VCRUNTIME140.dll on the host (docs/decisions/2026-11-05-windows-launcher-static-crt.md).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

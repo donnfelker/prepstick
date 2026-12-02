@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Prep Stick</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <!-- Add to home screen on a phone (phone access). No service worker: nothing is cached
+         on the phone. use-credentials so the computer's session cookie goes with the fetch. -->
+    <link rel="manifest" href="./manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <meta name="theme-color" content="#141512" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Prep Stick" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>Prep Stick needs JavaScript turned on in this browser.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

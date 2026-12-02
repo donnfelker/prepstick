@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Prep Stick</string>
+	<key>CFBundleName</key>
+	<string>Prep Stick</string>
+	<key>CFBundleExecutable</key>
+	<string>prepstick</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.prepstick.app</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.3</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.reference</string>
+	<!-- No Dock icon: prepstick has no native window; the UI is in the browser and has a Quit button. -->
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Prep Stick. Third-party licenses are in the licenses folder on the stick.</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<!-- Shown if macOS asks before the app reads its own stick (removable volume access). -->
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Prep Stick reads its AI model, library, and your saved chats from this USB stick.</string>
+</dict>
+</plist>

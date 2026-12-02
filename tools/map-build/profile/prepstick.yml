@@ -1,0 +1,221 @@
+# Prep Stick basemap profile for Planetiler (generate-custom).
+# Max zoom 13. Keeps earth, landcover, landuse, places, roads, water, and a short
+# list of POIs (hospitals, pharmacies, fuel, police, fire, shelters, water sources,
+# plus named peaks for the topo map). No buildings, no admin boundaries.
+# Run through `map-build basemap`; see docs/maps.md.
+schema_name: Prep Stick basemap
+schema_description: Offline topo basemap for Prep Stick
+attribution: '&copy; OpenStreetMap contributors'
+args:
+  osm_file:
+    description: Clipped OSM extract (.osm.pbf)
+    default: data/region.osm.pbf
+  land_file:
+    description: Land polygons shapefile clipped to the region
+    default: data/land.shp
+sources:
+  osm:
+    type: osm
+    local_path: '${ args.osm_file }'
+  land:
+    type: shapefile
+    local_path: '${ args.land_file }'
+definitions:
+  attributes:
+  - &name
+    key: name
+  - &kind
+    key: kind
+    type: match_value
+layers:
+
+- id: earth
+  features:
+  - source: land
+    geometry: polygon
+    min_zoom: 0
+
+- id: water
+  features:
+  - source: osm
+    geometry: polygon
+    min_zoom:
+      default_value: 6
+      overrides:
+        11:
+          water: [ pond, basin, wastewater ]
+    min_size: 2
+    include_when:
+      natural: water
+      waterway: [ riverbank, dock ]
+      landuse: [ reservoir, basin ]
+    attributes:
+    - *kind
+    - key: name
+      min_zoom: 10
+  - source: osm
+    geometry: line
+    min_zoom:
+      default_value: 9
+      overrides:
+        12:
+          waterway: [ stream, ditch, drain, canal ]
+    include_when:
+      waterway: [ river, stream, canal, ditch, drain ]
+    exclude_when:
+      tunnel: [ yes, culvert ]
+    attributes:
+    - *kind
+    - key: name
+      min_zoom: 12
+
+- id: landcover
+  features:
+  - source: osm
+    geometry: polygon
+    min_size: 2
+    min_zoom:
+      default_value: 9
+      overrides:
+        7:
+          natural: wood
+          landuse: forest
+    include_when:
+      natural: [ wood, scrub, grassland, heath, wetland, bare_rock, scree, sand, beach, glacier ]
+      landuse: [ forest, meadow, grass, farmland, farmyard, orchard, vineyard ]
+    attributes:
+    - key: kind
+      value: '${ match_value == "wood" ? "forest" : match_value }'
+
+- id: landuse
+  features:
+  - source: osm
+    geometry: polygon
+    min_size: 2
+    min_zoom:
+      default_value: 10
+      overrides:
+        6:
+          boundary: [ national_park, protected_area ]
+        8:
+          leisure: nature_reserve
+    include_when:
+      landuse: [ residential, commercial, industrial, retail, cemetery, military, recreation_ground, quarry ]
+      leisure: [ park, nature_reserve, golf_course ]
+      amenity: [ hospital, school, university ]
+      boundary: [ national_park, protected_area ]
+    attributes:
+    - *kind
+    - key: name
+      min_zoom: 12
+
+- id: roads
+  features:
+  - source: osm
+    geometry: line
+    min_size: 0
+    min_zoom:
+      default_value: 13
+      overrides:
+        5:
+          highway: [ motorway ]
+        6:
+          highway: [ trunk ]
+        8:
+          highway: [ primary ]
+        9:
+          highway: [ secondary, motorway_link, trunk_link ]
+        10:
+          highway: [ tertiary, primary_link ]
+        12:
+          highway: [ residential, unclassified, living_street, secondary_link, tertiary_link, track ]
+    include_when:
+      highway: [ motorway, motorway_link, trunk, trunk_link, primary, primary_link, secondary, secondary_link, tertiary, tertiary_link, residential, unclassified, living_street, service, track, path, footway, bridleway, cycleway, steps ]
+    exclude_when:
+      area: yes
+    attributes:
+    - key: kind
+      value: '${ match_value.replace("_link", "") }'
+    - key: link
+      value: true
+      include_when:
+        highway: [ motorway_link, trunk_link, primary_link, secondary_link, tertiary_link ]
+    - key: name
+      min_zoom: 12
+    - key: ref
+      min_zoom: 8
+    - key: bridge
+      value: true
+      include_when:
+        bridge: __any__
+      min_zoom: 12
+    - key: tunnel
+      value: true
+      include_when:
+        tunnel: __any__
+      min_zoom: 12
+
+- id: places
+  features:
+  - source: osm
+    geometry: point
+    include_when:
+      place: [ city, town, village, hamlet, suburb, neighbourhood, locality ]
+    exclude_when:
+      name: ''
+    min_zoom:
+      default_value: 12
+      overrides:
+        5:
+          place: city
+        7:
+          place: town
+        9:
+          place: village
+        11:
+          place: [ hamlet, suburb ]
+    attributes:
+    - *kind
+    - *name
+    - key: population
+      type: integer
+      tag_value: population
+
+- id: pois
+  features:
+  - source: osm
+    geometry: point
+    min_zoom: &poi_zoom
+      default_value: 12
+      overrides:
+        10:
+          amenity: hospital
+          natural: peak
+    include_when: &poi_filter
+      amenity: [ hospital, pharmacy, fuel, police, fire_station, drinking_water, water_point ]
+      healthcare: [ hospital, pharmacy ]
+      emergency: [ assembly_point, water_tank ]
+      social_facility: shelter
+      natural: [ spring, peak ]
+      man_made: [ water_well ]
+    attributes: &poi_attrs
+    - *kind
+    - *name
+    - key: ele
+      tag_value: ele
+  - source: osm
+    geometry: point
+    min_zoom: 12
+    include_when:
+      __all__:
+      - amenity: shelter
+      - shelter_type: [ basic_hut, lean_to, weather_shelter, rock_shelter ]
+    attributes:
+    - key: kind
+      value: shelter
+    - *name
+  - source: osm
+    geometry: polygon_centroid
+    min_zoom: *poi_zoom
+    include_when: *poi_filter
+    attributes: *poi_attrs

@@ -1,0 +1,265 @@
+# Common drugs for the DailyMed / openFDA label fetcher (`library-build fetch dailymed`).
+#
+# How this list was picked (see docs/library-sources.md):
+# 1. The ~200 most prescribed generics in the US, following the ClinCalc DrugStats
+#    "Top 300" ranking, which is built from the federal Medical Expenditure Panel
+#    Survey (MEPS, AHRQ). Names here are single-ingredient generic names as openFDA
+#    spells them in `openfda.generic_name`.
+# 2. Common over-the-counter medicines people keep at home (pain, fever, allergy,
+#    stomach, skin, cough and cold).
+# 3. A few emergency and preparedness medicines (potassium iodide, naloxone,
+#    epinephrine, oral rehydration ingredients are not labeled drugs so are absent).
+# One name per line. For each name the fetcher keeps the newest prescription label
+# and the newest OTC label, if both exist.
+
+# Most prescribed generics
+atorvastatin calcium
+levothyroxine sodium
+lisinopril
+metformin hydrochloride
+amlodipine besylate
+metoprolol succinate
+metoprolol tartrate
+omeprazole
+simvastatin
+losartan potassium
+albuterol sulfate
+gabapentin
+hydrochlorothiazide
+sertraline hydrochloride
+rosuvastatin calcium
+montelukast sodium
+escitalopram oxalate
+bupropion hydrochloride
+furosemide
+pantoprazole sodium
+fluticasone propionate
+trazodone hydrochloride
+dextroamphetamine saccharate, amphetamine aspartate monohydrate, dextroamphetamine sulfate and amphetamine sulfate
+fluoxetine hydrochloride
+tamsulosin hydrochloride
+carvedilol
+meloxicam
+clopidogrel bisulfate
+prednisone
+citalopram hydrobromide
+insulin glargine
+potassium chloride
+pravastatin sodium
+tramadol hydrochloride
+duloxetine hydrochloride
+cyclobenzaprine hydrochloride
+alprazolam
+atenolol
+lamotrigine
+allopurinol
+venlafaxine hydrochloride
+clonazepam
+apixaban
+zolpidem tartrate
+cetirizine hydrochloride
+estradiol
+glipizide
+spironolactone
+buspirone hydrochloride
+methylphenidate hydrochloride
+ergocalciferol
+oxycodone hydrochloride
+hydrocodone bitartrate and acetaminophen
+topiramate
+quetiapine fumarate
+warfarin sodium
+paroxetine hydrochloride
+propranolol hydrochloride
+amoxicillin
+amoxicillin and clavulanate potassium
+lorazepam
+diltiazem hydrochloride
+ondansetron
+cephalexin
+azithromycin
+doxycycline hyclate
+ciprofloxacin
+sulfamethoxazole and trimethoprim
+nitrofurantoin
+famotidine
+pioglitazone
+glimepiride
+sitagliptin
+empagliflozin
+dapagliflozin
+semaglutide
+dulaglutide
+insulin lispro
+insulin aspart
+finasteride
+mirtazapine
+aripiprazole
+risperidone
+olanzapine
+lithium carbonate
+divalproex sodium
+levetiracetam
+carbamazepine
+oxcarbazepine
+hydroxyzine hydrochloride
+hydroxyzine pamoate
+meclizine hydrochloride
+promethazine hydrochloride
+methocarbamol
+tizanidine hydrochloride
+baclofen
+naproxen
+ibuprofen
+diclofenac sodium
+celecoxib
+methylprednisolone
+prednisolone
+dexamethasone
+triamcinolone acetonide
+mometasone furoate
+budesonide
+fluticasone propionate and salmeterol
+budesonide and formoterol fumarate dihydrate
+tiotropium bromide
+ipratropium bromide
+benzonatate
+valacyclovir hydrochloride
+acyclovir
+oseltamivir phosphate
+fluconazole
+metronidazole
+clindamycin hydrochloride
+mupirocin
+ketoconazole
+nystatin
+clotrimazole
+terbinafine
+hydralazine hydrochloride
+clonidine hydrochloride
+valsartan
+olmesartan medoxomil
+irbesartan
+benazepril hydrochloride
+enalapril maleate
+ramipril
+chlorthalidone
+triamterene and hydrochlorothiazide
+bumetanide
+torsemide
+nifedipine
+verapamil hydrochloride
+isosorbide mononitrate
+nitroglycerin
+digoxin
+amiodarone hydrochloride
+rivaroxaban
+ezetimibe
+fenofibrate
+gemfibrozil
+omega-3-acid ethyl esters
+tadalafil
+sildenafil citrate
+oxybutynin chloride
+tolterodine tartrate
+mirabegron
+alendronate sodium
+raloxifene hydrochloride
+levonorgestrel and ethinyl estradiol
+norethindrone
+medroxyprogesterone acetate
+progesterone
+testosterone cypionate
+methimazole
+liothyronine sodium
+folic acid
+cyanocobalamin
+ferrous sulfate
+donepezil hydrochloride
+memantine hydrochloride
+ropinirole hydrochloride
+pramipexole dihydrochloride
+carbidopa and levodopa
+sumatriptan
+rizatriptan benzoate
+butalbital, acetaminophen and caffeine
+nortriptyline hydrochloride
+amitriptyline hydrochloride
+doxepin hydrochloride
+desvenlafaxine
+vortioxetine
+lisdexamfetamine dimesylate
+atomoxetine hydrochloride
+guanfacine
+buprenorphine and naloxone
+naltrexone hydrochloride
+morphine sulfate
+hydromorphone hydrochloride
+methadone hydrochloride
+diazepam
+temazepam
+colchicine
+febuxostat
+hydroxychloroquine sulfate
+methotrexate
+sucralfate
+dicyclomine hydrochloride
+metoclopramide hydrochloride
+lansoprazole
+esomeprazole magnesium
+latanoprost
+timolol maleate
+brimonidine tartrate
+prednisolone acetate
+ofloxacin
+tobramycin
+ketorolac tromethamine
+penicillin v potassium
+cefdinir
+cefuroxime axetil
+levofloxacin
+minocycline hydrochloride
+
+# Common over-the-counter medicines
+acetaminophen
+aspirin
+diphenhydramine hydrochloride
+loratadine
+fexofenadine hydrochloride
+chlorpheniramine maleate
+pseudoephedrine hydrochloride
+phenylephrine hydrochloride
+guaifenesin
+dextromethorphan hydrobromide
+loperamide hydrochloride
+bismuth subsalicylate
+calcium carbonate
+magnesium hydroxide
+simethicone
+docusate sodium
+polyethylene glycol 3350
+sennosides
+bisacodyl
+hydrocortisone
+bacitracin zinc
+neomycin sulfate, polymyxin b sulfate and bacitracin zinc
+lidocaine
+benzocaine
+miconazole nitrate
+permethrin
+doxylamine succinate
+cimetidine
+nicotine polacrilex
+nicotine
+oxymetazoline hydrochloride
+sodium chloride
+zinc oxide
+salicylic acid
+benzoyl peroxide
+
+# Emergency and preparedness
+potassium iodide
+naloxone hydrochloride
+epinephrine
+activated charcoal
+dextrose

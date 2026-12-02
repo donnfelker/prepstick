@@ -1,0 +1,2 @@
+# The DLLs are fetched by scripts/fetch-vcruntime.sh, not committed.
+*.dll

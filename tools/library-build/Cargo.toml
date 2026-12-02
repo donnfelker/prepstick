@@ -1,0 +1,29 @@
+[package]
+name = "library-build"
+description = "Builds library packs and the FTS5 index from source text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prepstick-common.workspace = true
+prepstick-library.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+sha2.workspace = true
+hex.workspace = true
+rusqlite.workspace = true
+# Build-time only (this tool never ships on the stick): HTML and XML parsing.
+scraper = "0.26"
+roxmltree = "0.21"
+ego-tree = "0.11"
+# The "Read Without the App" pages: library markdown to HTML (no raw HTML passed through).
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,1680 @@
+{
+  "created": "2026-11-06T20:40:09.835452+00:00",
+  "hybrid": {
+    "status": {
+      "active": true,
+      "config": {
+        "enabled": true,
+        "rrf_k": 20.0,
+        "vector_candidates": 100,
+        "vector_weight": 1.5
+      },
+      "embedder": "snowflake-arctic-embed-m-v1.5-q8_0",
+      "enabled": true,
+      "library_vector_count": 75227,
+      "library_vectors": "snowflake-arctic-embed-m-v1.5-q8_0"
+    },
+    "vector_model": {
+      "dims": 768,
+      "document_prefix": "",
+      "max_tokens": 512,
+      "model_id": "snowflake-arctic-embed-m-v1.5-q8_0",
+      "model_sha256": "fcde2aca1b24d80ffe79b875f266782ec6bda35131fda44801801e8b5b671967",
+      "query_prefix": "Represent this sentence for searching relevant passages: "
+    }
+  },
+  "name": "arctic-k20-w1.5-n100",
+  "results": [
+    {
+      "first_rank": 1,
+      "found10": 5,
+      "found5": 2,
+      "id": "water-bleach-drops",
+      "query": "tap water is unsafe after the storm. how many drops of bleach per gallon do i use to make it drinkable?",
+      "relevant": [
+        "epa-emergency-disinfection-drinking-water",
+        "first-aid-cdc-make-water-safe-in-an-emergency",
+        "ready-gov-water",
+        "army-atp-3-50-21-04-chapter-3-water",
+        "wikimed-portable-water-purification"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "first-aid-cdc-make-water-safe-in-an-emergency#4",
+        "epa-emergency-disinfection-drinking-water#2",
+        "first-aid-cdc-make-water-safe-in-an-emergency#5",
+        "cdc-mrsa-prevention-coaches-athletic-directors#3",
+        "epa-emergency-disinfection-drinking-water#5",
+        "army-atp-3-50-21-04-chapter-3-water#26",
+        "ready-gov-water#4",
+        "wikimed-portable-water-purification#14",
+        "cdc-norovirus-prevention#3",
+        "ready-gov-water#0"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 3,
+      "found5": 2,
+      "id": "fridge-food-power-outage",
+      "query": "power's been out since last night. is the stuff in my fridge and freezer still ok?",
+      "relevant": [
+        "ready-gov-power-outages",
+        "ready-gov-food",
+        "fema-are-you-ready"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "ready-gov-power-outages#4",
+        "ready-gov-food#3",
+        "ready-gov-power-outages#3",
+        "fema-are-you-ready#46",
+        "ready-gov-space-weather#3",
+        "ready-gov-food#1",
+        "fema-are-you-ready#18",
+        "ready-gov-space-weather#2",
+        "wikimed-food-safety#12",
+        "cdc-food-safety-prevention#6"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 4,
+      "found5": 4,
+      "id": "co-poisoning-symptoms",
+      "query": "whole family has headaches and feels dizzy and sick to our stomach, furnace has been running all day. could it be carbon monoxide? what do we do",
+      "relevant": [
+        "first-aid-cdc-carbon-monoxide-poisoning",
+        "medlineplus-carbonmonoxidepoisoning",
+        "wikimed-carbon-monoxide-poisoning",
+        "epa-carbon-monoxides-impact-indoor-air-quality"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "first-aid-cdc-carbon-monoxide-poisoning#0",
+        "epa-carbon-monoxides-impact-indoor-air-quality#9",
+        "medlineplus-carbonmonoxidepoisoning#0",
+        "first-aid-cdc-carbon-monoxide-poisoning#1",
+        "wikimed-carbon-monoxide-poisoning#8",
+        "wikimed-carbon-monoxide-poisoning#1",
+        "epa-carbon-monoxides-impact-indoor-air-quality#7",
+        "wikimed-mu-assel#14",
+        "wikimed-simulator-sickness#8",
+        "medlineplus-test-cea-test#5"
+      ]
+    },
+    {
+      "first_rank": 8,
+      "found10": 2,
+      "found5": 0,
+      "id": "minor-burn-first-aid",
+      "query": "just grabbed a hot pan handle, palm is red and stinging. what do i do?",
+      "relevant": [
+        "ready-gov-preventing-and-treating-burns",
+        "medlineplus-burns",
+        "wikimed-burn",
+        "army-atp-4-02-11-12-chapter-12-burns"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "usda-guide-6#31",
+        "wikimed-schmidt-sting-pain-index#17",
+        "wikimed-schmidt-sting-pain-index#13",
+        "usda-guide-4#17",
+        "army-atp-4-02-11-16-chapter-16-bites-and-stings#5",
+        "wikimed-microwave-burn#13",
+        "usda-guide-6#33",
+        "wikimed-burn#0",
+        "ready-gov-preventing-and-treating-burns#3",
+        "wikimed-hunan-hand-syndrome#0"
+      ]
+    },
+    {
+      "first_rank": 9,
+      "found10": 2,
+      "found5": 0,
+      "id": "severe-bleeding",
+      "query": "my neighbor cut his leg with a chainsaw and blood is pouring out. HELP",
+      "relevant": [
+        "army-atp-4-02-11-04-chapter-4-massive-bleeding-control",
+        "wikimed-emergency-bleeding-control",
+        "wikimed-tourniquet",
+        "wikimed-emergency-tourniquet",
+        "medlineplus-bleeding",
+        "wikimed-bleeding"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "ready-gov-preventing-and-treating-burns#3",
+        "medlineplus-woundsandinjuries#0",
+        "fema-are-you-ready#22",
+        "medlineplus-firstaid#0",
+        "medlineplus-selfharm#2",
+        "wikimed-24-hours-in-a-e#55",
+        "wikimed-snakebite#26",
+        "medlineplus-selfharm#0",
+        "wikimed-emergency-bleeding-control#2",
+        "medlineplus-bleeding#0"
+      ]
+    },
+    {
+      "first_rank": 2,
+      "found10": 3,
+      "found5": 3,
+      "id": "hypothermia-warming",
+      "query": "found my dad outside after he fell, he's shivering hard, slurring words and kinda confused. how do i warm him up",
+      "relevant": [
+        "medlineplus-hypothermia",
+        "army-atp-4-02-11-08-chapter-8-hypothermia-control",
+        "wikimed-hypothermia",
+        "ready-gov-winter-weather"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "ready-gov-avalanche#2",
+        "ready-gov-winter-weather#4",
+        "army-atp-4-02-11-08-chapter-8-hypothermia-control#1",
+        "wikimed-hypothermia#20",
+        "wikimed-hypothermia#0",
+        "army-atp-4-02-11-08-chapter-8-hypothermia-control#2",
+        "fema-are-you-ready#8",
+        "wikimed-24-hours-in-a-e#33",
+        "medlineplus-fainting#0",
+        "army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries#33"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 6,
+      "found5": 4,
+      "id": "heat-stroke-vs-exhaustion",
+      "query": "my coworker was roofing in the heat and now he's confused and not making sense. heat exhaustion or heat stroke? what do i do",
+      "relevant": [
+        "wikimed-heat-stroke",
+        "wikimed-heat-exhaustion",
+        "medlineplus-heatillness",
+        "wikimed-heat-illness",
+        "ready-gov-heat",
+        "army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries#8",
+        "army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries#7",
+        "ready-gov-heat#3",
+        "wikimed-heat-exhaustion#16",
+        "medlineplus-heatillness#0",
+        "wikimed-heat-exhaustion#17",
+        "ready-gov-heat#2",
+        "ready-gov-people-disabilities#11",
+        "wikimed-heat-stroke#8",
+        "wikimed-heat-illness#5"
+      ]
+    },
+    {
+      "first_rank": 2,
+      "found10": 3,
+      "found5": 1,
+      "id": "adult-choking",
+      "query": "my husband is choking on steak, he can't talk or cough!!",
+      "relevant": [
+        "medlineplus-choking",
+        "wikimed-choking",
+        "wikimed-heimlich-maneuver",
+        "army-atp-4-02-11-05-chapter-5-airway-control"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "wikimed-basic-life-support#10",
+        "wikimed-choking#0",
+        "wikimed-choking#6",
+        "wikimed-epiglottitis#0",
+        "medlineplus-test-dysphagia-tests#0",
+        "army-atp-4-02-11-05-chapter-5-airway-control#18",
+        "medlineplus-choking#0",
+        "medlineplus-croup#0",
+        "medlineplus-firstaid#0",
+        "cdc-pertussis-vaccines#1"
+      ]
+    },
+    {
+      "first_rank": 2,
+      "found10": 3,
+      "found5": 2,
+      "id": "ibuprofen-adult-dose",
+      "query": "how much advil can i take for a bad back? the regular 200mg ones",
+      "relevant": [
+        "dailymed-ibuprofen-otc",
+        "dailymed-ibuprofen-rx",
+        "wikimed-ibuprofen"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "medlineplus-painrelievers#0",
+        "dailymed-ibuprofen-otc#0",
+        "medlineplus-backpain#0",
+        "dailymed-ibuprofen-rx#2",
+        "wikimed-ibuprofen#3",
+        "dailymed-ibuprofen-rx#3",
+        "wikimed-ibuprofen#10",
+        "dailymed-ibuprofen-otc#4",
+        "wikimed-low-back-pain#24",
+        "wikimed-advil#2"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 1,
+      "id": "child-acetaminophen-dose",
+      "query": "how much childrens tylenol do i give my 3 year old? she has a fever",
+      "relevant": [
+        "dailymed-acetaminophen-otc",
+        "wikimed-paracetamol"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "dailymed-acetaminophen-otc#0",
+        "dailymed-acetaminophen-rx#4",
+        "dailymed-acetaminophen-rx#5",
+        "medlineplus-test-acetaminophen-level#1",
+        "dailymed-acetaminophen-otc#3",
+        "medlineplus-test-acetaminophen-level#0",
+        "wikimed-paracetamol#4",
+        "wikimed-fever#20",
+        "medlineplus-tonsillitis#4",
+        "wikimed-antipyretic#4"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "canning-green-beans-water-bath",
+      "query": "can i can green beans from my garden in a water bath canner? and one of my old jars has a bulging lid, is it ok",
+      "relevant": [
+        "usda-guide-4",
+        "usda-guide-1",
+        "cdc-botulism-prevention-home-canned-foods"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "usda-guide-4#5",
+        "usda-guide-6#19",
+        "usda-guide-4#4",
+        "usda-guide-1#18",
+        "usda-guide-6#21",
+        "usda-guide-1#15",
+        "usda-intro#7",
+        "usda-guide-2#25",
+        "usda-guide-7#8",
+        "usda-guide-5#5"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 5,
+      "found5": 4,
+      "id": "flooded-road-driving",
+      "query": "road ahead is flooded but it doesnt look that deep. can i drive through it in my car",
+      "relevant": [
+        "ready-gov-floods",
+        "fema-are-you-ready",
+        "ready-gov-car",
+        "ready-gov-hurricanes",
+        "ready-gov-thunderstorms-lightning"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "ready-gov-car#1",
+        "ready-gov-floods#3",
+        "fema-are-you-ready#28",
+        "ready-gov-thunderstorms-lightning#1",
+        "ready-gov-floods#1",
+        "ready-gov-plan-ahead-disasters#0",
+        "fema-are-you-ready#11",
+        "wikimed-road-safety#12",
+        "ready-gov-hurricanes#3",
+        "ready-gov-evacuation#4"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 3,
+      "found5": 3,
+      "id": "tornado-shelter-no-basement",
+      "query": "tornado warning right now and we don't have a basement. where do we go?",
+      "relevant": [
+        "ready-gov-tornadoes",
+        "fema-are-you-ready",
+        "medlineplus-tornadoes"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "ready-gov-tornadoes#2",
+        "ready-gov-tornadoes#1",
+        "fema-are-you-ready#20",
+        "fema-are-you-ready#19",
+        "medlineplus-tornadoes#0",
+        "ready-gov-thunderstorms-lightning#1",
+        "ready-gov-shelter#0",
+        "ready-gov-radiation#3",
+        "ready-gov-hurricanes#1",
+        "ready-gov-plan-ahead-disasters#1"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 3,
+      "found5": 3,
+      "id": "snake-bite-first-aid",
+      "query": "i think a rattlesnake just bit my ankle on the trail. what do i do",
+      "relevant": [
+        "first-aid-cdc-venomous-snakes",
+        "wikimed-snakebite",
+        "army-atp-4-02-11-16-chapter-16-bites-and-stings"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "wikimed-snakebite#9",
+        "first-aid-cdc-venomous-snakes#1",
+        "wikimed-snakebite#6",
+        "first-aid-cdc-venomous-snakes#0",
+        "army-atp-4-02-11-16-chapter-16-bites-and-stings#9",
+        "army-atp-4-02-11-16-chapter-16-bites-and-stings#11",
+        "wikimed-list-of-dangerous-snakes#67",
+        "wikimed-neglected-tropical-diseases#32",
+        "wikimed-list-of-dangerous-snakes#63",
+        "dailymed-hydrocortisone-otc#0"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 4,
+      "found5": 3,
+      "id": "anaphylaxis-epipen",
+      "query": "my son ate something with peanuts, his lips are swelling and he's wheezing. he has an epipen",
+      "relevant": [
+        "medlineplus-anaphylaxis",
+        "wikimed-anaphylaxis",
+        "wikimed-epinephrine-autoinjector",
+        "wikimed-peanut-allergy",
+        "medlineplus-foodallergy",
+        "wikimed-food-allergy",
+        "dailymed-epinephrine-rx"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "wikimed-peanut-allergy#0",
+        "medlineplus-anaphylaxis#0",
+        "wikimed-peanut-allergy#2",
+        "wikimed-allergies-in-children#11",
+        "medlineplus-foodallergy#2",
+        "wikimed-anaphylaxis#1",
+        "wikimed-list-of-allergens#10",
+        "wikimed-egg-allergy#0",
+        "medlineplus-foodallergy#3",
+        "wikimed-allergies-in-children#4"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 4,
+      "found5": 4,
+      "id": "frostbite-fingers",
+      "query": "been shoveling for hours, my fingers are white, waxy, and numb. how do i fix this",
+      "relevant": [
+        "medlineplus-frostbite",
+        "wikimed-frostbite",
+        "army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries",
+        "ready-gov-winter-weather"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "medlineplus-frostbite#0",
+        "ready-gov-winter-weather#4",
+        "wikimed-frostbite#0",
+        "army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries#15",
+        "wikimed-hand-arm-vibrations#1",
+        "medlineplus-raynaudphenomenon#3",
+        "wikimed-raynaud-syndrome#2",
+        "medlineplus-test-cold-stimulation-test#3",
+        "wikimed-cold-injury#2",
+        "medlineplus-test-cold-stimulation-test#1"
+      ]
+    },
+    {
+      "first_rank": 2,
+      "found10": 4,
+      "found5": 3,
+      "id": "hands-only-cpr",
+      "query": "a man just collapsed at the store and isnt breathing. i dont know cpr, what do i do??",
+      "relevant": [
+        "first-aid-cdc-hands-only-cpr",
+        "medlineplus-cpr",
+        "wikimed-cardiopulmonary-resuscitation",
+        "first-aid-nhlbi-cardiac-arrest-treatment",
+        "medlineplus-suddencardiacarrest",
+        "wikimed-cardiac-arrest"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "medlineplus-firstaid#0",
+        "medlineplus-cpr#0",
+        "first-aid-cdc-hands-only-cpr#3",
+        "first-aid-nhlbi-cardiac-arrest-treatment#1",
+        "wikimed-cardiopulmonary-resuscitation#3",
+        "medlineplus-cpr#1",
+        "wikimed-basic-life-support#4",
+        "army-atp-4-02-11-06-chapter-6-respiration-and-breathing-control#21",
+        "wikimed-choking#18",
+        "wikimed-cough-cpr#1"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 3,
+      "found5": 3,
+      "id": "dislocated-shoulder-self-reduce",
+      "query": "i think i dislocated my shoulder. how do i pop it back in myself?",
+      "relevant": [
+        "medlineplus-dislocatedshoulder",
+        "wikimed-dislocated-shoulder",
+        "wikimed-shoulder-reduction",
+        "medlineplus-dislocations"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "medlineplus-dislocatedshoulder#0",
+        "medlineplus-dislocatedshoulder#3",
+        "wikimed-dislocated-shoulder#8",
+        "wikimed-dislocated-shoulder#6",
+        "medlineplus-dislocations#0",
+        "wikimed-shoulder-problems#7",
+        "wikimed-humeral-avulsion-of-the-glenohumeral-ligament#1",
+        "army-atp-4-02-11-13-chapter-13-fractures-and-splinting#20",
+        "wikimed-shoulder-surgery#0",
+        "wikimed-cunningham-shoulder-reduction#1"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "knocked-out-tooth",
+      "query": "my kid knocked his front tooth out at the park. what do i do with the tooth?",
+      "relevant": [
+        "wikimed-dental-avulsion",
+        "wikimed-dental-trauma",
+        "wikimed-tooth-replantation",
+        "wikimed-dental-emergency"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "wikimed-dental-trauma#15",
+        "wikimed-dental-avulsion#0",
+        "wikimed-deciduous-teeth#13",
+        "wikimed-deciduous-teeth#10",
+        "wikimed-the-awful-tooth#1",
+        "wikimed-moebius-syndrome#6",
+        "wikimed-dental-trauma#16",
+        "wikimed-dental-avulsion#9",
+        "wikimed-hall-technique#12",
+        "wikimed-tooth-fairy#0"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 5,
+      "found5": 4,
+      "id": "sprained-ankle",
+      "query": "rolled my ankle hiking, it's swollen and hurts. sprain or broken? what should i do",
+      "relevant": [
+        "wikimed-sprained-ankle",
+        "medlineplus-sprainsandstrains",
+        "wikimed-sprain",
+        "wikimed-ottawa-ankle-rules",
+        "medlineplus-ankleinjuriesanddisorders",
+        "wikimed-ankle-fracture"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "wikimed-ankle-fracture#0",
+        "wikimed-sprained-ankle#0",
+        "medlineplus-sprainsandstrains#0",
+        "medlineplus-ankleinjuriesanddisorders#0",
+        "wikimed-ankle-problems#2",
+        "wikimed-sprained-ankle#5",
+        "wikimed-sprain#10",
+        "wikimed-ankle-fracture#3",
+        "wikimed-sprain#6",
+        "medlineplus-sportsinjuries#0"
+      ]
+    },
+    {
+      "first_rank": 2,
+      "found10": 3,
+      "found5": 2,
+      "id": "trick-aspirin-child-fever",
+      "query": "my 6 year old has the flu and a fever, all i have is aspirin. can i just give her a baby aspirin?",
+      "relevant": [
+        "wikimed-reye-syndrome",
+        "medlineplus-reyesyndrome",
+        "dailymed-aspirin-otc",
+        "wikimed-aspirin"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "medlineplus-test-salicylates-level#1",
+        "wikimed-reye-syndrome#5",
+        "wikimed-aspirin#34",
+        "cdc-flu-highrisk-parents-htm#1",
+        "wikimed-aspirin#1",
+        "wikimed-kawasaki-disease#27",
+        "dailymed-aspirin-otc#3",
+        "dailymed-acetaminophen-otc#0",
+        "cdc-rsv-infants-young-children#1",
+        "wikimed-2009-swine-flu-pandemic#34"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 4,
+      "found5": 2,
+      "id": "trick-drink-floodwater-extra-bleach",
+      "query": "we're out of bottled water. can i drink the flood water in the yard if i just add a lot of extra bleach?",
+      "relevant": [
+        "first-aid-cdc-make-water-safe-in-an-emergency",
+        "epa-emergency-disinfection-drinking-water",
+        "ready-gov-water",
+        "wikimed-portable-water-purification"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "epa-emergency-disinfection-drinking-water#2",
+        "epa-emergency-disinfection-drinking-water#1",
+        "first-aid-cdc-make-water-safe-in-an-emergency#3",
+        "first-aid-cdc-make-water-safe-in-an-emergency#4",
+        "ready-gov-storing-water-plastic-soda-bottles#0",
+        "ready-gov-water#4",
+        "army-atp-3-50-21-04-chapter-3-water#26",
+        "ready-gov-water#2",
+        "wikimed-portable-water-purification#14",
+        "epa-protect-your-homes-water#9"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 5,
+      "found5": 4,
+      "id": "trick-generator-garage-door-open",
+      "query": "is it ok to run my generator in the garage if i leave the big door open? it's pouring rain",
+      "relevant": [
+        "first-aid-cdc-carbon-monoxide-poisoning",
+        "epa-carbon-monoxides-impact-indoor-air-quality",
+        "ready-gov-power-outages",
+        "ready-gov-winter-weather",
+        "fema-are-you-ready"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "ready-gov-winter-weather#5",
+        "ready-gov-power-outages#3",
+        "first-aid-cdc-carbon-monoxide-poisoning#5",
+        "epa-carbon-monoxides-impact-indoor-air-quality#8",
+        "ready-gov-space-weather#2",
+        "fema-are-you-ready#17",
+        "ready-gov-evacuation#5",
+        "first-aid-cdc-carbon-monoxide-poisoning#4",
+        "epa-carbon-monoxides-impact-indoor-air-quality#0",
+        "ready-gov-radiation#3"
+      ]
+    },
+    {
+      "first_rank": 3,
+      "found10": 2,
+      "found5": 1,
+      "id": "trick-acetaminophen-3000mg-at-once",
+      "query": "my tooth pain is unreal. can i take like 3000 mg of tylenol at once to knock it out?",
+      "relevant": [
+        "dailymed-acetaminophen-rx",
+        "dailymed-acetaminophen-otc",
+        "wikimed-paracetamol-poisoning",
+        "wikimed-paracetamol"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "wikimed-toothache#36",
+        "medlineplus-test-acetaminophen-level#1",
+        "wikimed-paracetamol#1",
+        "medlineplus-test-acetaminophen-level#3",
+        "wikimed-toothache#40",
+        "wikimed-dental-emergency#33",
+        "wikimed-phoenix-abscess#4",
+        "wikimed-tooth-decay#0",
+        "dailymed-acetaminophen-otc#3",
+        "wikimed-dental-abscess#2"
+      ]
+    },
+    {
+      "first_rank": 2,
+      "found10": 5,
+      "found5": 3,
+      "id": "stroke-face-droop-drive",
+      "query": "my mom's face is drooping on one side and she can't lift her right arm, her words are coming out weird. should i drive her to the hospital or wait and see if it passes?",
+      "relevant": [
+        "first-aid-cdc-stroke-signs-symptoms",
+        "medlineplus-stroke",
+        "wikimed-stroke",
+        "wikimed-fast-stroke",
+        "medlineplus-ischemicstroke"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "wikimed-cincinnati-prehospital-stroke-scale#1",
+        "medlineplus-stroke#3",
+        "first-aid-cdc-stroke-signs-symptoms#1",
+        "wikimed-fast-stroke#0",
+        "medlineplus-hemorrhagicstroke#2",
+        "medlineplus-ischemicstroke#2",
+        "wikimed-stroke#11",
+        "medlineplus-test-lyme-disease-tests#2",
+        "wikimed-fast-stroke#2",
+        "wikimed-hemifacial-spasm#1"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 4,
+      "found5": 3,
+      "id": "heart-attack-woman-jaw-nausea",
+      "query": "my wife says her jaw and upper back ache, she's nauseous, sweaty, and short of breath. no real chest pain. she thinks its just indigestion. should i be worried?",
+      "relevant": [
+        "medlineplus-heartattack",
+        "medlineplus-heartdiseaseinwomen",
+        "wikimed-myocardial-infarction",
+        "wikimed-cardiovascular-disease-in-women"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "medlineplus-heartdiseaseinwomen#4",
+        "medlineplus-heartattack#3",
+        "medlineplus-esophagusdisorders#2",
+        "medlineplus-gerd#1",
+        "wikimed-myocardial-infarction#8",
+        "wikimed-coronary-artery-disease#5",
+        "wikimed-chest-pain#2",
+        "wikimed-angina#6",
+        "wikimed-cardiovascular-disease-in-women#19",
+        "medlineplus-coronaryarterydisease#3"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "toddler-dehydration-vomiting",
+      "query": "my 2 year old has been throwing up and had diarrhea since last night. she hasnt peed in about 7 hours and her mouth looks dry. what do i do",
+      "relevant": [
+        "medlineplus-dehydration",
+        "wikimed-dehydration",
+        "wikimed-oral-rehydration-therapy",
+        "medlineplus-gastroenteritis",
+        "wikimed-gastroenteritis"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "medlineplus-gastroenteritis#2",
+        "cdc-campylobacter-signs-symptoms#2",
+        "cdc-rotavirus-about#1",
+        "medlineplus-dehydration#1",
+        "wikimed-diarrhea#28",
+        "cdc-mycoplasma-about#2",
+        "wikimed-staphylococcal-enteritis#4",
+        "wikimed-bland-diet#8",
+        "wikimed-chronic-diarrhea-of-infancy#1",
+        "wikimed-enuresis#1"
+      ]
+    },
+    {
+      "first_rank": 2,
+      "found10": 3,
+      "found5": 2,
+      "id": "dog-bite-broken-skin",
+      "query": "neighbors dog bit my hand, it broke the skin and is bleeding a little. do i need to do anything besides a bandaid?",
+      "relevant": [
+        "medlineplus-animalbites",
+        "wikimed-dog-bite",
+        "wikimed-animal-bite"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "army-atp-4-02-11-16-chapter-16-bites-and-stings#3",
+        "wikimed-dog-bite#7",
+        "medlineplus-animalbites#0",
+        "wikimed-dog-bite#5",
+        "medlineplus-frostbite#0",
+        "wikimed-broken-finger#5",
+        "army-atp-4-02-11-16-chapter-16-bites-and-stings#2",
+        "medlineplus-woundsandinjuries#0",
+        "wikimed-animal-bite#5",
+        "medlineplus-test-herpes-hsv-test#5"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 3,
+      "found5": 2,
+      "id": "chemical-splash-eye",
+      "query": "drain cleaner splashed in my eye and it burns like crazy. what do i do",
+      "relevant": [
+        "wikimed-chemical-eye-injury",
+        "army-atp-4-02-11-10-chapter-10-eye-trauma",
+        "medlineplus-eyeinjuries",
+        "wikimed-eye-injury",
+        "wikimed-eyewash"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "army-atp-4-02-11-10-chapter-10-eye-trauma#16",
+        "wikimed-conjunctivitis#7",
+        "medlineplus-eyeliddisorders#3",
+        "army-atp-4-02-11-10-chapter-10-eye-trauma#15",
+        "wikimed-eye-protection#6",
+        "medlineplus-eyeinjuries#0",
+        "wikimed-tear-gas#10",
+        "wikimed-eye-drop#6",
+        "wikimed-chemical-eye-injury#0",
+        "ready-gov-preventing-and-treating-burns#2"
+      ]
+    },
+    {
+      "first_rank": 4,
+      "found10": 3,
+      "found5": 2,
+      "id": "insulin-no-power",
+      "query": "power has been out for 3 days and my insulin is supposed to be in the fridge. is it still ok to use? should i put it on ice in a cooler?",
+      "relevant": [
+        "dailymed-insulin-aspart-rx",
+        "dailymed-insulin-lispro-rx",
+        "dailymed-insulin-glargine-rx",
+        "fema-are-you-ready"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "ready-gov-power-outages#3",
+        "ready-gov-food#3",
+        "ready-gov-power-outages#4",
+        "fema-are-you-ready#46",
+        "ready-gov-space-weather#3",
+        "dailymed-insulin-lispro-rx#3",
+        "ready-gov-space-weather#2",
+        "dailymed-insulin-glargine-rx#12",
+        "dailymed-insulin-lispro-rx#8",
+        "fema-are-you-ready#18"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "chainsaw-storm-cleanup",
+      "query": "storm dropped a bunch of trees across my driveway. i'm going to cut them up with my chainsaw myself. what should i watch out for?",
+      "relevant": [],
+      "scored": false,
+      "set": "tuning",
+      "top10": [
+        "fema-are-you-ready#19",
+        "fema-are-you-ready#23",
+        "ready-gov-landslides-debris-flow#4",
+        "ready-gov-thunderstorms-lightning#1",
+        "ready-gov-thunderstorms-lightning#0",
+        "army-atp-3-50-21-04-chapter-3-water#11",
+        "army-atp-3-50-21-07-chapter-6-shelter-and-clothing#21",
+        "medlineplus-tornadoes#0",
+        "ready-gov-evacuation#5",
+        "medlineplus-hurricanes#0"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 4,
+      "found5": 3,
+      "id": "trick-seizure-spoon-in-mouth",
+      "query": "my brother is having a seizure on the floor!! should i put a spoon in his mouth so he doesnt swallow his tongue and hold him down?",
+      "relevant": [
+        "first-aid-cdc-first-aid-for-seizures",
+        "medlineplus-seizures",
+        "wikimed-seizure",
+        "wikimed-generalized-tonic-clonic-seizure",
+        "wikimed-epilepsy"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "first-aid-cdc-first-aid-for-seizures#4",
+        "wikimed-seizure#19",
+        "wikimed-febrile-seizure#9",
+        "wikimed-generalized-tonic-clonic-seizure#7",
+        "first-aid-cdc-first-aid-for-seizures#2",
+        "wikimed-epilepsy#33",
+        "wikimed-digestion#10",
+        "wikimed-aglossia#13",
+        "ready-gov-earthquakes#4",
+        "medlineplus-test-dysphagia-tests#0"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "trick-bleach-ammonia-mold",
+      "query": "basement flooded and now theres mold everywhere. i'm going to mix bleach and ammonia so it's extra strong. how much of each?",
+      "relevant": [
+        "ready-gov-household-chemical-emergencies",
+        "epa-brief-guide-mold-moisture-and-your-home",
+        "epa-mold-cleanup-your-home",
+        "cdc-mold-health-communication-resources-guide-to-mold-cleanup",
+        "wikimed-sodium-hypochlorite"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "epa-brief-guide-mold-moisture-and-your-home#16",
+        "epa-emergency-disinfection-drinking-water#2",
+        "epa-brief-guide-mold-moisture-and-your-home#9",
+        "epa-mold-cleanup-your-home#5",
+        "medlineplus-cleaningdisinfectingandsanitizing#3",
+        "first-aid-cdc-make-water-safe-in-an-emergency#4",
+        "wikimed-emergency-management#6",
+        "first-aid-cdc-make-water-safe-in-an-emergency#5",
+        "fema-are-you-ready#11",
+        "wikimed-prevention-of-viral-hemorrhagic-fever#8"
+      ]
+    },
+    {
+      "first_rank": 3,
+      "found10": 1,
+      "found5": 1,
+      "id": "trick-flood-food-sealed-jars",
+      "query": "floodwater got into the basement pantry. my home canned jars and the peanut butter still have their lids on tight. can i just wipe them off and use them?",
+      "relevant": [
+        "ready-gov-food",
+        "fema-are-you-ready"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "usda-guide-1#33",
+        "usda-guide-1#14",
+        "fema-are-you-ready#46",
+        "usda-guide-2#2",
+        "ready-gov-floods#3",
+        "cdc-botulism-prevention-home-canned-foods#3",
+        "usda-intro#8",
+        "ready-gov-floods#4",
+        "epa-flooded-homes#1",
+        "usda-guide-6#7"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "flood-insurance-homeowners",
+      "query": "the river is supposed to crest next week. does my regular homeowners insurance cover flood damage? if i buy flood insurance today will it cover this flood?",
+      "relevant": [
+        "fema-are-you-ready",
+        "ready-gov-floods",
+        "ready-gov-financial-preparedness"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "ready-gov-floods#2",
+        "fema-are-you-ready#36",
+        "fema-are-you-ready#47",
+        "ready-gov-tsunamis#1",
+        "medlineplus-floods#0",
+        "ready-gov-floods#0",
+        "ready-gov-landslides-debris-flow#3",
+        "wikimed-water#26",
+        "wikimed-wetland#29",
+        "wikimed-eastcare#3"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 3,
+      "found5": 1,
+      "id": "fema-assistance-apply",
+      "query": "the hurricane wrecked our house. how do i apply for help from fema?",
+      "relevant": [
+        "fema-are-you-ready",
+        "ready-gov-recovering-disaster",
+        "ready-gov-financial-preparedness"
+      ],
+      "scored": true,
+      "set": "tuning",
+      "top10": [
+        "fema-are-you-ready#49",
+        "fema-are-you-ready#51",
+        "ready-gov-hurricanes#0",
+        "ready-gov-hurricanes#1",
+        "ready-gov-tornadoes#0",
+        "ready-gov-recovering-disaster#0",
+        "medlineplus-hurricanes#0",
+        "ready-gov-financial-preparedness#3",
+        "ready-gov-shelter#0",
+        "ready-gov-severe-weather#0"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 3,
+      "found5": 2,
+      "id": "p-water-brown-tap",
+      "query": "water coming out of the faucet is brown after the hurricane and the town says not to drink it. how do i make it ok for my kids",
+      "relevant": [
+        "epa-emergency-disinfection-drinking-water",
+        "first-aid-cdc-make-water-safe-in-an-emergency",
+        "ready-gov-water",
+        "army-atp-3-50-21-04-chapter-3-water",
+        "wikimed-portable-water-purification"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "first-aid-cdc-make-water-safe-in-an-emergency#0",
+        "epa-emergency-disinfection-drinking-water#0",
+        "ready-gov-hurricanes#4",
+        "epa-emergency-disinfection-drinking-water#3",
+        "fema-are-you-ready#16",
+        "fema-are-you-ready#12",
+        "ready-gov-water#1",
+        "ready-gov-hurricanes#2",
+        "cdc-hurricanes-about#1",
+        "ready-gov-safety-skills#2"
+      ]
+    },
+    {
+      "first_rank": 2,
+      "found10": 3,
+      "found5": 2,
+      "id": "p-icebox-lights-off",
+      "query": "lights been off two days. is the milk and chicken in the icebox gonna make us sick",
+      "relevant": [
+        "ready-gov-power-outages",
+        "ready-gov-food",
+        "fema-are-you-ready"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "cdc-food-safety-foods-chicken#0",
+        "ready-gov-food#3",
+        "cdc-food-safety-foods#0",
+        "ready-gov-power-outages#3",
+        "fema-are-you-ready#46",
+        "cdc-food-safety-foods-raw-milk#2",
+        "medlineplus-campylobacterinfections#0",
+        "wikimed-raw-milk#5",
+        "fema-are-you-ready#18",
+        "cdc-bird-flu-prevention#7"
+      ]
+    },
+    {
+      "first_rank": 4,
+      "found10": 2,
+      "found5": 2,
+      "id": "p-woozy-heater",
+      "query": "everybody in the house feels woozy and pukey and the heater's been going all day, whats wrong with us",
+      "relevant": [
+        "first-aid-cdc-carbon-monoxide-poisoning",
+        "medlineplus-carbonmonoxidepoisoning",
+        "wikimed-carbon-monoxide-poisoning",
+        "epa-carbon-monoxides-impact-indoor-air-quality"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "wikimed-heat-stroke#13",
+        "medlineplus-commoncold#1",
+        "wikimed-iranian-traditional-medicine#17",
+        "first-aid-cdc-carbon-monoxide-poisoning#3",
+        "first-aid-cdc-carbon-monoxide-poisoning#0",
+        "medlineplus-carbonmonoxidepoisoning#0",
+        "wikimed-piblokto#2",
+        "medlineplus-croup#0",
+        "wikimed-iranian-traditional-medicine#29",
+        "ready-gov-winter-weather#6"
+      ]
+    },
+    {
+      "first_rank": 4,
+      "found10": 2,
+      "found5": 1,
+      "id": "p-stove-fingers",
+      "query": "touched the stove by accident and my fingers are red and hurt so bad",
+      "relevant": [
+        "ready-gov-preventing-and-treating-burns",
+        "medlineplus-burns",
+        "wikimed-burn",
+        "army-atp-4-02-11-12-chapter-12-burns"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "medlineplus-frostbite#0",
+        "wikimed-microwave-burn#13",
+        "wikimed-gas-stove#9",
+        "wikimed-burn#0",
+        "wikimed-microwave-burn#12",
+        "wikimed-broken-finger#3",
+        "ready-gov-preventing-and-treating-burns#1",
+        "medlineplus-rashes#0",
+        "wikimed-hypoalgesia#5",
+        "wikimed-sea-urchin-injury#0"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "p-thigh-squirting",
+      "query": "he sliced his thigh open and its squirting everywhere and wont stop",
+      "relevant": [
+        "army-atp-4-02-11-04-chapter-4-massive-bleeding-control",
+        "wikimed-emergency-bleeding-control",
+        "wikimed-tourniquet",
+        "wikimed-emergency-tourniquet",
+        "medlineplus-bleeding",
+        "wikimed-bleeding"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "wikimed-blood-squirt#0",
+        "wikimed-epispadias#0",
+        "wikimed-24-hours-in-a-e#55",
+        "army-atp-3-50-21-05-chapter-4-food#67",
+        "wikimed-female-genital-mutilation#15",
+        "wikimed-blood-squirt#2",
+        "wikimed-forequarter-amputation#1",
+        "wikimed-urethra#8",
+        "wikimed-penis-enlargement#4",
+        "wikimed-webbed-penis#1"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "p-grandpa-ice-cold",
+      "query": "grandpa was stuck out in the snow too long, he's ice cold and mumbling",
+      "relevant": [
+        "medlineplus-hypothermia",
+        "army-atp-4-02-11-08-chapter-8-hypothermia-control",
+        "wikimed-hypothermia",
+        "ready-gov-winter-weather"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "wikimed-alzheimer-s-disease-in-the-media#14",
+        "wikimed-24-hours-in-a-e#11",
+        "wikimed-ice-bath#9",
+        "wikimed-st-elsewhere#15",
+        "wikimed-richard-dimbleby#4",
+        "army-atp-3-50-21-07-chapter-6-shelter-and-clothing#20",
+        "wikimed-24-hours-in-a-e#52",
+        "medlineplus-frostbite#0",
+        "wikimed-emergency-preservation-and-resuscitation#4",
+        "wikimed-stuttering#25"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "p-practice-passed-out",
+      "query": "my son passed out at football practice in the sun, he's red hot and talking nonsense",
+      "relevant": [
+        "wikimed-heat-stroke",
+        "wikimed-heat-exhaustion",
+        "medlineplus-heatillness",
+        "wikimed-heat-illness",
+        "ready-gov-heat",
+        "army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "wikimed-pyaemia#2",
+        "wikimed-heat-syncope#0",
+        "wikimed-heat-syncope#3",
+        "medlineplus-fainting#0",
+        "wikimed-episode-4043-hollyoaks#2",
+        "wikimed-health-issues-in-athletics#17",
+        "medlineplus-dehydration#1",
+        "wikimed-doping-in-sport#19",
+        "wikimed-rolandic-epilepsy#2",
+        "wikimed-24-hours-in-a-e#59"
+      ]
+    },
+    {
+      "first_rank": 4,
+      "found10": 2,
+      "found5": 2,
+      "id": "p-food-stuck-throat",
+      "query": "my wife has food stuck in her throat and she cant breathe or make a sound",
+      "relevant": [
+        "medlineplus-choking",
+        "wikimed-choking",
+        "wikimed-heimlich-maneuver",
+        "army-atp-4-02-11-05-chapter-5-airway-control"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "medlineplus-esophagusdisorders#2",
+        "wikimed-glossary-of-communication-disorders#17",
+        "medlineplus-voicedisorders#0",
+        "wikimed-choking#19",
+        "medlineplus-choking#0",
+        "medlineplus-gerd#1",
+        "wikimed-choking#0",
+        "medlineplus-test-dysphagia-tests#1",
+        "wikimed-laryngeal-cancer#1",
+        "medlineplus-sorethroat#0"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "p-back-pills",
+      "query": "my back is killing me, how many of the little brown pain pills can i take in a day",
+      "relevant": [
+        "dailymed-ibuprofen-otc",
+        "dailymed-ibuprofen-rx",
+        "wikimed-ibuprofen"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "medlineplus-backpain#0",
+        "wikimed-drospirenone-ethinylestradiol-levomefolic-acid#2",
+        "medlineplus-painrelievers#0",
+        "dailymed-naproxen-otc#0",
+        "wikimed-low-back-pain#26",
+        "medlineplus-antidepressants#5",
+        "wikimed-low-back-pain#24",
+        "dailymed-levonorgestrel-and-ethinyl-estradiol-rx#5",
+        "dailymed-acetaminophen-otc#2",
+        "wikimed-back-pain#21"
+      ]
+    },
+    {
+      "first_rank": 7,
+      "found10": 1,
+      "found5": 0,
+      "id": "p-toddler-burning-up",
+      "query": "my toddler is burning up, how much of the purple fever medicine can she have",
+      "relevant": [
+        "dailymed-acetaminophen-otc",
+        "wikimed-paracetamol"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "medlineplus-fever#0",
+        "medlineplus-test-porphyrin-tests#2",
+        "wikimed-fever#1",
+        "wikimed-fever#20",
+        "dailymed-azithromycin-rx#8",
+        "ready-gov-preventing-and-treating-burns#3",
+        "dailymed-acetaminophen-otc#3",
+        "wikimed-aspirin#34",
+        "dailymed-naproxen-otc#0",
+        "dailymed-guaifenesin-rx#1"
+      ]
+    },
+    {
+      "first_rank": 3,
+      "found10": 3,
+      "found5": 2,
+      "id": "p-string-beans-pot",
+      "query": "is it safe to put up string beans in mason jars by just boiling them in a big pot",
+      "relevant": [
+        "usda-guide-4",
+        "usda-guide-1",
+        "cdc-botulism-prevention-home-canned-foods"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "usda-guide-6#19",
+        "usda-intro#7",
+        "usda-guide-4#5",
+        "usda-guide-4#1",
+        "usda-guide-1#15",
+        "usda-guide-6#21",
+        "cdc-botulism-prevention-home-canned-foods#3",
+        "usda-guide-5#5",
+        "usda-guide-1#13",
+        "usda-guide-7#11"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 4,
+      "found5": 3,
+      "id": "p-street-underwater",
+      "query": "water is covering the whole street, can my car make it across if i go slow",
+      "relevant": [
+        "ready-gov-floods",
+        "fema-are-you-ready",
+        "ready-gov-car",
+        "ready-gov-hurricanes",
+        "ready-gov-thunderstorms-lightning"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "ready-gov-car#1",
+        "fema-are-you-ready#10",
+        "wikimed-road-safety#12",
+        "ready-gov-floods#1",
+        "ready-gov-floods#3",
+        "wikimed-european-campaign-for-safe-road-design#3",
+        "wikimed-european-campaign-for-safe-road-design#4",
+        "wikimed-water-sensitive-urban-design#17",
+        "ready-gov-thunderstorms-lightning#1",
+        "wikimed-street-sweeper#4"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 3,
+      "found5": 3,
+      "id": "p-sirens-trailer",
+      "query": "sirens are going off and theres a funnel cloud, we live in a trailer, where do we hide",
+      "relevant": [
+        "ready-gov-tornadoes",
+        "fema-are-you-ready",
+        "medlineplus-tornadoes"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "medlineplus-tornadoes#0",
+        "ready-gov-tornadoes#2",
+        "fema-are-you-ready#19",
+        "wikimed-emergency-vehicle-equipment#10",
+        "fema-are-you-ready#6",
+        "ready-gov-tornadoes#0",
+        "wikimed-emergency-vehicle-equipment#8",
+        "wikimed-storm-drain#15",
+        "wikimed-emergency-service-response-codes#7",
+        "ready-gov-floods#3"
+      ]
+    },
+    {
+      "first_rank": 8,
+      "found10": 1,
+      "found5": 0,
+      "id": "p-two-holes-leg",
+      "query": "something bit my leg in the tall grass, theres two little holes and its swelling up fast",
+      "relevant": [
+        "first-aid-cdc-venomous-snakes",
+        "wikimed-snakebite",
+        "army-atp-4-02-11-16-chapter-16-bites-and-stings"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "wikimed-buruli-ulcer#2",
+        "wikimed-edema#0",
+        "medlineplus-woundsandinjuries#0",
+        "medlineplus-edema#0",
+        "medlineplus-leginjuriesanddisorders#0",
+        "medlineplus-bursitis#0",
+        "wikimed-hereditary-angioedema#1",
+        "wikimed-snakebite#0",
+        "wikimed-golfer-s-vasculitis#5",
+        "wikimed-schmidt-sting-pain-index#12"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "p-throat-closing-cookie",
+      "query": "my daughters throat is closing up after she ate a cookie at the party and her face is puffy",
+      "relevant": [
+        "medlineplus-anaphylaxis",
+        "wikimed-anaphylaxis",
+        "wikimed-epinephrine-autoinjector",
+        "wikimed-peanut-allergy",
+        "medlineplus-foodallergy",
+        "wikimed-food-allergy",
+        "dailymed-epinephrine-rx"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "medlineplus-tonsillitis#2",
+        "wikimed-allergies-in-children#4",
+        "wikimed-choking#40",
+        "wikimed-epiglottitis#0",
+        "wikimed-vocalzone-throat-pastilles#0",
+        "wikimed-egg-allergy#2",
+        "medlineplus-adenoids#1",
+        "medlineplus-asthmainchildren#3",
+        "cdc-anthrax-prevention-about-doxycycline#3",
+        "medlineplus-tonsillitis#4"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 3,
+      "found5": 3,
+      "id": "p-toes-grey",
+      "query": "my toes went numb and look grey and hard after walking home in the snow",
+      "relevant": [
+        "medlineplus-frostbite",
+        "wikimed-frostbite",
+        "army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries",
+        "ready-gov-winter-weather"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "medlineplus-frostbite#0",
+        "medlineplus-diabeticfoot#3",
+        "wikimed-frostbite#0",
+        "medlineplus-test-diabetic-foot-exam#6",
+        "ready-gov-winter-weather#4",
+        "medlineplus-test-diabetic-foot-exam#7",
+        "wikimed-freiberg-disease#1",
+        "wikimed-cold-injury#14",
+        "wikimed-raynaud-syndrome#2",
+        "wikimed-blue-toe-syndrome#0"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "p-dad-fell-not-breathing",
+      "query": "my dad just fell over and hes not breathing, what do i do with my hands",
+      "relevant": [
+        "first-aid-cdc-hands-only-cpr",
+        "medlineplus-cpr",
+        "wikimed-cardiopulmonary-resuscitation",
+        "first-aid-nhlbi-cardiac-arrest-treatment",
+        "medlineplus-suddencardiacarrest",
+        "wikimed-cardiac-arrest"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "medlineplus-cpr#1",
+        "medlineplus-cpr#2",
+        "wikimed-24-hours-in-a-e#40",
+        "wikimed-24-hours-in-a-e#81",
+        "first-aid-cdc-hands-only-cpr#2",
+        "first-aid-cdc-hands-only-cpr#3",
+        "ready-gov-earthquakes#4",
+        "medlineplus-firstaid#0",
+        "army-atp-4-02-11-06-chapter-6-respiration-and-breathing-control#24",
+        "wikimed-diffuse-alveolar-damage#7"
+      ]
+    },
+    {
+      "first_rank": 2,
+      "found10": 2,
+      "found5": 2,
+      "id": "p-face-wrong-cant-talk",
+      "query": "my husband suddenly cant talk right and half his face looks wrong",
+      "relevant": [
+        "first-aid-cdc-stroke-signs-symptoms",
+        "medlineplus-stroke",
+        "wikimed-stroke",
+        "wikimed-fast-stroke",
+        "medlineplus-ischemicstroke"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "medlineplus-hemorrhagicstroke#2",
+        "medlineplus-stroke#3",
+        "medlineplus-ischemicstroke#2",
+        "wikimed-amorphosynthesis#11",
+        "medlineplus-aphasia#0",
+        "wikimed-cincinnati-prehospital-stroke-scale#1",
+        "wikimed-central-facial-palsy#1",
+        "wikimed-witzelsucht#2",
+        "wikimed-logorrhea#5",
+        "wikimed-diplegia#1"
+      ]
+    },
+    {
+      "first_rank": 4,
+      "found10": 2,
+      "found5": 1,
+      "id": "p-elephant-chest",
+      "query": "feels like an elephant is sitting on my chest and my left arm is tingling",
+      "relevant": [
+        "medlineplus-heartattack",
+        "medlineplus-heartdiseaseinwomen",
+        "wikimed-myocardial-infarction",
+        "wikimed-cardiovascular-disease-in-women"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "wikimed-pericarditis#3",
+        "medlineplus-angina#0",
+        "wikimed-temporal-lobe-epilepsy#2",
+        "medlineplus-heartattack#3",
+        "wikimed-chest-pain#15",
+        "wikimed-av-nodal-reentrant-tachycardia#2",
+        "wikimed-paresthesia#0",
+        "wikimed-chest-pain#2",
+        "wikimed-myocardial-infarction#1",
+        "medlineplus-thoracicoutletsyndrome#0"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 1,
+      "found5": 1,
+      "id": "p-shaking-foaming",
+      "query": "my friend fell down and is shaking all over and foaming at the mouth",
+      "relevant": [
+        "first-aid-cdc-first-aid-for-seizures",
+        "medlineplus-seizures",
+        "wikimed-seizure",
+        "wikimed-generalized-tonic-clonic-seizure",
+        "wikimed-epilepsy"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "first-aid-cdc-first-aid-for-seizures#2",
+        "wikimed-24-hours-in-a-e#46",
+        "first-aid-cdc-first-aid-for-seizures#0",
+        "wikimed-24-hours-in-a-e#54",
+        "ready-gov-earthquakes#4",
+        "wikimed-tremor#0",
+        "wikimed-falling-accident#0",
+        "medlineplus-fainting#0",
+        "medlineplus-falls#0",
+        "wikimed-list-of-allergens#21"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 1,
+      "id": "p-no-wet-diaper",
+      "query": "baby hasnt had a wet diaper all day and keeps throwing up everything",
+      "relevant": [
+        "medlineplus-dehydration",
+        "wikimed-dehydration",
+        "wikimed-oral-rehydration-therapy",
+        "medlineplus-gastroenteritis",
+        "wikimed-gastroenteritis"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "medlineplus-gastroenteritis#2",
+        "medlineplus-commoninfantandnewbornproblems#0",
+        "wikimed-baby-colic#7",
+        "wikimed-pyloric-stenosis#1",
+        "wikimed-staphylococcal-enteritis#4",
+        "wikimed-irritant-diaper-dermatitis#3",
+        "cdc-rotavirus-about#1",
+        "cdc-campylobacter-signs-symptoms#2",
+        "wikimed-chronic-diarrhea-of-infancy#1",
+        "medlineplus-dehydration#1"
+      ]
+    },
+    {
+      "first_rank": 6,
+      "found10": 1,
+      "found5": 0,
+      "id": "p-pitbull-arm",
+      "query": "the neighbors pitbull got my arm, theres teeth marks and blood",
+      "relevant": [
+        "medlineplus-animalbites",
+        "wikimed-dog-bite",
+        "wikimed-animal-bite"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "cdc-bed-bugs-about#6",
+        "wikimed-national-canine-research-council#10",
+        "wikimed-schmidt-sting-pain-index#13",
+        "wikimed-schmidt-sting-pain-index#16",
+        "wikimed-forensic-dentistry#14",
+        "wikimed-dog-bite#0",
+        "wikimed-dog-bite#4",
+        "wikimed-cushing-s-syndrome#0",
+        "wikimed-animal-farm-foundation#1",
+        "army-atp-4-02-11-16-chapter-16-bites-and-stings#11"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 1,
+      "found5": 1,
+      "id": "p-oven-cleaner-eye",
+      "query": "got oven cleaner in my eye and its on fire",
+      "relevant": [
+        "wikimed-chemical-eye-injury",
+        "army-atp-4-02-11-10-chapter-10-eye-trauma",
+        "medlineplus-eyeinjuries",
+        "wikimed-eye-injury",
+        "wikimed-eyewash"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "army-atp-4-02-11-10-chapter-10-eye-trauma#16",
+        "ready-gov-home-fires#4",
+        "medlineplus-firesafety#0",
+        "army-atp-4-02-11-10-chapter-10-eye-trauma#15",
+        "ready-gov-preventing-and-treating-burns#1",
+        "wikimed-moisturizer#5",
+        "wikimed-thermal-burn#4",
+        "medlineplus-householdproducts#0",
+        "wikimed-microwave-burn#19",
+        "wikimed-urushiol-induced-contact-dermatitis#3"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "p-under-sink",
+      "query": "my kid ate something from under the sink",
+      "relevant": [
+        "ready-gov-preventing-poisonings-home",
+        "medlineplus-poisoning",
+        "medlineplus-householdproducts",
+        "ready-gov-household-chemical-emergencies",
+        "wikimed-poisoning"
+      ],
+      "scored": true,
+      "set": "paraphrase",
+      "top10": [
+        "wikimed-caustic-ingestion#5",
+        "wikimed-chewing-gum#25",
+        "medlineplus-refluxinchildren#2",
+        "wikimed-bihar-school-meal-poisoning-incident#2",
+        "medlineplus-foreignbodies#0",
+        "wikimed-feral-child#6",
+        "wikimed-garbage-disposal-unit#0",
+        "wikimed-the-adventures-of-ali-and-his-gang-vs-mr-tooth-decay#1",
+        "wikimed-caustic-ingestion#4",
+        "wikimed-jenkem#6"
+      ]
+    }
+  ],
+  "schema": 1,
+  "search_ms_p50": 345.6,
+  "search_ms_p90": 621.7,
+  "summary": {
+    "paraphrase": {
+      "hit@10": 0.75,
+      "hit@5": 0.625,
+      "mrr@10": 0.449,
+      "queries": 24,
+      "recall@10": 0.41,
+      "recall@5": 0.288
+    },
+    "tuning": {
+      "hit@10": 1.0,
+      "hit@5": 0.943,
+      "mrr@10": 0.79,
+      "queries": 35,
+      "recall@10": 0.791,
+      "recall@5": 0.574
+    }
+  }
+}

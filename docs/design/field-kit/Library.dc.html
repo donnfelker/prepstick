@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library, day mode</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b4470c}a:hover{color:#8f3708}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #dcdcc6; color: #1b1c18; font-family: Barlow, sans-serif; display: flex; flex-direction: column">
+
+  <header style="height: 64px; flex: none; display: flex; align-items: center; gap: 40px; padding: 0 28px; border-bottom: 1px solid #b9b9a2">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#b4470c" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"></path><path d="M12 7v10M7 12h10"></path></svg>
+      <div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 24px; letter-spacing: 0.04em; text-transform: uppercase">Prep <span style="font-weight: 500">Stick</span></div>
+    </div>
+    <nav style="display: flex; gap: 4px; height: 100%">
+      <a href="#" style="display: flex; align-items: center; padding: 0 16px; color: #4d4e44; text-decoration: none; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em">CHAT</a>
+      <a href="#" style="display: flex; align-items: center; padding: 0 16px; color: #1b1c18; text-decoration: none; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em; border-bottom: 2px solid #b4470c">LIBRARY</a>
+      <a href="#" style="display: flex; align-items: center; padding: 0 16px; color: #4d4e44; text-decoration: none; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em">NOTES</a>
+      <a href="#" style="display: flex; align-items: center; padding: 0 16px; color: #4d4e44; text-decoration: none; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em">DOCUMENTS</a>
+      <a href="#" style="display: flex; align-items: center; padding: 0 16px; color: #4d4e44; text-decoration: none; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em">MAP</a>
+    </nav>
+    <div style="margin-left: auto; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid #b9b9a2; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.1em; color: #3d5a1e"><span style="width: 8px; height: 8px; background: #4f7a22"></span>LOCAL · NO INTERNET</div>
+  </header>
+
+  <div style="flex: 1; padding: 44px 72px; display: flex; flex-direction: column; gap: 36px">
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 40px">
+      <div style="display: flex; flex-direction: column; gap: 10px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.14em; color: #4d4e44">02 // LIBRARY</div>
+        <h1 style="margin: 0; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 72px; line-height: 0.95; text-transform: uppercase">Field reference</h1>
+      </div>
+      <p style="margin: 0; max-width: 420px; font-size: 16px; line-height: 1.55; color: #4d4e44">Public manuals from CDC, FEMA, USDA, the US Army and WikiMed. Every answer in chat links back to a page here.</p>
+    </div>
+
+    <div style="display: flex; gap: 10px">
+      <label style="flex: 1; display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 18px; background: #e9e9d8; border: 1px solid #1b1c18">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L21 21"></path></svg>
+        <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Search the library</span>
+        <input type="text" placeholder="Search: water purification, splints, frostbite" style="flex: 1; border: 0; background: transparent; font-family: Barlow, sans-serif; font-size: 18px; color: #1b1c18; outline: none">
+      </label>
+      <button type="button" style="height: 56px; padding: 0 28px; background: #b4470c; color: #f4f3e8; border: 0; border-radius: 2px; font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 19px; letter-spacing: 0.08em; text-transform: uppercase">Search</button>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid #1b1c18; border-left: 1px solid #b9b9a2">
+      <a href="#" style="display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; border-right: 1px solid #b9b9a2; border-bottom: 1px solid #b9b9a2; text-decoration: none; color: #1b1c18">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #b4470c">01</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"></path></svg></div>
+        <div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px; text-transform: uppercase">First aid</div>
+        <div style="font-size: 15px; line-height: 1.5; color: #4d4e44">Bleeding, burns, bites, breathing, shock</div>
+      </a>
+      <a href="#" style="display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; border-right: 1px solid #b9b9a2; border-bottom: 1px solid #b9b9a2; text-decoration: none; color: #1b1c18">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #b4470c">02</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M12 3l6 9a6 6 0 1 1-12 0z"></path></svg></div>
+        <div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px; text-transform: uppercase">Water</div>
+        <div style="font-size: 15px; line-height: 1.5; color: #4d4e44">Storage, boiling, filters, tablets</div>
+      </a>
+      <a href="#" style="display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; border-right: 1px solid #b9b9a2; border-bottom: 1px solid #b9b9a2; text-decoration: none; color: #1b1c18">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #b4470c">03</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M3 20L12 4l9 16zM12 20v-6"></path></svg></div>
+        <div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px; text-transform: uppercase">Shelter</div>
+        <div style="font-size: 15px; line-height: 1.5; color: #4d4e44">Cold, heat, storms, evacuation</div>
+      </a>
+      <a href="#" style="display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; border-right: 1px solid #b9b9a2; border-bottom: 1px solid #b9b9a2; text-decoration: none; color: #1b1c18">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #b4470c">04</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M5 3v8a3 3 0 0 0 6 0V3M8 3v18M17 3c-2 2-3 5-3 8h3v10"></path></svg></div>
+        <div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px; text-transform: uppercase">Food</div>
+        <div style="font-size: 15px; line-height: 1.5; color: #4d4e44">Safe storage, canning, outages</div>
+      </a>
+      <a href="#" style="display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; border-right: 1px solid #b9b9a2; border-bottom: 1px solid #b9b9a2; text-decoration: none; color: #1b1c18">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #b4470c">05</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"></path></svg></div>
+        <div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px; text-transform: uppercase">Power</div>
+        <div style="font-size: 15px; line-height: 1.5; color: #4d4e44">Generators, carbon monoxide, batteries</div>
+      </a>
+      <a href="#" style="display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; border-right: 1px solid #b9b9a2; border-bottom: 1px solid #b9b9a2; text-decoration: none; color: #1b1c18">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #b4470c">06</span><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true"><path d="M12 20v-8M8 8a6 6 0 0 1 8 0M5 5a10 10 0 0 1 14 0"></path><circle cx="12" cy="12" r="1"></circle></svg></div>
+        <div style="font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 30px; text-transform: uppercase">Comms</div>
+        <div style="font-size: 15px; line-height: 1.5; color: #4d4e44">Radio, family plans, signals</div>
+      </a>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

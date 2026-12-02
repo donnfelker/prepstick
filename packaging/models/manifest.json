@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "repair_url": "https://prepstick.example/repair",
+  "models": [
+    {
+      "id": "qwen3.5-4b-q4_k_m",
+      "display_name": "Qwen3.5 4B",
+      "file": "Qwen3.5-4B-Q4_K_M.gguf",
+      "tier": "standard",
+      "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+      "size_bytes": 2740937888,
+      "license": "Apache-2.0",
+      "context_length": 16384,
+      "small_model_notice": true,
+      "mmproj": {
+        "file": "mmproj-Qwen3.5-4B-F16.gguf",
+        "sha256": "cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864",
+        "size_bytes": 672423616,
+        "license": "Apache-2.0"
+      }
+    },
+    {
+      "id": "qwen3.5-9b-q4_k_m",
+      "display_name": "Qwen3.5 9B",
+      "file": "Qwen3.5-9B-Q4_K_M.gguf",
+      "tier": "large",
+      "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+      "size_bytes": 5680522464,
+      "license": "Apache-2.0",
+      "context_length": 16384,
+      "small_model_notice": false,
+      "mmproj": {
+        "file": "mmproj-Qwen3.5-9B-F16.gguf",
+        "sha256": "f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f",
+        "size_bytes": 918166080,
+        "license": "Apache-2.0"
+      }
+    }
+  ],
+  "embedding": {
+    "id": "bge-small-en-v1.5-q8_0",
+    "file": "bge-small-en-v1.5-q8_0.gguf",
+    "sha256": "f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804",
+    "size_bytes": 36685152,
+    "license": "MIT",
+    "context_length": 512
+  },
+  "speech": {
+    "id": "whisper-base.en",
+    "file": "ggml-base.en.bin",
+    "sha256": "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
+    "size_bytes": 147964211,
+    "license": "MIT",
+    "language": "en"
+  }
+}

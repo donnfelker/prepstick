@@ -1,0 +1,27 @@
+[package]
+name = "prepstick-library"
+description = "Library and document search: FTS5 index, passages, tools, citations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+prepstick-common.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+hex.workspace = true
+chrono.workspace = true
+pdf-extract.workspace = true
+# NFKC folds PDF ligatures (U+FB01 "ﬁ") and full-width forms so they match plain queries.
+unicode-normalization = "0.1.25"
+tracing.workspace = true
+# Read-only map of library/index/vectors.bin for brute-force vector search.
+memmap2 = "0.9"
+
+[dev-dependencies]
+tempfile.workspace = true

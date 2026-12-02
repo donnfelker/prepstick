@@ -1,0 +1,14 @@
+/target
+**/node_modules
+/ui/dist
+# Local dev stick: mirrors the USB layout, holds multi-GB engine and model files
+/dev-stick
+/spike/downloads
+*.gguf
+*.pmtiles
+*.zim
+/tools/*/out
+.DS_Store
+._*
+/evals/runs/logs
+/.claude/worktrees

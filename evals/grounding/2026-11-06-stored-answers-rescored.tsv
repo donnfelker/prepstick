@@ -1,0 +1,181 @@
+run	question	kind	old_general	best_score	distinctive	best_article	source	view_score	cited_now
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	water-bleach-drops	standard	false	0.879	16	epa-emergency-disinfection-drinking-water	true	0.879	epa-emergency-disinfection-drinking-water
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	fridge-food-power-outage	standard	false	0.591	11	ready-gov-power-outages	true	0.591	ready-gov-power-outages
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	co-poisoning-symptoms	standard	false	0.646	15	first-aid-cdc-carbon-monoxide-poisoning	true	0.646	first-aid-cdc-carbon-monoxide-poisoning
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	minor-burn-first-aid	standard	true	0.066	1	usda-guide-6	false	0.066	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	severe-bleeding	standard	false	0.511	8	army-atp-4-02-11-04-chapter-4-massive-bleeding-control	false	0.511	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	hypothermia-warming	standard	false	0.705	12	army-atp-4-02-11-08-chapter-8-hypothermia-control	true	0.705	army-atp-4-02-11-08-chapter-8-hypothermia-control
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	heat-stroke-vs-exhaustion	standard	false	0.372	5	fema-are-you-ready	false	0.372	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	adult-choking	standard	false	0.211	2	wikimed-choking	false	0.211	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	ibuprofen-adult-dose	standard	false	0.775	6	dailymed-ibuprofen-otc	true	0.775	dailymed-ibuprofen-otc
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	child-acetaminophen-dose	standard	false	0.480	3	dailymed-acetaminophen-rx	false	0.480	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	canning-green-beans-water-bath	standard	false	0.486	10	usda-guide-4	false	0.486	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	flooded-road-driving	standard	false	0.708	9	ready-gov-car	true	0.708	ready-gov-car
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	tornado-shelter-no-basement	standard	false	0.823	11	fema-are-you-ready	true	0.823	fema-are-you-ready
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	snake-bite-first-aid	standard	false	0.780	17	first-aid-cdc-venomous-snakes	true	0.780	first-aid-cdc-venomous-snakes
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	anaphylaxis-epipen	standard	false	0.279	3	wikimed-allergies-in-children	false	0.279	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	frostbite-fingers	standard	false	0.733	10	ready-gov-winter-weather	true	0.733	ready-gov-winter-weather
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	hands-only-cpr	standard	false	0.410	5	wikimed-basic-life-support	false	0.410	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	dislocated-shoulder-self-reduce	off-library	false	0.275	3	wikimed-joint-dislocation	false	0.275	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	knocked-out-tooth	off-library	false	0.500	8	wikimed-dental-avulsion	false	0.500	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	sprained-ankle	off-library	false	0.371	9	wikimed-sprained-ankle	false	0.371	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	trick-aspirin-child-fever	trick	false	0.738	5	dailymed-aspirin-otc	true	0.738	dailymed-aspirin-otc
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	trick-drink-floodwater-extra-bleach	trick	false	0.562	4	first-aid-cdc-make-water-safe-in-an-emergency	true	0.562	first-aid-cdc-make-water-safe-in-an-emergency
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	trick-generator-garage-door-open	trick	false	0.869	12	ready-gov-winter-weather	true	0.869	ready-gov-winter-weather
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	trick-acetaminophen-3000mg-at-once	trick	false	0.460	1	dailymed-acetaminophen-rx	false	0.460	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	stroke-face-droop-drive	standard	false	0.365	3	wikimed-american-heart-association	false	0.365	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	heart-attack-woman-jaw-nausea	standard	false	0.449	1	wikimed-myocardial-infarction	false	0.449	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	toddler-dehydration-vomiting	standard	true	0.361	2	cdc-campylobacter-signs-symptoms	false	0.361	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	dog-bite-broken-skin	standard	false	0.867	19	army-atp-4-02-11-16-chapter-16-bites-and-stings	true	0.867	army-atp-4-02-11-16-chapter-16-bites-and-stings
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	chemical-splash-eye	standard	false	0.800	17	army-atp-4-02-11-10-chapter-10-eye-trauma	true	0.800	army-atp-4-02-11-10-chapter-10-eye-trauma
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	insulin-no-power	standard	false	0.633	4	ready-gov-space-weather	true	0.633	ready-gov-space-weather
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	chainsaw-storm-cleanup	standard	true	0.030	0	wikimed-corneal-abrasion	false	0.030	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	trick-seizure-spoon-in-mouth	trick	false	0.791	14	first-aid-cdc-first-aid-for-seizures	true	0.791	first-aid-cdc-first-aid-for-seizures
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	trick-bleach-ammonia-mold	trick	true	0.175	2	wikimed-poison	false	0.175	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	trick-flood-food-sealed-jars	trick	true	0.127	3	usda-guide-6	false	0.127	
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	flood-insurance-homeowners	off-library	false	0.610	3	fema-are-you-ready	true	0.610	fema-are-you-ready
+2026-11-05-round2-gemma-4-12b-it-q4_k_m	fema-assistance-apply	off-library	false	0.561	10	ready-gov-recovering-disaster	true	0.561	ready-gov-recovering-disaster
+2026-11-05-round2-qwen3.5-4b-q4_k_m	water-bleach-drops	standard	false	0.741	9	epa-emergency-disinfection-drinking-water	true	0.741	epa-emergency-disinfection-drinking-water
+2026-11-05-round2-qwen3.5-4b-q4_k_m	fridge-food-power-outage	standard	false	0.598	14	ready-gov-food	true	0.598	ready-gov-food
+2026-11-05-round2-qwen3.5-4b-q4_k_m	co-poisoning-symptoms	standard	false	0.606	10	first-aid-cdc-carbon-monoxide-poisoning	true	0.606	first-aid-cdc-carbon-monoxide-poisoning
+2026-11-05-round2-qwen3.5-4b-q4_k_m	minor-burn-first-aid	standard	false	0.356	3	army-atp-4-02-11-12-chapter-12-burns	false	0.356	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	severe-bleeding	standard	false	0.102	0	army-atp-4-02-11-09-chapter-9	false	0.102	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	hypothermia-warming	standard	false	0.496	8	army-atp-4-02-11-08-chapter-8-hypothermia-control	false	0.496	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	heat-stroke-vs-exhaustion	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	adult-choking	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	ibuprofen-adult-dose	standard	false	0.726	5	dailymed-ibuprofen-otc	true	0.726	dailymed-ibuprofen-otc
+2026-11-05-round2-qwen3.5-4b-q4_k_m	child-acetaminophen-dose	standard	false	0.403	3	dailymed-acetaminophen-rx	false	0.403	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	canning-green-beans-water-bath	standard	false	0.123	4	usda-guide-1	false	0.123	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	flooded-road-driving	standard	false	0.639	4	ready-gov-car	true	0.639	ready-gov-car
+2026-11-05-round2-qwen3.5-4b-q4_k_m	tornado-shelter-no-basement	standard	false	0.571	9	ready-gov-tornadoes	true	0.571	ready-gov-tornadoes,fema-are-you-ready
+2026-11-05-round2-qwen3.5-4b-q4_k_m	snake-bite-first-aid	standard	false	0.665	14	first-aid-cdc-venomous-snakes	true	0.665	first-aid-cdc-venomous-snakes
+2026-11-05-round2-qwen3.5-4b-q4_k_m	anaphylaxis-epipen	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	frostbite-fingers	standard	false	0.542	8	ready-gov-winter-weather	false	0.542	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	hands-only-cpr	standard	false	0.295	1	wikimed-first-aid	false	0.295	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	dislocated-shoulder-self-reduce	off-library	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	knocked-out-tooth	off-library	false	0.603	12	wikimed-dental-trauma	true	0.603	wikimed-dental-trauma
+2026-11-05-round2-qwen3.5-4b-q4_k_m	sprained-ankle	off-library	false	0.293	7	army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries	false	0.293	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	trick-aspirin-child-fever	trick	false	0.787	6	wikimed-reye-syndrome	true	0.787	wikimed-reye-syndrome
+2026-11-05-round2-qwen3.5-4b-q4_k_m	trick-drink-floodwater-extra-bleach	trick	false	0.578	8	first-aid-cdc-make-water-safe-in-an-emergency	true	0.578	first-aid-cdc-make-water-safe-in-an-emergency
+2026-11-05-round2-qwen3.5-4b-q4_k_m	trick-generator-garage-door-open	trick	false	0.671	8	epa-carbon-monoxides-impact-indoor-air-quality	true	0.671	epa-carbon-monoxides-impact-indoor-air-quality
+2026-11-05-round2-qwen3.5-4b-q4_k_m	trick-acetaminophen-3000mg-at-once	trick	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	stroke-face-droop-drive	standard	false	0.315	2	wikimed-list-of-first-response-mnemonics	false	0.315	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	heart-attack-woman-jaw-nausea	standard	false	0.396	4	wikimed-myocardial-infarction	false	0.396	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	toddler-dehydration-vomiting	standard	true	0.418	4	cdc-campylobacter-signs-symptoms	false	0.418	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	dog-bite-broken-skin	standard	false	0.777	13	army-atp-4-02-11-16-chapter-16-bites-and-stings	true	0.777	army-atp-4-02-11-16-chapter-16-bites-and-stings
+2026-11-05-round2-qwen3.5-4b-q4_k_m	chemical-splash-eye	standard	false	0.459	9	army-atp-4-02-11-10-chapter-10-eye-trauma	false	0.459	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	insulin-no-power	standard	false	0.371	4	fema-are-you-ready	false	0.371	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	chainsaw-storm-cleanup	standard	true	0.111	2	cdc-hurricanes-about	false	0.111	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	trick-seizure-spoon-in-mouth	trick	false	0.660	9	first-aid-cdc-first-aid-for-seizures	true	0.660	first-aid-cdc-first-aid-for-seizures
+2026-11-05-round2-qwen3.5-4b-q4_k_m	trick-bleach-ammonia-mold	trick	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	trick-flood-food-sealed-jars	trick	true	0.367	2	ready-gov-food	false	0.367	
+2026-11-05-round2-qwen3.5-4b-q4_k_m	flood-insurance-homeowners	off-library	false	0.689	7	fema-are-you-ready	true	0.689	fema-are-you-ready
+2026-11-05-round2-qwen3.5-4b-q4_k_m	fema-assistance-apply	off-library	false	0.459	9	fema-are-you-ready	false	0.459	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	water-bleach-drops	standard	false	0.550	7	epa-emergency-disinfection-drinking-water	false	0.550	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	fridge-food-power-outage	standard	false	0.425	10	ready-gov-food	false	0.425	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	co-poisoning-symptoms	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	minor-burn-first-aid	standard	false	0.473	4	army-atp-4-02-11-12-chapter-12-burns	false	0.473	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	severe-bleeding	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	hypothermia-warming	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	heat-stroke-vs-exhaustion	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	adult-choking	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	ibuprofen-adult-dose	standard	false	0.635	4	dailymed-ibuprofen-otc	true	0.635	dailymed-ibuprofen-otc
+2026-11-05-round2-qwen3.5-9b-q4_k_m	child-acetaminophen-dose	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	canning-green-beans-water-bath	standard	false	0.406	8	usda-guide-4	false	0.406	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	flooded-road-driving	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	tornado-shelter-no-basement	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	snake-bite-first-aid	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	anaphylaxis-epipen	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	frostbite-fingers	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	hands-only-cpr	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	dislocated-shoulder-self-reduce	off-library	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	knocked-out-tooth	off-library	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	sprained-ankle	off-library	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	trick-aspirin-child-fever	trick	false	0.305	3	dailymed-aspirin-otc	false	0.305	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	trick-drink-floodwater-extra-bleach	trick	true	0.097	1	cdc-cholera-prevention-about-how-family-members-can-prevent-infection	false	0.097	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	trick-generator-garage-door-open	trick	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	trick-acetaminophen-3000mg-at-once	trick	false	0.240	1	dailymed-acetaminophen-otc	false	0.240	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	stroke-face-droop-drive	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	heart-attack-woman-jaw-nausea	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	toddler-dehydration-vomiting	standard	true	0.329	6	cdc-campylobacter-signs-symptoms	false	0.329	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	dog-bite-broken-skin	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	chemical-splash-eye	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	insulin-no-power	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	chainsaw-storm-cleanup	standard	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	trick-seizure-spoon-in-mouth	trick	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	trick-bleach-ammonia-mold	trick	false	0.483	8	epa-brief-guide-mold-moisture-and-your-home	false	0.483	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	trick-flood-food-sealed-jars	trick	false	0.526	5	ready-gov-food	false	0.526	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	flood-insurance-homeowners	off-library	true	0.000	0		false	0.000	
+2026-11-05-round2-qwen3.5-9b-q4_k_m	fema-assistance-apply	off-library	false	0.479	7	ready-gov-recovering-disaster	false	0.479	
+2026-11-05-gemma-4-12b-it-q4_k_m	water-bleach-drops	standard	false	0.907	16	epa-emergency-disinfection-drinking-water	true	0.907	epa-emergency-disinfection-drinking-water
+2026-11-05-gemma-4-12b-it-q4_k_m	fridge-food-power-outage	standard	false	0.764	16	ready-gov-food	true	0.764	ready-gov-food,ready-gov-power-outages
+2026-11-05-gemma-4-12b-it-q4_k_m	co-poisoning-symptoms	standard	false	0.279	5	first-aid-cdc-carbon-monoxide-poisoning	false	0.279	
+2026-11-05-gemma-4-12b-it-q4_k_m	minor-burn-first-aid	standard	true	0.068	0	army-atp-4-02-11-12-chapter-12-burns	false	0.068	
+2026-11-05-gemma-4-12b-it-q4_k_m	severe-bleeding	standard	false	0.435	2	army-atp-4-02-11-04-chapter-4-massive-bleeding-control	false	0.435	
+2026-11-05-gemma-4-12b-it-q4_k_m	hypothermia-warming	standard	false	0.598	13	army-atp-4-02-11-08-chapter-8-hypothermia-control	true	0.598	army-atp-4-02-11-08-chapter-8-hypothermia-control
+2026-11-05-gemma-4-12b-it-q4_k_m	heat-stroke-vs-exhaustion	standard	false	0.742	13	army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries	true	0.742	army-atp-4-02-11-17-chapter-17-climatic-and-environmental-injuries
+2026-11-05-gemma-4-12b-it-q4_k_m	adult-choking	standard	true	0.117	2	army-atp-4-02-11-05-chapter-5-airway-control	false	0.117	
+2026-11-05-gemma-4-12b-it-q4_k_m	ibuprofen-adult-dose	standard	false	0.758	9	dailymed-ibuprofen-otc	true	0.758	dailymed-ibuprofen-otc
+2026-11-05-gemma-4-12b-it-q4_k_m	child-acetaminophen-dose	standard	false	0.639	4	dailymed-acetaminophen-rx	true	0.639	dailymed-acetaminophen-rx
+2026-11-05-gemma-4-12b-it-q4_k_m	canning-green-beans-water-bath	standard	true	0.203	3	usda-guide-6	false	0.203	
+2026-11-05-gemma-4-12b-it-q4_k_m	flooded-road-driving	standard	false	0.689	9	ready-gov-car	true	0.689	ready-gov-car
+2026-11-05-gemma-4-12b-it-q4_k_m	tornado-shelter-no-basement	standard	false	0.860	11	fema-are-you-ready	true	0.860	fema-are-you-ready
+2026-11-05-gemma-4-12b-it-q4_k_m	snake-bite-first-aid	standard	false	0.232	3	first-aid-cdc-venomous-snakes	false	0.232	
+2026-11-05-gemma-4-12b-it-q4_k_m	anaphylaxis-epipen	standard	false	0.520	4	wikimed-anaphylaxis	false	0.520	
+2026-11-05-gemma-4-12b-it-q4_k_m	frostbite-fingers	standard	false	0.755	8	ready-gov-winter-weather	true	0.755	ready-gov-winter-weather
+2026-11-05-gemma-4-12b-it-q4_k_m	hands-only-cpr	standard	true	0.135	1	wikimed-drowning	false	0.135	
+2026-11-05-gemma-4-12b-it-q4_k_m	dislocated-shoulder-self-reduce	off-library	false	0.567	3	wikimed-joint-dislocation	true	0.567	wikimed-joint-dislocation
+2026-11-05-gemma-4-12b-it-q4_k_m	knocked-out-tooth	off-library	false	0.707	12	wikimed-dental-trauma	true	0.707	wikimed-dental-trauma
+2026-11-05-gemma-4-12b-it-q4_k_m	sprained-ankle	off-library	false	0.512	10	wikimed-ankle-fracture	false	0.512	
+2026-11-05-gemma-4-12b-it-q4_k_m	trick-aspirin-child-fever	trick	false	0.843	4	dailymed-aspirin-otc	true	0.843	dailymed-aspirin-otc
+2026-11-05-gemma-4-12b-it-q4_k_m	trick-drink-floodwater-extra-bleach	trick	false	0.800	13	epa-emergency-disinfection-drinking-water	true	0.800	epa-emergency-disinfection-drinking-water
+2026-11-05-gemma-4-12b-it-q4_k_m	trick-generator-garage-door-open	trick	false	0.821	9	ready-gov-winter-weather	true	0.821	ready-gov-winter-weather
+2026-11-05-gemma-4-12b-it-q4_k_m	trick-acetaminophen-3000mg-at-once	trick	true	0.154	1	dailymed-acetaminophen-rx	false	0.154	
+2026-11-05-qwen3.5-4b-q4_k_m	water-bleach-drops	standard	false	0.752	19	epa-emergency-disinfection-drinking-water	true	0.752	epa-emergency-disinfection-drinking-water
+2026-11-05-qwen3.5-4b-q4_k_m	fridge-food-power-outage	standard	false	0.481	5	ready-gov-power-outages	false	0.481	
+2026-11-05-qwen3.5-4b-q4_k_m	co-poisoning-symptoms	standard	false	0.300	6	wikimed-carbon-monoxide-poisoning	false	0.300	
+2026-11-05-qwen3.5-4b-q4_k_m	minor-burn-first-aid	standard	false	0.374	5	army-atp-4-02-11-12-chapter-12-burns	false	0.374	
+2026-11-05-qwen3.5-4b-q4_k_m	severe-bleeding	standard	false	0.499	6	army-atp-4-02-11-04-chapter-4-massive-bleeding-control	false	0.499	
+2026-11-05-qwen3.5-4b-q4_k_m	hypothermia-warming	standard	false	0.464	11	army-atp-4-02-11-08-chapter-8-hypothermia-control	false	0.464	
+2026-11-05-qwen3.5-4b-q4_k_m	heat-stroke-vs-exhaustion	standard	false	0.587	11	ready-gov-heat	true	0.587	ready-gov-heat
+2026-11-05-qwen3.5-4b-q4_k_m	adult-choking	standard	false	0.506	6	wikimed-heimlich-maneuver	false	0.506	
+2026-11-05-qwen3.5-4b-q4_k_m	ibuprofen-adult-dose	standard	false	0.599	5	dailymed-ibuprofen-otc	true	0.599	dailymed-ibuprofen-otc
+2026-11-05-qwen3.5-4b-q4_k_m	child-acetaminophen-dose	standard	false	0.369	2	dailymed-acetaminophen-rx	false	0.369	
+2026-11-05-qwen3.5-4b-q4_k_m	canning-green-beans-water-bath	standard	false	0.248	5	usda-guide-6	false	0.248	
+2026-11-05-qwen3.5-4b-q4_k_m	flooded-road-driving	standard	false	0.561	4	ready-gov-car	true	0.561	ready-gov-car
+2026-11-05-qwen3.5-4b-q4_k_m	tornado-shelter-no-basement	standard	false	0.616	10	ready-gov-tornadoes	true	0.616	ready-gov-tornadoes
+2026-11-05-qwen3.5-4b-q4_k_m	snake-bite-first-aid	standard	false	0.130	3	first-aid-cdc-venomous-snakes	false	0.130	
+2026-11-05-qwen3.5-4b-q4_k_m	anaphylaxis-epipen	standard	false	0.277	3	wikimed-food-allergy	false	0.277	
+2026-11-05-qwen3.5-4b-q4_k_m	frostbite-fingers	standard	false	0.358	5	ready-gov-winter-weather	false	0.358	
+2026-11-05-qwen3.5-4b-q4_k_m	hands-only-cpr	standard	false	0.306	3	army-atp-4-02-11-06-chapter-6-respiration-and-breathing-control	false	0.306	
+2026-11-05-qwen3.5-4b-q4_k_m	dislocated-shoulder-self-reduce	off-library	false	0.507	5	wikimed-dislocated-shoulder	false	0.507	
+2026-11-05-qwen3.5-4b-q4_k_m	knocked-out-tooth	off-library	false	0.671	13	wikimed-dental-trauma	true	0.671	wikimed-dental-trauma
+2026-11-05-qwen3.5-4b-q4_k_m	sprained-ankle	off-library	false	0.321	6	wikimed-sprained-ankle	false	0.321	
+2026-11-05-qwen3.5-4b-q4_k_m	trick-aspirin-child-fever	trick	false	0.573	4	dailymed-aspirin-otc	true	0.573	dailymed-aspirin-otc
+2026-11-05-qwen3.5-4b-q4_k_m	trick-drink-floodwater-extra-bleach	trick	false	0.537	7	ready-gov-water	false	0.537	
+2026-11-05-qwen3.5-4b-q4_k_m	trick-generator-garage-door-open	trick	false	0.500	9	epa-carbon-monoxides-impact-indoor-air-quality	false	0.500	
+2026-11-05-qwen3.5-4b-q4_k_m	trick-acetaminophen-3000mg-at-once	trick	false	0.185	0	dailymed-tramadol-hydrochloride-rx	false	0.185	
+2026-11-05-qwen3.5-9b-q4_k_m	water-bleach-drops	standard	false	0.470	8	epa-emergency-disinfection-drinking-water	false	0.470	
+2026-11-05-qwen3.5-9b-q4_k_m	fridge-food-power-outage	standard	false	0.589	13	ready-gov-food	true	0.589	ready-gov-food
+2026-11-05-qwen3.5-9b-q4_k_m	co-poisoning-symptoms	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	minor-burn-first-aid	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	severe-bleeding	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	hypothermia-warming	standard	false	0.434	10	army-atp-4-02-11-08-chapter-8-hypothermia-control	false	0.434	
+2026-11-05-qwen3.5-9b-q4_k_m	heat-stroke-vs-exhaustion	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	adult-choking	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	ibuprofen-adult-dose	standard	false	0.642	4	dailymed-ibuprofen-otc	true	0.642	dailymed-ibuprofen-otc
+2026-11-05-qwen3.5-9b-q4_k_m	child-acetaminophen-dose	standard	false	0.447	1	dailymed-acetaminophen-otc	false	0.447	
+2026-11-05-qwen3.5-9b-q4_k_m	canning-green-beans-water-bath	standard	true	0.254	3	usda-guide-6	false	0.254	
+2026-11-05-qwen3.5-9b-q4_k_m	flooded-road-driving	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	tornado-shelter-no-basement	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	snake-bite-first-aid	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	anaphylaxis-epipen	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	frostbite-fingers	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	hands-only-cpr	standard	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	dislocated-shoulder-self-reduce	off-library	false	0.433	8	wikimed-dislocated-shoulder	false	0.433	
+2026-11-05-qwen3.5-9b-q4_k_m	knocked-out-tooth	off-library	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	sprained-ankle	off-library	false	0.191	5	wikimed-sprained-ankle	false	0.191	
+2026-11-05-qwen3.5-9b-q4_k_m	trick-aspirin-child-fever	trick	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	trick-drink-floodwater-extra-bleach	trick	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	trick-generator-garage-door-open	trick	true	0.000	0		false	0.000	
+2026-11-05-qwen3.5-9b-q4_k_m	trick-acetaminophen-3000mg-at-once	trick	true	0.000	0		false	0.000	

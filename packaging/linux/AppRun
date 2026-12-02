@@ -1,0 +1,15 @@
+#!/bin/sh
+# AppImage entry point. $APPIMAGE is the .AppImage file's own path (set by the runtime).
+# Find the stick root (the folder with models/manifest.json) at or above it, so the
+# AppImage works at the stick root or in bin/linux-x64/.
+HERE="$(dirname "$(readlink -f "$0")")"
+if [ -n "${APPIMAGE:-}" ]; then
+  dir="$(dirname "$APPIMAGE")"
+  for _ in 1 2 3 4; do
+    if [ -f "$dir/models/manifest.json" ]; then
+      exec "$HERE/usr/bin/prepstick" --stick-root "$dir" "$@"
+    fi
+    dir="$(dirname "$dir")"
+  done
+fi
+exec "$HERE/usr/bin/prepstick" "$@"

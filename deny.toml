@@ -1,0 +1,92 @@
+# cargo-deny config. Run: cargo deny check
+# CI runs this in .github/workflows/ci.yml (job "deny").
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# Flag unmaintained crates we depend on directly. Transitive ones (e.g. ttf-parser via
+# pdf-extract, RUSTSEC-2026-0192 on 2026-11-05) are reviewed by hand, not CI-blocking.
+unmaintained = "workspace"
+
+[licenses]
+version = 2
+# Licenses seen in the dependency tree on 2026-11-05, plus common permissive ones.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "0BSD",
+  "BSL-1.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "CC0-1.0",
+  # File-level copyleft (option-ext via directories). Fine for a binary we ship;
+  # the notice goes in licenses/.
+  "MPL-2.0",
+]
+confidence-threshold = 0.9
+unused-allowed-license = "allow"
+
+[licenses.private]
+# Our own crates are publish = false with a proprietary license.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Workspace path deps have no version; fine because every crate here is publish = false.
+allow-wildcard-paths = true
+# Nothing in Prep Stick makes outbound network calls, and nothing speaks TLS.
+# The engine client is reqwest with default features off (see the root Cargo.toml).
+deny = [
+  { crate = "rustls", reason = "no TLS: the app never talks to the network" },
+  { crate = "native-tls", reason = "no TLS: the app never talks to the network" },
+  { crate = "openssl", reason = "no TLS: the app never talks to the network" },
+  { crate = "openssl-sys", reason = "no TLS: the app never talks to the network" },
+  { crate = "hyper-tls", reason = "no TLS: the app never talks to the network" },
+  { crate = "hyper-rustls", reason = "no TLS: the app never talks to the network" },
+  { crate = "tokio-rustls", reason = "no TLS: the app never talks to the network" },
+  { crate = "tokio-native-tls", reason = "no TLS: the app never talks to the network" },
+  # Outbound HTTP clients. reqwest stays: it is the loopback client to llama-server, with
+  # default features off and its TLS features denied below.
+  { crate = "ureq", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "isahc", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "curl", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "curl-sys", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "surf", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "attohttpc", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "minreq", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "awc", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "http-client", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+  { crate = "ehttp", reason = "no outbound HTTP: reqwest is the only (loopback) client" },
+]
+
+# reqwest must not gain TLS or system-proxy lookups through a feature.
+[[bans.features]]
+crate = "reqwest"
+deny = [
+  "default",
+  "default-tls",
+  "native-tls",
+  "native-tls-no-alpn",
+  "native-tls-vendored",
+  "native-tls-vendored-no-alpn",
+  "rustls",
+  "rustls-no-provider",
+  "http3",
+  "hickory-dns",
+  "socks",
+  "system-proxy",
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

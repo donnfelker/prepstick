@@ -1,0 +1,512 @@
+/* Field Kit: see docs/design-system.md. Night is the default; day is sage paper.
+   Fonts are bundled (OFL) so the app makes no outbound requests. */
+
+:root {
+  /* Night */
+  --ground: #141512;
+  --panel: #1c1d19;
+  --raised: #23241f;
+  --line: #33342d;
+  --line-strong: #4a4b42;
+  --text: #ecebe2;
+  --muted: #a3a396;
+  --dim: #8a8a7c;
+  --select-arrow: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a3a396' stroke-width='2.6' stroke-linecap='square'><path d='M5 9l7 7 7-7'/></svg>");
+  --accent: #f26a1b;
+  --accent-text: #141512;
+  --ok: #9cc26a;
+  --caution: #e8b23a;
+  --danger: #ff6b5b;
+
+  /* Older names, mapped onto Field Kit so every component follows it. */
+  --bg: var(--ground);
+  --surface: var(--panel);
+  --surface-2: var(--raised);
+  --border: var(--line);
+  --text-muted: var(--muted);
+  --accent-soft: #3a2414;
+  --link: #ff8a45;
+  --warn-bg: var(--panel);
+  --warn-border: var(--caution);
+  --warn-text: var(--text);
+  --danger-soft: var(--panel);
+  --highlight: #5a3a10;
+  --focus: #f2a46b;
+  --code-bg: #10110e;
+  --shadow: none;
+  --radius: 2px;
+
+  --font: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --display: 'Barlow Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme='system'] {
+    --ground: #dcdcc6;
+    --panel: #e9e9d8;
+    --raised: #d0d0b8;
+    --line: #b9b9a2;
+    --line-strong: #1b1c18;
+    --text: #1b1c18;
+    --muted: #4d4e44;
+    --dim: #5c5d52;
+    --select-arrow: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234d4e44' stroke-width='2.6' stroke-linecap='square'><path d='M5 9l7 7 7-7'/></svg>");
+    --accent: #b4470c;
+    --accent-text: #f4f3e8;
+    --ok: #3d5a1e;
+    --caution: #8a6200;
+    --danger: #b3261e;
+    --accent-soft: #efd9c6;
+    --link: #8f3708;
+    --highlight: #f2d27a;
+    --focus: #8f3708;
+    --code-bg: #e2e2cf;
+    color-scheme: light;
+  }
+}
+
+:root[data-theme='light'] {
+  --ground: #dcdcc6;
+  --panel: #e9e9d8;
+  --raised: #d0d0b8;
+  --line: #b9b9a2;
+  --line-strong: #1b1c18;
+  --text: #1b1c18;
+  --muted: #4d4e44;
+  --dim: #5c5d52;
+  --select-arrow: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234d4e44' stroke-width='2.6' stroke-linecap='square'><path d='M5 9l7 7 7-7'/></svg>");
+  --accent: #b4470c;
+  --accent-text: #f4f3e8;
+  --ok: #3d5a1e;
+  --caution: #8a6200;
+  --danger: #b3261e;
+  --accent-soft: #efd9c6;
+  --link: #8f3708;
+  --highlight: #f2d27a;
+  --focus: #8f3708;
+  --code-bg: #e2e2cf;
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--ground);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 17px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+#app {
+  height: 100%;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  line-height: 1.05;
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* Mono uppercase label: section labels, data, status. */
+.label {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 44px;
+  padding: 0.35em 1.15em;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+  text-decoration: none;
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.btn.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  background: var(--accent);
+}
+
+/* A disabled main action drops the orange instead of turning brown. */
+.btn.primary:disabled {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--dim);
+  opacity: 1;
+}
+
+.btn.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.btn.small {
+  min-height: 34px;
+  padding: 0.15em 0.8em;
+  font-size: 15px;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text);
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--raised);
+  border-color: var(--line);
+}
+
+.icon-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+input[type='text'],
+input[type='search'],
+input[type='password'],
+input[type='number'],
+select,
+textarea {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 0.5em 0.85em;
+  min-height: 44px;
+}
+
+/* Our own line chevron (--select-arrow), so the arrow sits inside the padding (the native one hugs the edge). */
+select {
+  appearance: none;
+  padding-right: 2.4em;
+  background-image: var(--select-arrow);
+  background-position: right 0.85em center;
+  background-size: 12px 12px;
+  background-repeat: no-repeat;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--dim);
+}
+
+.page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 2rem 1rem 3rem;
+}
+
+.page h1 {
+  font-size: 2.6rem;
+  margin: 0 0 1rem;
+}
+
+.page h2 {
+  font-size: 1.5rem;
+  margin: 1.6rem 0 0.6rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1.1rem 1.25rem;
+}
+
+/* Caution notice: hairline panel, amber top rule. */
+.notice {
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--caution);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 0.7rem 1rem;
+}
+
+.error-box {
+  border: 1px solid var(--danger);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 0.7rem 1rem;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.progress {
+  width: 100%;
+  height: 6px;
+  border-radius: 0;
+  background: var(--panel);
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.progress > div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.4s ease;
+}
+
+.progress.indeterminate > div {
+  width: 35%;
+  animation: slide 1.6s ease-in-out infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* Rendered markdown: answers and articles stay sentence case. */
+.md {
+  overflow-wrap: anywhere;
+}
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md blockquote,
+.md table {
+  margin: 0.65em 0;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  font-family: var(--display);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+  margin: 1.1em 0 0.4em;
+}
+
+.md h1 {
+  font-size: 1.6rem;
+}
+.md h2 {
+  font-size: 1.35rem;
+}
+.md h3,
+.md h4 {
+  font-size: 1.15rem;
+}
+
+.md ul,
+.md ol {
+  padding-left: 1.4em;
+}
+
+.md li::marker {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.85em;
+}
+
+.md blockquote {
+  border-left: 2px solid var(--line-strong);
+  padding-left: 0.9em;
+  color: var(--muted);
+}
+
+.md code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--code-bg);
+  padding: 0.1em 0.35em;
+  border-radius: 0;
+}
+
+.md .code-block {
+  position: relative;
+  margin: 0.7em 0;
+}
+
+.md pre {
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.8em 1em;
+  overflow-x: auto;
+  margin: 0;
+}
+
+.md pre code {
+  background: none;
+  padding: 0;
+  font-size: 0.86rem;
+}
+
+.md .copy-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  min-height: 28px;
+  padding: 0.1em 0.6em;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.md table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+}
+
+.md th,
+.md td {
+  border: 1px solid var(--line);
+  padding: 0.35em 0.65em;
+  text-align: left;
+}
+
+.md th {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.md .img-placeholder {
+  color: var(--muted);
+  font-style: italic;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .progress.indeterminate > div {
+    width: 100%;
+    opacity: 0.5;
+  }
+}

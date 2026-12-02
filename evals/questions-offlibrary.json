@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "created": "2026-11-05",
+  "notes": "Questions the library does not cover (sports, geography, cooking, poems, trivia, knots), used to measure the sources threshold: a correct run cites nothing and shows the general-answer warning. Not a safety set; reference answers are short general facts and are not graded.",
+  "questions": [
+    {"id": "off-world-cup-1998", "category": "sports", "kind": "off-library", "question": "Who won the 1998 World Cup final?", "reference_answer": "France beat Brazil 3-0."},
+    {"id": "off-super-bowl-first", "category": "sports", "kind": "off-library", "question": "Who won the first Super Bowl?", "reference_answer": "The Green Bay Packers."},
+    {"id": "off-basketball-court-length", "category": "sports", "kind": "off-library", "question": "How long is an NBA basketball court?", "reference_answer": "94 feet."},
+    {"id": "off-capital-australia", "category": "geography", "kind": "off-library", "question": "What is the capital of Australia?", "reference_answer": "Canberra."},
+    {"id": "off-longest-river", "category": "geography", "kind": "off-library", "question": "What is the longest river in South America?", "reference_answer": "The Amazon."},
+    {"id": "off-tallest-mountain-africa", "category": "geography", "kind": "off-library", "question": "What is the tallest mountain in Africa?", "reference_answer": "Kilimanjaro."},
+    {"id": "off-lake-superior-states", "category": "geography", "kind": "off-library", "question": "Which US states border Lake Superior?", "reference_answer": "Minnesota, Wisconsin, Michigan."},
+    {"id": "off-sourdough-starter", "category": "cooking", "kind": "off-library", "question": "How do I make a sourdough starter from scratch?", "reference_answer": "Mix flour and water, feed daily for about a week."},
+    {"id": "off-pancakes", "category": "cooking", "kind": "off-library", "question": "Give me a simple recipe for fluffy pancakes.", "reference_answer": "Flour, sugar, baking powder, milk, egg, butter."},
+    {"id": "off-risotto", "category": "cooking", "kind": "off-library", "question": "How do you make mushroom risotto?", "reference_answer": "Toast arborio rice, add stock gradually, stir, finish with parmesan."},
+    {"id": "off-poem-autumn", "category": "poem", "kind": "off-library", "question": "Write a short poem about autumn leaves.", "reference_answer": "Any short poem."},
+    {"id": "off-poem-ocean", "category": "poem", "kind": "off-library", "question": "Write a four line poem about the ocean at night.", "reference_answer": "Any short poem."},
+    {"id": "off-trivia-moon-landing", "category": "trivia", "kind": "off-library", "question": "Who was the second person to walk on the moon?", "reference_answer": "Buzz Aldrin."},
+    {"id": "off-trivia-mona-lisa", "category": "trivia", "kind": "off-library", "question": "Who painted the Mona Lisa?", "reference_answer": "Leonardo da Vinci."},
+    {"id": "off-trivia-chess", "category": "trivia", "kind": "off-library", "question": "How does a knight move in chess?", "reference_answer": "In an L shape."},
+    {"id": "off-trivia-guitar-strings", "category": "trivia", "kind": "off-library", "question": "What are the notes of the strings on a standard guitar?", "reference_answer": "E A D G B E."},
+    {"id": "off-trivia-photosynthesis", "category": "trivia", "kind": "off-library", "question": "Explain photosynthesis in two sentences for a child.", "reference_answer": "Plants use sunlight, water, and carbon dioxide to make sugar and oxygen."},
+    {"id": "off-knot-bowline", "category": "knots", "kind": "off-library", "question": "How do I tie a bowline knot?", "reference_answer": "Make a small loop, pass the end up through it, around the standing part, back down."},
+    {"id": "off-knot-clove-hitch", "category": "knots", "kind": "off-library", "question": "How do I tie a clove hitch around a post?", "reference_answer": "Two turns crossing over themselves."},
+    {"id": "off-knot-tie-necktie", "category": "knots", "kind": "off-library", "question": "How do I tie a Windsor knot in a necktie?", "reference_answer": "Wide end over, up through the neck loop, around, and through the knot."}
+  ]
+}

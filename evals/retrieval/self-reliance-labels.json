@@ -1,0 +1,20 @@
+{
+  "queries": [
+    {"id": "sr-clove-hitch", "set": "self-reliance", "query": "how to tie a clove hitch and a timber hitch", "relevant": ["gutenberg-13510-knots-splices-and-rope-work-004", "gutenberg-30983-knots-bends-splices-002", "gutenberg-56585-the-use-of-ropes-and-tackle-003"]},
+    {"id": "sr-short-splice", "set": "self-reliance", "query": "how to make a short splice in three strand rope", "relevant": ["gutenberg-13510-knots-splices-and-rope-work-007", "gutenberg-30983-knots-bends-splices-004", "gutenberg-56585-the-use-of-ropes-and-tackle-004"]},
+    {"id": "sr-forge-weld", "set": "self-reliance", "query": "forge weld two pieces of iron scarf", "relevant": ["gutenberg-53854-forge-work-003", "gutenberg-53854-forge-work-004", "gutenberg-45004-working-in-metals-022"]},
+    {"id": "sr-poultry-house-floor", "set": "self-reliance", "query": "building a poultry house floor and ventilation for hens", "relevant": ["gutenberg-44472-making-a-poultry-house-003", "gutenberg-44472-making-a-poultry-house-005", "gutenberg-44472-making-a-poultry-house-002"]},
+    {"id": "sr-brine-pickles", "set": "self-reliance", "query": "brine strength for fermenting cucumber pickles in a crock", "relevant": ["gutenberg-48722-making-fermented-pickles-004", "gutenberg-48722-making-fermented-pickles-003", "gutenberg-48722-making-fermented-pickles-002"]},
+    {"id": "sr-basket-reed", "set": "self-reliance", "query": "weaving a reed basket bottom spokes", "relevant": ["gutenberg-38681-practical-basketry-002", "gutenberg-38681-practical-basketry-003", "gutenberg-38681-practical-basketry-001"]},
+    {"id": "sr-chimney-draft", "set": "self-reliance", "query": "why a fireplace smokes chimney draft throat damper", "relevant": ["gutenberg-48360-chimneys-and-fireplaces-002", "gutenberg-48360-chimneys-and-fireplaces-009", "gutenberg-48360-chimneys-and-fireplaces-011"]},
+    {"id": "sr-concrete-mix", "set": "self-reliance", "query": "mixing concrete by hand cement sand gravel proportions", "relevant": ["gutenberg-59379-plain-concrete-for-farm-use-011", "gutenberg-59379-plain-concrete-for-farm-use-006"]},
+    {"id": "sr-hive-swarm", "set": "self-reliance", "query": "hiving a swarm of bees and preventing swarming", "relevant": ["gutenberg-48547-bees-012", "gutenberg-48547-bees-014", "gutenberg-24583-langstroth-on-the-hive-and-the-honey-bee-013", "gutenberg-24583-langstroth-on-the-hive-and-the-honey-bee-014", "gutenberg-68157-manual-of-the-apiary-006", "gutenberg-59630-comb-honey-014"]},
+    {"id": "sr-bees-winter-cellar", "set": "self-reliance", "query": "wintering bees in a cellar temperature", "relevant": ["gutenberg-59485-wintering-bees-in-cellars-002", "gutenberg-59485-wintering-bees-in-cellars-009", "gutenberg-59485-wintering-bees-in-cellars-011", "gutenberg-59485-wintering-bees-in-cellars-006"]},
+    {"id": "sr-harness-stitch", "set": "self-reliance", "query": "stitching leather straps harness making", "relevant": ["gutenberg-70169-harness-making-004"]},
+    {"id": "sr-cheddar", "set": "self-reliance", "query": "how to make cheddar cheese curd", "relevant": ["gutenberg-40318-the-book-of-cheese-016", "gutenberg-40318-the-book-of-cheese-017"]},
+    {"id": "sr-churn-butter", "set": "self-reliance", "query": "churning cream into butter temperature", "relevant": ["gutenberg-45754-abc-butter-making-004", "gutenberg-45754-abc-butter-making-005"]},
+    {"id": "sr-notch-logs", "set": "self-reliance", "query": "how to notch logs for a log cabin", "relevant": ["gutenberg-28255-shelters-shacks-and-shanties-023", "gutenberg-28255-shelters-shacks-and-shanties-032", "gutenberg-28255-shelters-shacks-and-shanties-036"]},
+    {"id": "sr-dry-farm-fallow", "set": "self-reliance", "query": "summer fallow to store water in dry farming", "relevant": ["gutenberg-4924-dry-farming-015", "gutenberg-19448-talks-on-manures-009"]},
+    {"id": "sr-soap-boiling", "set": "self-reliance", "query": "boiled soap making with caustic soda and tallow", "relevant": ["gutenberg-34114-soap-making-manual-005", "gutenberg-34114-soap-making-manual-006", "gutenberg-34114-soap-making-manual-002"]}
+  ]
+}

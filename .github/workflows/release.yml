@@ -1,0 +1,387 @@
+# Release: build every launcher, fetch and sign the engines, assemble the stick image.
+#
+#   ui        builds ui/dist once (the server embeds it, so every cargo build needs it)
+#   windows   prepstick.exe (static CRT, asInvoker manifest, GUI subsystem) + Windows
+#             engines; Authenticode-signs every exe and dll we ship except Microsoft's own
+#   linux     prepstick for x86_64 (ubuntu-22.04, glibc floor), engines + libgomp, AppImage,
+#             and a smoke test in Ubuntu 22.04, Debian 12, and Fedora 41 containers
+#   stick     on macOS: universal Prep Stick.app (Developer ID, hardened runtime, notarized,
+#             stapled), then scripts/make-stick.sh with the other two bundles and the models
+#
+# Signing runs only when its secrets exist (see docs/needs-donn.md for the names). A tag push
+# (v*) refuses to finish unsigned; a manual run (workflow_dispatch) may build unsigned images
+# for testing. Nothing here packs or obfuscates binaries (no UPX); make-stick.sh checks.
+# How to cut a release: docs/release.md.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      include_models:
+        description: "Download the models and upload the full stick image (about 3 GB)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # A tag build must be signed; a manual run may be unsigned.
+  REQUIRE_SIGNING: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
+  # Do not set RUSTFLAGS here: it would replace .cargo/config.toml's static CRT flag.
+
+jobs:
+  ui:
+    name: UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "25"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+          if-no-files-found: error
+
+  windows:
+    name: Windows (x86_64-pc-windows-msvc)
+    needs: ui
+    runs-on: windows-latest
+    outputs:
+      signed: ${{ steps.signed.outputs.signed }}
+    env:
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check version info matches Cargo.toml
+        run: |
+          v="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p;}' Cargo.toml | head -1)"
+          grep -q "\"FileVersion\", \"$v\"" packaging/windows/prepstick.rc || {
+            echo "::error::packaging/windows/prepstick.rc is not version $v. Run packaging/icons/make-icons.sh on a Mac and commit."; exit 1; }
+
+      - name: Build launcher
+        run: cargo build --release --locked -p prepstick-launcher --target x86_64-pc-windows-msvc
+
+      - name: Check the exe (no admin prompt, no console, no VC++ runtime needed)
+        shell: pwsh
+        run: |
+          $exe = "target/x86_64-pc-windows-msvc/release/prepstick.exe"
+          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($exe))
+          if ($text -notmatch "requestedExecutionLevel level='asInvoker'") { throw "no asInvoker manifest in $exe" }
+          if ($text -match "UPX!") { throw "$exe looks UPX-packed" }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $deps = & $dumpbin.FullName /nologo /dependents $exe | Out-String
+          if ($deps -match "VCRUNTIME|MSVCP|api-ms-win-crt") { Write-Output $deps; throw "$exe needs the VC++ runtime; static CRT flag lost (.cargo/config.toml)" }
+          $hdr = & $dumpbin.FullName /nologo /headers $exe | Out-String
+          if ($hdr -notmatch "Windows GUI") { throw "$exe is not a GUI-subsystem exe (a console window would open)" }
+          Write-Output "ok: asInvoker manifest, GUI subsystem, static CRT"
+
+      - name: Fetch engines and the VC++ runtime
+        run: |
+          scripts/fetch-engine.sh --out build windows-cpu windows-vulkan
+          scripts/fetch-vcruntime.sh --out build/vcruntime
+          mkdir -p bundle/bin
+          cp target/x86_64-pc-windows-msvc/release/prepstick.exe bundle/prepstick.exe
+          cp -R build/bin/windows-x64 bundle/bin/windows-x64
+
+      # ---- Authenticode signing. Sign our exe and every llama.cpp exe/dll (MIT, we may
+      # sign them). The VC++ runtime DLLs are already signed by Microsoft and are not in
+      # bundle/ yet (make-stick.sh adds them), so they are never re-signed. ----
+      - name: Sign (Azure Trusted Signing)
+        if: env.AZURE_TENANT_ID != ''
+        uses: azure/trusted-signing-action@v0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\bundle
+          files-folder-filter: exe,dll
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Sign (signtool with a certificate file)
+        if: env.AZURE_TENANT_ID == '' && env.WINDOWS_CERT_PFX != ''
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          $files = Get-ChildItem bundle -Recurse -Include *.exe,*.dll
+          & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WINDOWS_CERT_PASSWORD /tr http://timestamp.digicert.com /td SHA256 $files.FullName
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
+          Remove-Item $pfx
+
+      - name: Verify signatures
+        if: env.AZURE_TENANT_ID != '' || env.WINDOWS_CERT_PFX != ''
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          $files = Get-ChildItem bundle -Recurse -Include *.exe,*.dll
+          & $signtool.FullName verify /pa /all $files.FullName
+          if ($LASTEXITCODE -ne 0) { throw "a file is not signed" }
+          Write-Output "signed: $($files.Count) files"
+
+      - name: Refuse an unsigned tag build
+        if: env.REQUIRE_SIGNING == '1' && env.AZURE_TENANT_ID == '' && env.WINDOWS_CERT_PFX == ''
+        run: |
+          echo "::error::No Windows signing secrets. Add them (docs/needs-donn.md) or run the workflow manually for an unsigned test build."
+          exit 1
+
+      - name: Record signing state
+        id: signed
+        run: |
+          if [[ -n "$AZURE_TENANT_ID$WINDOWS_CERT_PFX" ]]; then echo "signed=yes" >> "$GITHUB_OUTPUT"; else echo "signed=NO" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Add the VC++ runtime to the bundle
+        run: cp -R build/vcruntime bundle/vcruntime
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-bundle
+          path: bundle
+          if-no-files-found: error
+
+  linux:
+    name: Linux (x86_64-unknown-linux-gnu)
+    needs: ui
+    # 22.04 keeps the launcher's glibc floor low (2.35). The llama.cpp Linux engine needs
+    # glibc 2.34+ and OpenSSL 3 anyway (docs/engine.md).
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build launcher
+        run: cargo build --release --locked -p prepstick-launcher --target x86_64-unknown-linux-gnu
+
+      - name: libgomp and OpenSSL 3 from Ubuntu 22.04
+        # docs/decisions/2026-11-05-linux-engine-libgomp.md and -linux-engine-openssl.md
+        run: |
+          mkdir -p build/libs
+          docker run --rm -v "$PWD/build/libs:/o" ubuntu:22.04 sh -c \
+            'apt-get update -qq && apt-get install -y -qq libgomp1 libssl3 >/dev/null && dpkg-query -W libgomp1 libssl3 &&
+             cp -L /usr/lib/x86_64-linux-gnu/libgomp.so.1 /usr/lib/x86_64-linux-gnu/libssl.so.3 /usr/lib/x86_64-linux-gnu/libcrypto.so.3 /o/'
+          sha256sum build/libs/*
+
+      - name: Fetch engines
+        run: |
+          scripts/fetch-engine.sh --out build --libgomp build/libs/libgomp.so.1 \
+            --linux-lib build/libs/libssl.so.3 --linux-lib build/libs/libcrypto.so.3 linux-cpu linux-vulkan
+
+      - name: Build AppImage
+        run: |
+          v="$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p;}' Cargo.toml | head -1)"
+          packaging/linux/make-appimage.sh --bin target/x86_64-unknown-linux-gnu/release/prepstick \
+            --version "$v" --out build/Prep_Stick.AppImage
+
+      - name: Smoke test in Ubuntu 22.04, Debian 12, Fedora 41
+        # No model in this job: checks that every binary loads its libraries and starts.
+        run: |
+          for img in ubuntu:22.04 debian:12 fedora:41; do
+            echo "== $img"
+            docker run --rm -v "$PWD:/w:ro" "$img" sh -c '
+              set -e
+              /w/target/x86_64-unknown-linux-gnu/release/prepstick --version
+              for d in /w/build/bin/linux-x64/engine-*; do
+                if ldd "$d/llama-server" | grep "not found"; then echo "missing libraries in $d"; exit 1; fi
+                "$d/llama-server" --version 2>&1 | head -1
+              done
+              cd /tmp && APPIMAGE_EXTRACT_AND_RUN=1 /w/build/Prep_Stick.AppImage --version'
+          done
+
+      - name: Collect bundle
+        run: |
+          mkdir -p bundle/bin
+          cp target/x86_64-unknown-linux-gnu/release/prepstick bundle/prepstick
+          cp build/Prep_Stick.AppImage bundle/Prep_Stick.AppImage
+          cp -R build/bin/linux-x64 bundle/bin/linux-x64
+          if grep -rl 'UPX!' bundle; then echo "::error::packed binary in bundle"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-bundle
+          path: bundle
+          if-no-files-found: error
+
+  stick:
+    name: macOS app and stick image
+    needs: [windows, linux]
+    runs-on: macos-latest
+    env:
+      APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
+      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - name: Install Rust toolchain
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build launcher (arm64 and x86_64)
+        run: |
+          cargo build --release --locked -p prepstick-launcher --target aarch64-apple-darwin
+          cargo build --release --locked -p prepstick-launcher --target x86_64-apple-darwin
+
+      - name: Fetch macOS engines
+        run: scripts/fetch-engine.sh --out build macos-arm64 macos-x64
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-bundle
+          path: dist/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-bundle
+          path: dist/linux
+      - name: Merge engine folders
+        run: |
+          mkdir -p build/bin
+          cp -R dist/windows/bin/windows-x64 build/bin/windows-x64
+          cp -R dist/linux/bin/linux-x64 build/bin/linux-x64
+          # upload-artifact drops the executable bit
+          chmod +x dist/linux/prepstick dist/linux/Prep_Stick.AppImage build/bin/linux-x64/engine-*/llama-*
+
+      # ---- Developer ID (only when secrets exist) ----
+      - name: Import Developer ID certificate
+        if: env.APPLE_CERT_P12 != ''
+        env:
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+        run: |
+          kc="$RUNNER_TEMP/build.keychain-db"
+          kcpw="$(uuidgen)"
+          echo "$APPLE_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpw" "$kc"
+          security list-keychains -d user -s "$kc" login.keychain-db
+          rm "$RUNNER_TEMP/cert.p12"
+          security find-identity -v -p codesigning "$kc"
+
+      - name: Refuse an unsigned tag build
+        if: env.REQUIRE_SIGNING == '1' && (env.APPLE_CERT_P12 == '' || env.APPLE_API_KEY_P8 == '')
+        run: |
+          echo "::error::No Apple signing or notarization secrets. Add them (docs/needs-donn.md) or run the workflow manually for an unsigned test build."
+          exit 1
+
+      - name: Models
+        if: env.REQUIRE_SIGNING == '1' || inputs.include_models
+        run: scripts/fetch-models.sh --out models
+
+      - name: Placeholder models folder (software-only image)
+        if: env.REQUIRE_SIGNING != '1' && !inputs.include_models
+        run: |
+          # make-stick.sh needs a manifest; an empty model list gives a software-only image.
+          mkdir -p models
+          python3 -c 'import json; m=json.load(open("packaging/models/manifest.json")); m["models"]=[]; json.dump(m, open("models/manifest.json","w"), indent=2)'
+
+      - name: Build the library
+        # TODO(library): this is the seed fixture. Point --library at the Essentials pack
+        # build output once tools/library-build produces it (plan, Phase 3).
+        run: cargo run --release --locked -p library-build -- build --out build/library fixtures/library/seed
+
+      - name: Build make-update
+        # Writes the stick's release.json (make-stick.sh). It reads no keys.
+        run: cargo build --release --locked -p make-update
+
+      - name: Assemble stick image
+        env:
+          # "Developer ID Application: <Name> (<TEAMID>)", or empty for ad hoc
+          SIGN_ID: ${{ secrets.APPLE_SIGN_IDENTITY }}
+        run: |
+          scripts/make-stick.sh --out stick --require-all \
+            --bin-macos-arm64 target/aarch64-apple-darwin/release/prepstick \
+            --bin-macos-x64 target/x86_64-apple-darwin/release/prepstick \
+            --bin-linux dist/linux/prepstick --appimage dist/linux/Prep_Stick.AppImage \
+            --bin-windows dist/windows/prepstick.exe --vcruntime dist/windows/vcruntime \
+            --engines build --models models --library build/library \
+            --sign "${SIGN_ID:--}"
+
+      # ---- Notarize and staple (only when secrets exist) ----
+      - name: Notarize and staple
+        if: env.APPLE_CERT_P12 != '' && env.APPLE_API_KEY_P8 != ''
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          key="$RUNNER_TEMP/AuthKey.p8"
+          echo "$APPLE_API_KEY_P8" | base64 --decode > "$key"
+          codesign --verify --strict --deep --verbose=2 "stick/Prep Stick.app"
+          codesign -d --verbose=4 "stick/Prep Stick.app" 2>&1 | grep -E "flags=.*runtime" || { echo "::error::no hardened runtime"; exit 1; }
+          ditto -c -k --keepParent "stick/Prep Stick.app" "$RUNNER_TEMP/PrepStick.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/PrepStick.zip" \
+            --key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" \
+            --wait --timeout 1h --output-format json | tee "$RUNNER_TEMP/notary.json"
+          id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$RUNNER_TEMP/notary.json")"
+          status="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$RUNNER_TEMP/notary.json")"
+          xcrun notarytool log "$id" --key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID"
+          [[ "$status" == "Accepted" ]] || { echo "::error::notarization $status"; exit 1; }
+          xcrun stapler staple "stick/Prep Stick.app"
+          xcrun stapler validate "stick/Prep Stick.app"
+          spctl --assess --type execute --verbose=4 "stick/Prep Stick.app"
+          rm "$key"
+          # Stapling adds the ticket to the bundle, so the checksums change.
+          find stick -name '._*' -delete
+          target/release/make-update stick-release --image stick --history packaging/update/history.json
+          scripts/stick-sums.sh stick
+          scripts/stick-sums.sh --check stick
+
+      - name: Summary
+        run: |
+          {
+            echo "## Prep Stick image"
+            echo "- Windows signed: ${{ needs.windows.outputs.signed }}"
+            echo "- macOS Developer ID + notarized: $([[ -n "$APPLE_CERT_P12" && -n "$APPLE_API_KEY_P8" ]] && echo yes || echo NO)"
+            echo "- Models included: $(python3 -c 'import json; print(len(json.load(open("stick/models/manifest.json"))["models"]))')"
+            echo "- Size: $(du -sh stick | cut -f1)"
+            echo "- Manual step left: submit the Windows files to Microsoft (docs/release.md)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepstick-stick-image
+          path: stick
+          if-no-files-found: error
+          retention-days: 14

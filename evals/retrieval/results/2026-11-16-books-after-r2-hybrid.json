@@ -1,0 +1,470 @@
+{
+  "config": {
+    "bm25_idf_scale": true,
+    "enabled": true,
+    "reference_pack_weight": 0.5,
+    "rrf_k": 20.0,
+    "vector_candidates": 100,
+    "vector_weight": 1.5
+  },
+  "created": "2026-11-17T03:25:45.021264+00:00",
+  "hybrid": {
+    "status": {
+      "active": true,
+      "config": {
+        "bm25_idf_scale": true,
+        "enabled": true,
+        "reference_pack_weight": 0.5,
+        "rrf_k": 20.0,
+        "vector_candidates": 100,
+        "vector_weight": 1.5
+      },
+      "embedder": "bge-small-en-v1.5-q8_0",
+      "enabled": true,
+      "library_vector_count": 489717,
+      "library_vectors": "bge-small-en-v1.5-q8_0"
+    },
+    "vector_model": {
+      "dims": 384,
+      "document_prefix": "",
+      "max_tokens": 512,
+      "model_id": "bge-small-en-v1.5-q8_0",
+      "model_sha256": "f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804",
+      "query_prefix": "Represent this sentence for searching relevant passages: "
+    }
+  },
+  "index_files": [
+    "/private/tmp/claude-501/-Users-donnfelker-source-prepstick/be2e57d3-3944-4bab-a57a-d93af46caaf1/scratchpad/lib-ess-sr4/index/essentials.sqlite",
+    "/private/tmp/claude-501/-Users-donnfelker-source-prepstick/be2e57d3-3944-4bab-a57a-d93af46caaf1/scratchpad/lib-ess-sr4/index/self-reliance.sqlite"
+  ],
+  "name": "books-after-r2-hybrid",
+  "results": [
+    {
+      "first_rank": 6,
+      "found10": 1,
+      "found5": 0,
+      "id": "sr-clove-hitch",
+      "query": "how to tie a clove hitch and a timber hitch",
+      "relevant": [
+        "gutenberg-13510-knots-splices-and-rope-work-004",
+        "gutenberg-30983-knots-bends-splices-002",
+        "gutenberg-56585-the-use-of-ropes-and-tackle-003"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "army-atp-3-50-21-09-chapter-8-survival-equipment#43",
+        "army-atp-3-50-21-09-chapter-8-survival-equipment#41",
+        "army-atp-3-50-21-07-chapter-6-shelter-and-clothing#18",
+        "army-atp-3-50-21-07-chapter-6-shelter-and-clothing#14",
+        "army-atp-3-50-21-05-chapter-4-food#85",
+        "gutenberg-13510-knots-splices-and-rope-work-004#2",
+        "gutenberg-13510-knots-splices-and-rope-work-004#3",
+        "gutenberg-56585-the-use-of-ropes-and-tackle-005#1",
+        "gutenberg-56585-the-use-of-ropes-and-tackle-001#5",
+        "gutenberg-30983-knots-bends-splices-001#6"
+      ]
+    },
+    {
+      "first_rank": 4,
+      "found10": 3,
+      "found5": 1,
+      "id": "sr-short-splice",
+      "query": "how to make a short splice in three strand rope",
+      "relevant": [
+        "gutenberg-13510-knots-splices-and-rope-work-007",
+        "gutenberg-30983-knots-bends-splices-004",
+        "gutenberg-56585-the-use-of-ropes-and-tackle-004"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "army-atp-3-50-21-09-chapter-8-survival-equipment#53",
+        "army-atp-3-50-21-09-chapter-8-survival-equipment#26",
+        "army-atp-3-50-21-07-chapter-6-shelter-and-clothing#14",
+        "gutenberg-13510-knots-splices-and-rope-work-007#6",
+        "gutenberg-13510-knots-splices-and-rope-work-007#7",
+        "gutenberg-30983-knots-bends-splices-004#0",
+        "army-atp-3-50-21-05-chapter-4-food#85",
+        "gutenberg-56585-the-use-of-ropes-and-tackle-004#1",
+        "gutenberg-56585-the-use-of-ropes-and-tackle-004#4",
+        "gutenberg-30983-knots-bends-splices-005#1"
+      ]
+    },
+    {
+      "first_rank": 4,
+      "found10": 2,
+      "found5": 1,
+      "id": "sr-forge-weld",
+      "query": "forge weld two pieces of iron scarf",
+      "relevant": [
+        "gutenberg-53854-forge-work-003",
+        "gutenberg-53854-forge-work-004",
+        "gutenberg-45004-working-in-metals-022"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "army-atp-3-50-21-08-chapter-7-movement-and-navigation#29",
+        "gutenberg-53854-forge-work-005#11",
+        "gutenberg-53854-forge-work-005#13",
+        "gutenberg-53854-forge-work-003#20",
+        "gutenberg-53854-forge-work-003#18",
+        "gutenberg-45004-working-in-metals-022#7",
+        "wikimed-abutment-dentistry#2",
+        "wikimed-anthrax#28",
+        "wikimed-ureterostomy#3",
+        "gutenberg-45004-working-in-metals-027#22"
+      ]
+    },
+    {
+      "first_rank": 8,
+      "found10": 1,
+      "found5": 0,
+      "id": "sr-poultry-house-floor",
+      "query": "building a poultry house floor and ventilation for hens",
+      "relevant": [
+        "gutenberg-44472-making-a-poultry-house-003",
+        "gutenberg-44472-making-a-poultry-house-005",
+        "gutenberg-44472-making-a-poultry-house-002"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "wikimed-korean-natural-farming#32",
+        "wikimed-treebog#3",
+        "usda-guide-5#0",
+        "usda-guide-5#4",
+        "wikimed-sick-building-syndrome#13",
+        "gutenberg-13254-the-dollar-hen-020#23",
+        "gutenberg-44472-making-a-poultry-house-001#5",
+        "gutenberg-44472-making-a-poultry-house-003#2",
+        "cdc-radon-features-reduce-radon#4",
+        "gutenberg-44472-making-a-poultry-house-003#0"
+      ]
+    },
+    {
+      "first_rank": 8,
+      "found10": 1,
+      "found5": 0,
+      "id": "sr-brine-pickles",
+      "query": "brine strength for fermenting cucumber pickles in a crock",
+      "relevant": [
+        "gutenberg-48722-making-fermented-pickles-004",
+        "gutenberg-48722-making-fermented-pickles-003",
+        "gutenberg-48722-making-fermented-pickles-002"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "usda-guide-6#1",
+        "usda-guide-6#4",
+        "usda-guide-1#38",
+        "usda-guide-1#36",
+        "gutenberg-48722-making-fermented-pickles-010#0",
+        "gutenberg-48722-making-fermented-pickles-005#0",
+        "gutenberg-48722-making-fermented-pickles-012#4",
+        "gutenberg-48722-making-fermented-pickles-004#0",
+        "gutenberg-48722-making-fermented-pickles-010#1",
+        "gutenberg-48722-making-fermented-pickles-004#2"
+      ]
+    },
+    {
+      "first_rank": 6,
+      "found10": 1,
+      "found5": 0,
+      "id": "sr-basket-reed",
+      "query": "weaving a reed basket bottom spokes",
+      "relevant": [
+        "gutenberg-38681-practical-basketry-002",
+        "gutenberg-38681-practical-basketry-003",
+        "gutenberg-38681-practical-basketry-001"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "army-atp-3-50-21-09-chapter-8-survival-equipment#25",
+        "army-atp-3-50-21-09-chapter-8-survival-equipment#26",
+        "wikimed-litter-rescue-basket#2",
+        "gutenberg-38681-practical-basketry-004#2",
+        "gutenberg-38681-practical-basketry-004#10",
+        "gutenberg-38681-practical-basketry-003#11",
+        "gutenberg-38681-practical-basketry-012#0",
+        "army-atp-3-50-21-05-chapter-4-food#86",
+        "wikimed-fibrothorax#5",
+        "wikimed-stevens-johnson-syndrome#14"
+      ]
+    },
+    {
+      "first_rank": 9,
+      "found10": 1,
+      "found5": 0,
+      "id": "sr-chimney-draft",
+      "query": "why a fireplace smokes chimney draft throat damper",
+      "relevant": [
+        "gutenberg-48360-chimneys-and-fireplaces-002",
+        "gutenberg-48360-chimneys-and-fireplaces-009",
+        "gutenberg-48360-chimneys-and-fireplaces-011"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "wikimed-creosote#34",
+        "wikimed-creosote#33",
+        "cdc-wildfires-about#2",
+        "ready-gov-home-fires#8",
+        "wikimed-smoke#0",
+        "wikimed-list-of-appropriate-technology-applications#2",
+        "wikimed-smoke#13",
+        "wikimed-fire-breather-s-pneumonia#2",
+        "gutenberg-48360-chimneys-and-fireplaces-011#0",
+        "gutenberg-48360-chimneys-and-fireplaces-010#3"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "sr-concrete-mix",
+      "query": "mixing concrete by hand cement sand gravel proportions",
+      "relevant": [
+        "gutenberg-59379-plain-concrete-for-farm-use-011",
+        "gutenberg-59379-plain-concrete-for-farm-use-006"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "wikimed-ductile-iron-pipe#15",
+        "wikimed-slow-sand-filter#7",
+        "wikimed-powder#2",
+        "wikimed-land-reclamation#14",
+        "wikimed-construction-waste#7",
+        "wikimed-land-reclamation#2",
+        "wikimed-tactile-paving#9",
+        "wikimed-sanitary-manhole#4",
+        "wikimed-sewage-treatment#17",
+        "wikimed-mineral-trioxide-aggregate#3"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "sr-hive-swarm",
+      "query": "hiving a swarm of bees and preventing swarming",
+      "relevant": [
+        "gutenberg-48547-bees-012",
+        "gutenberg-48547-bees-014",
+        "gutenberg-24583-langstroth-on-the-hive-and-the-honey-bee-013",
+        "gutenberg-24583-langstroth-on-the-hive-and-the-honey-bee-014",
+        "gutenberg-68157-manual-of-the-apiary-006",
+        "gutenberg-59630-comb-honey-014"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "wikimed-honey#8",
+        "wikimed-honey#9",
+        "wikimed-quorum-sensing#35",
+        "wikimed-bee-sting#2",
+        "wikimed-quorum-sensing#34",
+        "wikimed-pathogen-avoidance#13",
+        "wikimed-social-immunity#17",
+        "wikimed-proteus-mirabilis#3",
+        "wikimed-swarming-motility#0",
+        "wikimed-swarming-motility#2"
+      ]
+    },
+    {
+      "first_rank": 9,
+      "found10": 2,
+      "found5": 0,
+      "id": "sr-bees-winter-cellar",
+      "query": "wintering bees in a cellar temperature",
+      "relevant": [
+        "gutenberg-59485-wintering-bees-in-cellars-002",
+        "gutenberg-59485-wintering-bees-in-cellars-009",
+        "gutenberg-59485-wintering-bees-in-cellars-011",
+        "gutenberg-59485-wintering-bees-in-cellars-006"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "wikimed-honey#10",
+        "wikimed-honey#5",
+        "wikimed-social-immunity#44",
+        "wikimed-social-immunity#24",
+        "gutenberg-59485-wintering-bees-in-cellars-010#2",
+        "gutenberg-59485-wintering-bees-in-cellars-005#3",
+        "gutenberg-59485-wintering-bees-in-cellars-001#1",
+        "wikimed-bartonella-apis#2",
+        "gutenberg-59485-wintering-bees-in-cellars-011#1",
+        "gutenberg-59485-wintering-bees-in-cellars-002#0"
+      ]
+    },
+    {
+      "first_rank": 6,
+      "found10": 1,
+      "found5": 0,
+      "id": "sr-harness-stitch",
+      "query": "stitching leather straps harness making",
+      "relevant": [
+        "gutenberg-70169-harness-making-004"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "wikimed-limb-restraint#1",
+        "wikimed-grady-straps#1",
+        "wikimed-kendrick-extrication-device#1",
+        "army-atp-4-02-11-13-chapter-13-fractures-and-splinting#16",
+        "wikimed-surgical-knot#0",
+        "gutenberg-70169-harness-making-004#0",
+        "army-atp-3-50-21-09-chapter-8-survival-equipment#28",
+        "gutenberg-70169-harness-making-004#2",
+        "wikimed-ligature-medicine#1",
+        "wikimed-back-brace#6"
+      ]
+    },
+    {
+      "first_rank": 4,
+      "found10": 1,
+      "found5": 1,
+      "id": "sr-cheddar",
+      "query": "how to make cheddar cheese curd",
+      "relevant": [
+        "gutenberg-40318-the-book-of-cheese-016",
+        "gutenberg-40318-the-book-of-cheese-017"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "wikimed-streptococcus-thermophilus#4",
+        "usda-guide-6#15",
+        "usda-guide-6#12",
+        "gutenberg-40318-the-book-of-cheese-017#18",
+        "gutenberg-40318-the-book-of-cheese-019#4",
+        "gutenberg-40318-the-book-of-cheese-017#9",
+        "wikimed-tyramine#2",
+        "gutenberg-40318-the-book-of-cheese-018#14",
+        "wikimed-lactose-intolerance#19",
+        "gutenberg-40318-the-book-of-cheese-015#13"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "sr-churn-butter",
+      "query": "churning cream into butter temperature",
+      "relevant": [
+        "gutenberg-45754-abc-butter-making-004",
+        "gutenberg-45754-abc-butter-making-005"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "wikimed-topical-cream-formulation#9",
+        "wikimed-nitrous-oxide#21",
+        "wikimed-psyllium#2",
+        "wikimed-infant-formula#45",
+        "wikimed-tributyrin#1",
+        "wikimed-scalding#3",
+        "wikimed-raw-milk#4",
+        "wikimed-emulsion#6",
+        "wikimed-cold-stimulus-headache#0",
+        "wikimed-chocolate#10"
+      ]
+    },
+    {
+      "first_rank": 4,
+      "found10": 3,
+      "found5": 1,
+      "id": "sr-notch-logs",
+      "query": "how to notch logs for a log cabin",
+      "relevant": [
+        "gutenberg-28255-shelters-shacks-and-shanties-023",
+        "gutenberg-28255-shelters-shacks-and-shanties-032",
+        "gutenberg-28255-shelters-shacks-and-shanties-036"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "army-atp-3-50-21-06-chapter-5-fire#15",
+        "army-atp-3-50-21-07-chapter-6-shelter-and-clothing#26",
+        "army-atp-3-50-21-06-chapter-5-fire#28",
+        "gutenberg-28255-shelters-shacks-and-shanties-023#1",
+        "gutenberg-28255-shelters-shacks-and-shanties-023#3",
+        "gutenberg-28255-shelters-shacks-and-shanties-032#2",
+        "gutenberg-28255-shelters-shacks-and-shanties-036#2",
+        "wikimed-public-bathing#19",
+        "army-atp-3-50-21-08-chapter-7-movement-and-navigation#16",
+        "army-atp-3-50-21-08-chapter-7-movement-and-navigation#14"
+      ]
+    },
+    {
+      "first_rank": 9,
+      "found10": 1,
+      "found5": 0,
+      "id": "sr-dry-farm-fallow",
+      "query": "summer fallow to store water in dry farming",
+      "relevant": [
+        "gutenberg-4924-dry-farming-015",
+        "gutenberg-19448-talks-on-manures-009"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "wikimed-cistern#9",
+        "wikimed-water#27",
+        "wikimed-rainwater-harvesting#14",
+        "wikimed-rainwater-harvesting#0",
+        "wikimed-stormwater-harvesting#1",
+        "gutenberg-4924-dry-farming-010#2",
+        "gutenberg-4924-dry-farming-010#5",
+        "ready-gov-drought#3",
+        "gutenberg-4924-dry-farming-015#9",
+        "army-atp-3-50-21-05-chapter-4-food#19"
+      ]
+    },
+    {
+      "first_rank": 9,
+      "found10": 1,
+      "found5": 0,
+      "id": "sr-soap-boiling",
+      "query": "boiled soap making with caustic soda and tallow",
+      "relevant": [
+        "gutenberg-34114-soap-making-manual-005",
+        "gutenberg-34114-soap-making-manual-006",
+        "gutenberg-34114-soap-making-manual-002"
+      ],
+      "scored": true,
+      "set": "self-reliance",
+      "top10": [
+        "wikimed-detergent#6",
+        "wikimed-rebatching-soapmaking#0",
+        "wikimed-korean-natural-farming#35",
+        "wikimed-lead-service-line#38",
+        "wikimed-saponification#3",
+        "wikimed-sodium-hypochlorite#13",
+        "usda-guide-6#40",
+        "wikimed-sodium-hypochlorite#12",
+        "gutenberg-34114-soap-making-manual-005#3",
+        "wikimed-calcium-sulfate#4"
+      ]
+    }
+  ],
+  "schema": 1,
+  "search_ms_p50": 41.2,
+  "search_ms_p90": 84.9,
+  "summary": {
+    "self-reliance": {
+      "hit@10": 0.813,
+      "hit@5": 0.25,
+      "mrr@10": 0.137,
+      "queries": 16,
+      "recall@10": 0.448,
+      "recall@5": 0.094
+    }
+  }
+}

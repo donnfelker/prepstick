@@ -1,7 +1,8 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import { app } from '../lib/app.svelte';
-  import type { About } from '../lib/types';
+  import { mapsApi } from '../lib/mapsApi';
+  import type { About, MapPacks } from '../lib/types';
   import Markdown from '../components/Markdown.svelte';
   import { UPDATES_HOST } from '../lib/staleStick';
 
@@ -11,6 +12,18 @@
     .about()
     .then((a) => (about = a))
     .catch((e) => (error = e instanceof Error ? e.message : String(e)));
+
+  // Map credits: maps/ATTRIBUTION.md plus each region's own credits (docs/api.md, "Maps").
+  // The OpenStreetMap license (ODbL) asks for a way to find where the map data comes from.
+  let maps = $state<MapPacks | null>(null);
+  let mapsChecked = $state(false);
+  mapsApi
+    .packs()
+    .then((m) => (maps = m))
+    .catch(() => (maps = null))
+    .finally(() => (mapsChecked = true));
+  const mapCredits = $derived(maps?.attribution_md?.trim() ?? '');
+  const hasMaps = $derived((maps?.regions.length ?? 0) > 0);
 
   const s = $derived(app.status);
 </script>
@@ -69,8 +82,17 @@
   </section>
 
   <section class="card">
-    <h2>Maps</h2>
-    <p class="muted">Offline maps are planned for a later version. Map data will be © OpenStreetMap contributors.</p>
+    <h2>Map sources and licenses</h2>
+    {#if mapCredits}
+      <Markdown source={mapCredits} />
+    {:else if hasMaps}
+      <p>
+        Map data © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0. The license
+        text is listed above as OpenStreetMap-ODbL-1.0.
+      </p>
+    {:else if mapsChecked}
+      <p class="muted">No map packs were found on the stick.</p>
+    {/if}
   </section>
 </div>
 

@@ -39,6 +39,9 @@ pub mod pmtiles;
 pub mod roads;
 pub mod tools;
 
+#[cfg(test)]
+mod scale_tests;
+
 pub use gazetteer::{Gazetteer, GazetteerWriter, Place};
 pub use pins::{Here, Pin, PinFile, PinInput};
 pub use roads::{Profile, RoadGraph, Route, RouteError};
@@ -137,6 +140,32 @@ impl RegionPack {
         } else {
             self.boxes.iter().any(inside)
         }
+    }
+
+    /// Area (square degrees) of the smallest of the region's boxes (or its bounds
+    /// when it lists none) holding the point, or `None` when none does.
+    pub fn area_at(&self, lat: f64, lon: f64) -> Option<f64> {
+        let boxes = if self.boxes.is_empty() {
+            self.bounds.as_slice()
+        } else {
+            self.boxes.as_slice()
+        };
+        boxes
+            .iter()
+            .filter(|b| lon >= b[0] && lat >= b[1] && lon <= b[2] && lat <= b[3])
+            .map(|b| (b[2] - b[0]) * (b[3] - b[1]))
+            .min_by(f64::total_cmp)
+    }
+
+    /// Area (square degrees) of all the region's boxes (or its bounds), counting
+    /// overlaps twice: which of two regions is the bigger one.
+    pub fn total_area(&self) -> f64 {
+        let boxes = if self.boxes.is_empty() {
+            self.bounds.as_slice()
+        } else {
+            self.boxes.as_slice()
+        };
+        boxes.iter().map(|b| (b[2] - b[0]) * (b[3] - b[1])).sum()
     }
 }
 
@@ -523,14 +552,28 @@ impl Maps {
         self.detailed().any(|r| r.covers(lat, lon, margin))
     }
 
+    /// The detailed regions holding the point, the most specific first: the one
+    /// with the smallest box (or bounds) around it, so a county topo pack comes
+    /// before its state add-on and a state before the North America pack. When
+    /// the boxes are the same size (North America's Hawaii box is the Hawaii
+    /// add-on's), the smaller region comes first.
+    pub fn detailed_at(&self, lat: f64, lon: f64) -> Vec<&RegionPack> {
+        let mut holding: Vec<(&RegionPack, f64)> = self
+            .detailed()
+            .filter_map(|r| r.area_at(lat, lon).map(|a| (r, a)))
+            .collect();
+        holding.sort_by(|a, b| {
+            a.1.total_cmp(&b.1)
+                .then_with(|| a.0.total_area().total_cmp(&b.0.total_area()))
+        });
+        holding.into_iter().map(|(r, _)| r).collect()
+    }
+
     /// The detailed region holding the point whose place list has few safety
     /// places (no OSM hospitals, pharmacies, shelters), when no other detailed
     /// region holding the point has them.
     pub fn sparse_safety_at(&self, lat: f64, lon: f64) -> Option<&RegionPack> {
-        let holding: Vec<&RegionPack> = self
-            .detailed()
-            .filter(|r| r.covers(lat, lon, 0.0))
-            .collect();
+        let holding = self.detailed_at(lat, lon);
         if holding.iter().any(|r| r.safety_pois) {
             return None;
         }
@@ -563,7 +606,13 @@ impl Maps {
         let mut groups: [Vec<(Place, f64)>; 2] = [Vec::new(), Vec::new()];
         for all in [true, false] {
             for g in &self.gazetteers {
-                groups[usize::from(g.overview)].extend(g.matches(query, all)?);
+                // Regional matches are listed nearest first, so near a point the
+                // candidates are the nearest matches, not the best text matches.
+                let hits = match origin {
+                    Some((lat, lon)) if !g.overview => g.matches_near(query, all, lat, lon)?,
+                    _ => g.matches(query, all)?,
+                };
+                groups[usize::from(g.overview)].extend(hits);
             }
             if groups.iter().any(|v| !v.is_empty()) || gazetteer::tokens(query).len() < 2 {
                 break;
@@ -651,7 +700,7 @@ impl Maps {
         kinds: &[&str],
         limit: usize,
     ) -> anyhow::Result<Vec<NearPlace>> {
-        self.nearest_in(false, lat, lon, kinds, limit)
+        self.nearest_in(false, lat, lon, kinds, limit, f64::INFINITY)
     }
 
     fn nearest_in(
@@ -661,11 +710,13 @@ impl Maps {
         lon: f64,
         kinds: &[&str],
         limit: usize,
+        within: f64,
     ) -> anyhow::Result<Vec<NearPlace>> {
-        self.nearest_where(|g| g.overview == overview, lat, lon, kinds, limit)
+        self.nearest_where(|g| g.overview == overview, lat, lon, kinds, limit, within)
     }
 
-    /// [`Maps::nearest`] over the gazetteers `keep` accepts.
+    /// [`Maps::nearest`] over the gazetteers `keep` accepts, no farther than
+    /// `within` degrees (see [`Gazetteer::nearest_within`]).
     fn nearest_where(
         &self,
         keep: impl Fn(&Gazetteer) -> bool,
@@ -673,11 +724,12 @@ impl Maps {
         lon: f64,
         kinds: &[&str],
         limit: usize,
+        within: f64,
     ) -> anyhow::Result<Vec<NearPlace>> {
         let mut all = Vec::new();
         for g in self.gazetteers.iter().filter(|g| keep(g)) {
             // A few extra: the same place mapped as a node and an area is one place.
-            all.extend(g.nearest(lat, lon, kinds, limit * 2 + 2)?);
+            all.extend(g.nearest_within(lat, lon, kinds, limit * 2 + 2, within)?);
         }
         let mut v: Vec<NearPlace> = all
             .into_iter()
@@ -693,10 +745,7 @@ impl Maps {
     /// What the map knows near a point, for "Ask about this spot": the closest
     /// places of any kind and the nearest settlement and safety places.
     pub fn spot(&self, lat: f64, lon: f64) -> anyhow::Result<Spot> {
-        let region = self
-            .detailed()
-            .find(|r| r.covers(lat, lon, 0.0))
-            .map(|r| r.name.clone());
+        let region = self.detailed_at(lat, lon).first().map(|r| r.name.clone());
         let has_bounds = self.detailed().any(|r| r.bounds.is_some());
         let inside = self.in_detail(lat, lon, SPOT_OUTSIDE_MARGIN_DEG)
             || (!has_bounds && !self.has_overview());
@@ -719,7 +768,10 @@ impl Maps {
                 .map(|r| r.id.as_str())
                 .collect();
             let keep = |g: &Gazetteer| !g.overview && around.contains(&g.region.as_str());
-            let mut nearby = self.nearest_where(keep, lat, lon, &[], SPOT_NEARBY)?;
+            // Within SPOT_NEARBY_KM only, so a point far out at sea does not look
+            // through every place of every kind.
+            let mut nearby =
+                self.nearest_where(keep, lat, lon, &[], SPOT_NEARBY, SPOT_NEARBY_DEG)?;
             nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
             spot.nearby = nearby;
             if let Some(r) = self.sparse_safety_at(lat, lon) {
@@ -727,7 +779,7 @@ impl Maps {
             }
             for (key, kinds) in SPOT_KINDS {
                 if let Some(p) = self
-                    .nearest_where(keep, lat, lon, kinds, 1)?
+                    .nearest_where(keep, lat, lon, kinds, 1, f64::INFINITY)?
                     .into_iter()
                     .next()
                 {
@@ -739,11 +791,11 @@ impl Maps {
             // hospitals, shelters or water (the world map does not have them).
             spot.overview = true;
             spot.notice = Some(WORLD_ONLY_NOTICE.to_string());
-            let mut nearby = self.nearest_in(true, lat, lon, &[], SPOT_NEARBY)?;
+            let mut nearby = self.nearest_in(true, lat, lon, &[], SPOT_NEARBY, SPOT_NEARBY_DEG)?;
             nearby.retain(|p| p.distance_km <= SPOT_NEARBY_KM);
             spot.nearby = nearby;
             if let Some(p) = self
-                .nearest_in(true, lat, lon, SPOT_KINDS[0].1, 1)?
+                .nearest_in(true, lat, lon, SPOT_KINDS[0].1, 1, SPOT_OVERVIEW_TOWN_DEG)?
                 .into_iter()
                 .find(|p| p.distance_km <= SPOT_OVERVIEW_TOWN_KM)
             {
@@ -779,6 +831,11 @@ pub const SPOT_OUTSIDE_MARGIN_DEG: f64 = 0.1;
 pub const SPOT_NEARBY: usize = 6;
 /// Only places this close count as "nearby".
 pub const SPOT_NEARBY_KM: f64 = 8.0;
+/// How far (degrees of latitude) the "nearby" search looks: [`SPOT_NEARBY_KM`]
+/// with room to spare (a degree is about 111 km).
+const SPOT_NEARBY_DEG: f64 = 0.1;
+/// The same for [`SPOT_OVERVIEW_TOWN_KM`].
+const SPOT_OVERVIEW_TOWN_DEG: f64 = 0.5;
 /// Nearest place of each of these groups is listed for a spot.
 pub const SPOT_KINDS: &[(&str, &[&str])] = &[
     (

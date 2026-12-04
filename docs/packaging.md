@@ -37,7 +37,8 @@ bin/linux-x64/prepstick  VERSION  Prep_Stick.AppImage
 bin/linux-x64/engine-cpu/     llama-server, libggml-cpu-* (14), libgomp.so.1, libssl.so.3, libcrypto.so.3
 bin/linux-x64/engine-vulkan/
 models/manifest.json  *.gguf
-library/  maps/ (README.txt placeholder until map packs exist)  licenses/  data/
+library/  licenses/  data/
+maps/                         world overview, North America to zoom 13, Buncombe County topo pack, ATTRIBUTION.md (below, and docs/maps.md)
 Read Without the App/         plain HTML pages and PDFs for a computer where the app will not start (docs/fallback-folder.md)
 ```
 
@@ -100,6 +101,46 @@ cp -RX target/build/stick/. /Volumes/PREPSTICK/
 dot_clean -m /Volumes/PREPSTICK
 scripts/stick-sums.sh --check /Volumes/PREPSTICK
 ```
+
+## Maps on a sold stick
+
+Every sold stick carries the world overview, the Buncombe County topo pack, and North America to zoom 13 (`docs/decisions/2026-12-02-north-america-map-on-every-stick.md`). Measured files, in GB (10^9 bytes):
+
+| In `maps/` | Size |
+|---|---:|
+| `basemap-north-america.pmtiles` (8,996,928,600 bytes, one file) | 9.00 |
+| `gazetteer-north-america.sqlite` | 0.27 |
+| World overview: basemap 0.561, gazetteer 0.027 | 0.59 |
+| Buncombe County topo pack 0.0335, road graph 0.0073 | 0.04 |
+| **Maps in all** | **9.90** |
+
+With the full load (models, Essentials and Full Wikipedia) the stick uses about 45.0 GB and has about 19.0 GB free (`docs/library-sources.md`, "Space on a 64 GB stick"). That is about 41.9 GiB, under the 56 GiB at which `make-stick.sh` warns that an image will not fit a 64 GB stick. These are sums of file sizes; no stick has been filled and checked yet (`docs/needs-donn.md`).
+
+`make-stick.sh` takes the maps from two places:
+
+- `--maps DIR` (default `dev-stick/maps`): the world overview, the topo pack, and their `ATTRIBUTION.md`, copied as they are.
+- `--region-addons DIR` (repeatable): for each `region-<id>.json` in DIR, that region's `<kind>-<id>.*` files and `region-<id>.json`, each copied whole. DIR's own `ATTRIBUTION.md` and `README.txt` are not copied; the app adds each add-on's `credits_md` to the credits. A region already in `maps/` stops the run.
+
+`--region-addons` copies every region it finds in DIR, so for a sold stick point it at a folder that holds only the North America files:
+
+```
+scripts/make-stick.sh --out target/build/stick ... \
+  --maps dev-stick/maps --region-addons <folder with only the north-america files>
+```
+
+The 2026-12-02 build is such a folder: `tools/map-build/out/na-te1.2/maps/` on the build server (gitignored). `map-build extract-region north-america --out <empty folder>` writes another, but only while Protomaps build `20261201` can still be downloaded or its cut is cached in `tools/map-build/out/regions/` (`docs/maps.md`, "North America"). `scripts/make-update.sh` puts every catalog region in its image instead (`tools/map-build/out/addons/maps` by default), which is what update files need and not what a sold stick carries. This recipe was checked by reading the script (`make-stick.sh`, the `--region-addons` loop) on 2026-12-02, not yet run with the real files.
+
+Big files: `make-stick.sh` copies map files with `cp` (`cp -X` on macOS) and sets no file size limit, and exFAT has no 4 GiB file limit, so the 9.0 GB basemap needs no flag. The 22.9 GB Wikipedia index already ships as one file. A FAT32 stick cannot hold either.
+
+In update files, North America is the optional add-on `map-north-america`, `PrepStick-addon-map-north-america-<version>.prepstick-update`, about 9.3 GB, and not part of the full file (`docs/decisions/2026-11-16-update-file-components.md`). Its `release.json` lists `large_files` in `filesystem_features` because the basemap is over 4 GiB (`docs/update-file-format.md`), and the apply step checks every file against the stick's file system, so it will not put the basemap on a FAT32 stick (`crates/apply/src/plan.rs`, `volume.rs`). The basemap's tar entry is over 8 GiB: the pinned `tar` crate (0.4.46) writes such sizes in the GNU base-256 form and reads them back exactly.
+
+Run end to end on 2026-12-02 with test keys, on the build server (bead ps-te1.2):
+
+- Build: `make-update addon --dir <the three North America files> --prefix maps --id map-north-america --addon-version 20261201 ...` wrote `PrepStick-addon-map-north-america-20261201.prepstick-update`, 9,270,226,202 bytes, in 2 min 16 s (peak memory 8 MB). `make-update` writes the encrypted body to a temporary file and then copies it, so building this add-on needs about twice its size free, about 18.6 GB.
+- Apply (`crates/apply/examples/apply_bench.rs`, onto a scratch stick folder): prepare 33.6 s (the whole body read and its signed hash checked), extract 43.2 s, 1 min 17 s in all, peak memory 8 MB. `scripts/stick-sums.sh --check` passed afterwards, and the stick's `release.json` lists `map-north-america` version 20261201.
+- On a simulated FAT32 stick the plan marks `map-north-america` as blocked by the file system, and the run refuses before any backup or write.
+
+Not covered yet: `prepstick --apply` and the Update screen with real keys, a real USB stick, Windows and macOS.
 
 ## macOS first run
 

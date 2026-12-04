@@ -16,7 +16,7 @@ use prepstick_server::{AppConfig, RunningServer, ServerOptions};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
-const TOKEN: &str = "maps-token-456";
+const TOKEN: &str = "maps-token-456"; // ubs:ignore[rust.security.hardcoded-secrets] test fixture, not a real credential
 
 // ---------------- mock engine ----------------
 
@@ -234,6 +234,39 @@ impl H {
 
 // ---------------- tests ----------------
 
+/// Tile responses on a kept-alive connection, as the browser makes them, do not
+/// wait for the client's delayed ACK (`TCP_NODELAY`): without it each took about
+/// 40 ms on Linux, whatever its size.
+#[tokio::test]
+async fn tiles_on_a_kept_alive_connection_are_not_held_back() {
+    let h = H::new(true).await;
+    let mut times = Vec::new();
+    for i in 0..16u64 {
+        let started = std::time::Instant::now();
+        let r = h
+            .get("/maps/basemap-test.pmtiles")
+            .header(
+                "Range",
+                format!("bytes={}-{}", 200 + i * 100, 299 + i * 100),
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 206);
+        assert_eq!(r.bytes().await.unwrap().len(), 100);
+        // The first request on a new connection is answered at once anyway.
+        if i > 0 {
+            times.push(started.elapsed());
+        }
+    }
+    times.sort_unstable();
+    let median = times[times.len() / 2];
+    assert!(
+        median < std::time::Duration::from_millis(25),
+        "median {median:?} of {times:?}"
+    );
+}
+
 #[tokio::test]
 async fn pmtiles_range_requests() {
     let h = H::new(true).await;
@@ -331,6 +364,72 @@ async fn pmtiles_range_requests() {
         .await
         .unwrap();
     assert_eq!(r.status().as_u16(), 401);
+}
+
+/// A continent's archive is many GB: the server lists it from its header and
+/// serves ranges past 4 GiB. (That opening the maps reads only the header is not
+/// checked here; `examples/maps_bench.rs` shows the server's memory with the real
+/// 9 GB archive.) The file is sparse (Unix file systems store only the written
+/// bytes; NTFS would write all 6 GiB).
+#[cfg(unix)]
+#[tokio::test]
+async fn ranges_past_4_gib() {
+    use std::io::{Seek, SeekFrom, Write};
+    const LEN: u64 = 6 << 30;
+    const AT: u64 = (5 << 30) + 123;
+    let marker = b"tile past 5 GiB.";
+    let h = H::build(true, |stick| {
+        let path = stick.join("maps").join("basemap-north-america.pmtiles");
+        let mut f = std::fs::File::create(&path).unwrap();
+        f.write_all(&pmtiles::fake_header(1, 0, 13, [-170.0, 5.0, -11.0, 84.0]))
+            .unwrap();
+        f.set_len(LEN).unwrap();
+        f.seek(SeekFrom::Start(AT)).unwrap();
+        f.write_all(marker).unwrap();
+        f.seek(SeekFrom::Start(LEN - 4)).unwrap();
+        f.write_all(b"last").unwrap();
+    })
+    .await;
+    let (_, packs) = h.json(reqwest::Method::GET, "/api/maps", None).await;
+    let na = packs["regions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "north-america")
+        .unwrap();
+    assert_eq!(na["layers"][0]["size_bytes"], LEN);
+    assert_eq!(na["layers"][0]["max_zoom"], 13);
+
+    let url = "/maps/basemap-north-america.pmtiles";
+    let end = AT + marker.len() as u64 - 1;
+    let r = h
+        .get(url)
+        .header("Range", format!("bytes={AT}-{end}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 206);
+    assert_eq!(
+        r.headers()["content-range"],
+        format!("bytes {AT}-{end}/{LEN}")
+    );
+    assert_eq!(r.headers()["content-length"], marker.len().to_string());
+    assert_eq!(&r.bytes().await.unwrap()[..], marker);
+    // The PMTiles reader in the browser starts with the first 16 KiB.
+    let r = h
+        .get(url)
+        .header("Range", "bytes=0-16383")
+        .send()
+        .await
+        .unwrap();
+    let body = r.bytes().await.unwrap();
+    assert_eq!((body.len(), &body[..7]), (16384, &b"PMTiles"[..]));
+    let r = h.get(url).header("Range", "bytes=-4").send().await.unwrap();
+    assert_eq!(
+        r.headers()["content-range"],
+        format!("bytes {}-{}/{LEN}", LEN - 4, LEN - 1)
+    );
+    assert_eq!(&r.bytes().await.unwrap()[..], b"last");
 }
 
 #[tokio::test]

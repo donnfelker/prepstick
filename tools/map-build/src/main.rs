@@ -830,13 +830,15 @@ const ATTRIBUTION_MD: &str = "# Map data credits
 
 The offline maps on this stick are built from these sources.
 
-- Roads, road graph for directions, places, land cover, water, hospitals, pharmacies, fuel, police, fire stations, shelters, and water sources: © OpenStreetMap contributors. Available under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright. The map tiles and place list are a Produced Work and derived database from OpenStreetMap data.
+- Roads, road graph for directions, places, land cover, water, hospitals, pharmacies, fuel, police, fire stations, shelters, and water sources: © OpenStreetMap contributors. Available under the Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/1-0/ (full text in licenses/OpenStreetMap-ODbL-1.0.txt on this stick), see https://www.openstreetmap.org/copyright. The map tiles and place list are a Produced Work and derived database from OpenStreetMap data.
 - Elevation, hillshade, and contour lines: U.S. Geological Survey 3D Elevation Program (3DEP), 1/3 arc-second DEM. Public domain.
 - Flood zones: FEMA National Flood Hazard Layer (NFHL). Public domain. Flood zones are for reference only and can be out of date.
 - Shelter sites: FEMA National Shelter System. Public domain. A listed site is not a sign that a shelter is open.
 - Land outline: Natural Earth. Public domain.
 
 Map software: MapLibre GL JS (BSD-3-Clause), PMTiles (BSD-3-Clause), Planetiler (Apache 2.0, used to build the tiles).
+
+How these files were made: the topo pack is built with map-build from a Geofabrik OpenStreetMap extract cut to the pack's box with `osmium extract`. Map tiles are made with Planetiler, places and safety places are read with GDAL's OpenStreetMap driver (`ogr2ogr`), and the road graph uses `osmium tags-filter w/highway` and fast_paths. The source file and the box are listed under \"notes\" in maps/region-<id>.json.
 ";
 
 /// The credits heading, shared by the regional and world sections.

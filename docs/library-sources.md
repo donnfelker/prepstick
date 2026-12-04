@@ -314,13 +314,15 @@ A 64 GB stick holds about 64.0 billion bytes (59.6 GiB) on exFAT. Sizes in GB (1
 | Speech model `ggml-base.en` (Workstream B) | 0.15 |
 | Search model bge-small-en-v1.5 | 0.04 |
 | App, engines for Windows, macOS, Linux, licenses (estimate) | about 1.0 |
-| Maps (estimate for a region set) | about 5.0 |
+| Maps: world overview 0.59, North America to zoom 13 with Greenland (basemap 9.00, place search 0.27), Buncombe County topo pack 0.04 | 9.90 |
 | Library, Essentials only: index 0.90, vectors 0.19, pack files 0.19, `LICENSES.md` 0.02 | 1.30 |
 | **Full Wikipedia added**: index +21.97, vectors +0.38, `LICENSES-wikipedia-full.md` 0.26 | **22.61** |
-| **Total with the Full pack** | **about 40.1** |
-| Left for chats, notes, user documents, and later packs | about 23.9 |
+| **Total with the Full pack** | **about 45.0** |
+| Left for chats, notes, user documents, and later packs | about 19.0 |
 
-Without the Full pack the stick uses about 17.5 GB. MedlinePlus (left off by default) would add 0.01 GB.
+Without the Full pack the stick uses about 22.4 GB. MedlinePlus (left off by default) would add 0.01 GB.
+
+The map sizes are measured files (2026-12-02): `basemap-north-america.pmtiles` is 8,996,928,600 bytes and `gazetteer-north-america.sqlite` 273,145,856 bytes (`docs/maps.md`, "North America"; budget in `docs/decisions/2026-12-02-north-america-maps-size.md`). Every sold stick carries the North America pack (`docs/decisions/2026-12-02-north-america-map-on-every-stick.md`). This total is added up from file sizes, not read from a real stick.
 
 Checked with `scripts/make-stick.sh --include-pack wikipedia-full` (2026-11-14, macOS only, `--allow-unvetted-models`): the script rebuilt the index for Essentials + Full (1,219 s), reused 1,446,320 vectors and embedded 69, and wrote `library/` at **23.9 GB** (index 22.86 GB, vectors 0.57 GB, `LICENSES-wikipedia-full.md` 0.26 GB, `LICENSES.md` 0.02 GB, Essentials originals and pictures 0.20 GB, no markdown copies). The whole run took 22 minutes.
 

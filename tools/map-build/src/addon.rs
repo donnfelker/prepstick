@@ -1,8 +1,9 @@
 //! `map-build extract-region <id>`: a map region add-on (`map-<id>`).
 //!
 //! - `basemap`: `pmtiles extract` of the region's boxes from the same pinned
-//!   Protomaps build as the world overview, to z15 by default
-//!   (`basemap-<id>.pmtiles`, Protomaps basemap schema).
+//!   Protomaps build as the world overview, to the catalog's zoom (z15), or to the
+//!   region's own `max_zoom` when the catalog gives one (North America stops at
+//!   z13 to fit a 64 GB stick) (`basemap-<id>.pmtiles`, Protomaps basemap schema).
 //! - `gazetteer`: GeoNames `allCountries` cut to the boxes, with the feature classes
 //!   a person looks for on a map: towns, hospitals and clinics, fire and police
 //!   stations, schools, airports, huts, peaks and passes, lakes, springs, wells,
@@ -62,7 +63,7 @@ struct AddonCli {
     #[arg(long)]
     list: bool,
     /// Measure every region (or those in --only) with pmtiles extract --dry-run
-    /// and rewrite the catalog's expected sizes.
+    /// and rewrite the catalog's expected sizes, each at the region's zoom.
     #[arg(long)]
     measure: bool,
     /// With --measure: only these region ids, comma separated.
@@ -74,7 +75,9 @@ struct AddonCli {
     /// Protomaps daily build to cut from, as YYYYMMDD. Default: the catalog's.
     #[arg(long)]
     build: Option<String>,
-    /// Highest zoom kept. Default: the catalog's (15).
+    /// Highest zoom kept. Default: the region's in the catalog (15 unless the
+    /// region gives its own). With --measure, the measured regions are recorded at
+    /// this zoom.
     #[arg(long)]
     max_zoom: Option<u8>,
     /// Build the road graph (and take safety places) from the region's Geofabrik
@@ -125,7 +128,10 @@ pub struct CatalogRegion {
     /// Zealand).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub geofabrik: Option<String>,
-    /// Basemap extract size at the catalog's max zoom (pmtiles extract --dry-run).
+    /// Highest zoom for this region, when it is not the catalog's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_zoom: Option<u8>,
+    /// Basemap extract size at the region's max zoom (pmtiles extract --dry-run).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_bytes: Option<u64>,
     /// Size of the Geofabrik extract (a road graph is about half of it).
@@ -159,6 +165,11 @@ impl Catalog {
             if r.boxes.is_empty() {
                 bail!("region {:?} has no boxes", r.id);
             }
+            if let Some(z) = r.max_zoom
+                && !(1..=15).contains(&z)
+            {
+                bail!("region {:?}: max_zoom {z} is not 1 to 15", r.id);
+            }
             for b in &r.boxes {
                 if !(b[0] < b[2]
                     && b[1] < b[3]
@@ -176,6 +187,11 @@ impl Catalog {
 
     pub fn get(&self, id: &str) -> Option<&CatalogRegion> {
         self.regions.iter().find(|r| r.id == id)
+    }
+
+    /// The highest zoom a region is cut to: its own, else the catalog's.
+    pub fn zoom_for(&self, r: &CatalogRegion) -> u8 {
+        r.max_zoom.unwrap_or(self.max_zoom)
     }
 
     /// The catalog file: the header fields, then one region per line.
@@ -279,9 +295,10 @@ pub fn main(args: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     if cli.list {
         for r in &catalog.regions {
             println!(
-                "{:<24} {:<28} {:>10}{}",
+                "{:<24} {:<28} z{:<3} {:>10}{}",
                 r.id,
                 r.name,
+                catalog.zoom_for(r),
                 r.expected_bytes.map(human).unwrap_or_else(|| "?".into()),
                 if r.geofabrik.is_some() {
                     "  roads available"
@@ -310,7 +327,7 @@ pub fn main(args: impl IntoIterator<Item = String>) -> anyhow::Result<()> {
     if build.len() != 8 || !build.chars().all(|c| c.is_ascii_digit()) {
         bail!("--build is a Protomaps daily build date, YYYYMMDD");
     }
-    let max_zoom = cli.max_zoom.unwrap_or(catalog.max_zoom);
+    let max_zoom = cli.max_zoom.unwrap_or(catalog.zoom_for(&region));
     if !(1..=15).contains(&max_zoom) {
         bail!("--max-zoom is 1 to 15");
     }
@@ -432,14 +449,18 @@ fn measure(cli: &AddonCli, mut catalog: Catalog) -> anyhow::Result<()> {
         .build
         .clone()
         .unwrap_or_else(|| catalog.protomaps_build.clone());
-    let max_zoom = cli.max_zoom.unwrap_or(catalog.max_zoom);
+    if cli.max_zoom.is_some_and(|z| !(1..=15).contains(&z)) {
+        bail!("--max-zoom is 1 to 15");
+    }
     let url = format!("{PROTOMAPS_BASE}/{build}.pmtiles");
     let dir = cli.work.join("regions");
     std::fs::create_dir_all(&dir)?;
+    let default_zoom = catalog.max_zoom;
     for r in catalog.regions.iter_mut() {
         if !cli.only.is_empty() && !cli.only.contains(&r.id) {
             continue;
         }
+        let max_zoom = measure_zoom(r, default_zoom, cli.max_zoom);
         let out = dir.join("dry-run.pmtiles");
         let o = extract_cmd(r, &url, &out, &dir, max_zoom)?
             .arg("--dry-run")
@@ -459,8 +480,9 @@ fn measure(cli: &AddonCli, mut catalog: Catalog) -> anyhow::Result<()> {
             r.pbf_bytes = remote_size(g).or(r.pbf_bytes);
         }
         eprintln!(
-            "{:<24} {:>10}{}",
+            "{:<24} z{:<3} {:>10}{}",
             r.id,
+            max_zoom,
             human(r.expected_bytes.unwrap_or(0)),
             r.pbf_bytes
                 .map(|b| format!("  (Geofabrik extract {})", human(b)))
@@ -468,9 +490,42 @@ fn measure(cli: &AddonCli, mut catalog: Catalog) -> anyhow::Result<()> {
         );
     }
     catalog.protomaps_build = build;
-    catalog.max_zoom = max_zoom;
     catalog.measured = Some(chrono::Utc::now().format("%Y-%m-%d").to_string());
     world::write_atomic(&cli.catalog, catalog.to_text()?.as_bytes())
+}
+
+/// Read every directory of a cut (no tile data) and check it against its header,
+/// so a cut that stopped early or was damaged fails here instead of on a stick.
+fn check_cut(path: &Path, max_zoom: u8) -> anyhow::Result<prepstick_maps::pmtiles::ArchiveCheck> {
+    let c = prepstick_maps::pmtiles::check_archive(path)
+        .with_context(|| format!("{} is not a whole PMTiles archive", path.display()))?;
+    if c.header.max_zoom != max_zoom {
+        bail!(
+            "{} has tiles to zoom {}, not {max_zoom}",
+            path.display(),
+            c.header.max_zoom
+        );
+    }
+    eprintln!(
+        "  checked: {} tiles in {} entries, {} leaf directories (the largest {} entries, {} bytes), {} directory bytes read",
+        c.addressed_tiles,
+        c.tile_entries,
+        c.leaf_directories,
+        c.largest_leaf_entries,
+        c.largest_leaf_bytes,
+        c.bytes_read
+    );
+    Ok(c)
+}
+
+/// The zoom a region is measured at, recorded on the region so its expected size
+/// and its zoom always go together: `--max-zoom` when given (kept on the region
+/// unless it is the catalog's), else the region's own zoom, else the catalog's.
+fn measure_zoom(r: &mut CatalogRegion, default_zoom: u8, asked: Option<u8>) -> u8 {
+    if let Some(z) = asked {
+        r.max_zoom = (z != default_zoom).then_some(z);
+    }
+    r.max_zoom.unwrap_or(default_zoom)
 }
 
 /// The steps a run does, in order: the named ones, or by default basemap,
@@ -720,16 +775,19 @@ impl Addon {
             self.max_zoom,
             self.region.boxes_tag()
         ));
-        if !cut.is_file() {
+        let check = if !cut.is_file() {
             let part = cut.with_extension("part");
             run(
                 extract_cmd(&self.region, &url, &part, &self.dir, self.max_zoom)?
                     .arg("--download-threads=4"),
             )?;
+            let check = check_cut(&part, self.max_zoom)?;
             std::fs::rename(&part, &cut)?;
+            check
         } else {
             eprintln!("  using the cached extract {}", cut.display());
-        }
+            check_cut(&cut, self.max_zoom)?
+        };
         let entry = json!({
             "build": self.build,
             "url": url,
@@ -740,6 +798,7 @@ impl Addon {
             "boxes": self.region.boxes,
             "extract_bytes": file_size(&cut),
             "extract_sha256": world::sha256_file(&cut)?,
+            "tiles": check.addressed_tiles,
         });
         self.finish_step("basemap", &cut, &dest, &[("protomaps", Some(entry))])
     }
@@ -981,9 +1040,10 @@ fn region_json(
         attribution.push("Natural Earth (public domain)".into());
         attribution.push("ESA WorldCover 2020 (CC BY 4.0)".into());
     }
+    let built = chrono::Utc::now().format("%Y-%m-%d").to_string();
     json!({
         "name": region.name,
-        "built": chrono::Utc::now().format("%Y-%m-%d").to_string(),
+        "built": built,
         "schema": prepstick_maps::SCHEMA_PROTOMAPS,
         "overview": false,
         "component": format!("map-{}", region.id),
@@ -992,14 +1052,22 @@ fn region_json(
         "max_zoom": max_zoom,
         "safety_pois": sources.contains_key("osm_pois"),
         "attribution": attribution,
-        "credits_md": credits_md(&region.name, max_zoom, sources),
+        "credits_md": credits_md(region, &built, max_zoom, sources),
         "size_bytes": sizes,
         "sources": sources,
     })
 }
 
 /// The add-on's section of `ATTRIBUTION.md`.
-pub fn credits_md(name: &str, max_zoom: u8, sources: &BTreeMap<String, Value>) -> String {
+/// The add-on's section of `ATTRIBUTION.md` and the About page: the credits, then how
+/// the files were made (ODbL 1.0 section 4.6).
+pub fn credits_md(
+    region: &CatalogRegion,
+    built: &str,
+    max_zoom: u8,
+    sources: &BTreeMap<String, Value>,
+) -> String {
+    let name = &region.name;
     let mut md = format!("## Region add-on: {name}\n\n");
     if let Some(p) = sources.get("protomaps") {
         let build = p["build"].as_str().unwrap_or("unknown");
@@ -1008,11 +1076,11 @@ pub fn credits_md(name: &str, max_zoom: u8, sources: &BTreeMap<String, Value>) -
             .map(|v| format!(", basemap schema {v}"))
             .unwrap_or_default();
         md.push_str(&format!(
-            "- Map tiles (roads, buildings, places, points of interest, land cover, and water to zoom level {max_zoom}): the Protomaps basemap, daily build {build}{version}, https://protomaps.com. Made from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright, and from Natural Earth (public domain). The tiles are a Produced Work from OpenStreetMap data. Land cover at zoom 0 to 7: ESA WorldCover 2020, © ESA WorldCover project / contains modified Copernicus Sentinel data (2020) processed by the ESA WorldCover consortium, CC BY 4.0.\n"
+            "- Map tiles (roads, buildings, places, points of interest, land cover, and water to zoom level {max_zoom}): the Protomaps basemap, daily build {build}{version}, https://protomaps.com. Made from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/1-0/ (full text in licenses/OpenStreetMap-ODbL-1.0.txt on this stick), see https://www.openstreetmap.org/copyright, and from Natural Earth (public domain). The tiles are a Produced Work from OpenStreetMap data. Land cover at zoom 0 to 7: ESA WorldCover 2020, © ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium, CC BY 4.0.\n"
         ));
     }
     if sources.contains_key("geonames") {
-        md.push_str("- Place search: GeoNames, https://www.geonames.org, the allCountries list cut to this region. Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. Changed for Prep Stick: limited to the region and to current places (towns, hospitals, schools, peaks, lakes, parks, and other named places), sorted into kinds, with region and country names added. GeoNames lists can be out of date.\n");
+        md.push_str("- Place search: GeoNames, https://www.geonames.org, the allCountries list cut to this region. Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. Changed for Prep Stick: limited to the region and to current places (towns, hospitals, schools, peaks, lakes, parks, and other named places), sorted into kinds, with region and country names added. GeoNames provides the data \"as is\", without warranty or any representation of accuracy, timeliness, or completeness, and its lists can be out of date.\n");
     }
     if let Some(o) = sources.get("osm_pois") {
         let source = o["source"].as_str().unwrap_or("an OpenStreetMap extract");
@@ -1021,7 +1089,7 @@ pub fn credits_md(name: &str, max_zoom: u8, sources: &BTreeMap<String, Value>) -
             .map(|d| format!(", downloaded {d}"))
             .unwrap_or_default();
         md.push_str(&format!(
-            "- Hospitals, clinics, pharmacies, gas stations, police and fire stations, shelters, and drinking water in place search: OpenStreetMap data from {source}{date}, © OpenStreetMap contributors, ODbL 1.0. A derived database.\n"
+            "- Hospitals, clinics, pharmacies, gas stations, police and fire stations, shelters, and drinking water in place search: OpenStreetMap data from {source}{date}, © OpenStreetMap contributors. A derived database, available under the ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/.\n"
         ));
     }
     if let Some(r) = sources.get("roads") {
@@ -1031,10 +1099,74 @@ pub fn credits_md(name: &str, max_zoom: u8, sources: &BTreeMap<String, Value>) -
             .map(|d| format!(", downloaded {d}"))
             .unwrap_or_default();
         md.push_str(&format!(
-            "- Road graph for directions: OpenStreetMap data from {source}{date}, © OpenStreetMap contributors, ODbL 1.0. A derived database.\n"
+            "- Road graph for directions: OpenStreetMap data from {source}{date}, © OpenStreetMap contributors. A derived database, available under the ODbL 1.0, https://opendatacommons.org/licenses/odbl/1-0/.\n"
+        ));
+    }
+    md.push_str(&method_md(region, built, max_zoom, sources));
+    md
+}
+
+/// ODbL 1.0 section 4.6: how the add-on's files were made, from `sources` (a missing
+/// field is left out, never printed as unknown).
+fn method_md(
+    region: &CatalogRegion,
+    built: &str,
+    max_zoom: u8,
+    sources: &BTreeMap<String, Value>,
+) -> String {
+    let id = &region.id;
+    let mut md = format!(
+        "\n### How these files were made\n\nThese files change OpenStreetMap data: cut to this region, filtered, and stored in other formats. The ODbL 1.0 (section 4.6) asks for the method, so here it is. Built {built} with map-build, Prep Stick's map build tool: `map-build extract-region {id}`.\n\n"
+    );
+    if let Some(p) = sources.get("protomaps") {
+        let boxes = region
+            .boxes
+            .iter()
+            .map(|b| format!("[{}, {}, {}, {}]", b[0], b[1], b[2], b[3]))
+            .collect::<Vec<_>>()
+            .join("; ");
+        md.push_str(&format!(
+            "- Map tiles (`basemap-{id}.pmtiles`): cut with `pmtiles extract` (go-pmtiles, https://github.com/protomaps/go-pmtiles) from {}, with `--maxzoom={max_zoom}` and `--region` set to these boxes (west, south, east, north, in degrees): {boxes}. The tiles are copied as they are; only the area and the zoom levels are cut.{}\n",
+            world::planet_build_md(p),
+            world::planet_tail_md(p)
+        ));
+    }
+    if let Some(g) = sources.get("geonames") {
+        let osm = if sources.contains_key("osm_pois") {
+            ", except the safety places below, which come from OpenStreetMap"
+        } else {
+            ""
+        };
+        md.push_str(&format!(
+            "- Place search (`gazetteer-{id}.sqlite`): {}. A line is kept when its point is inside the boxes, its name is not marked \"(historical)\", and its feature class is one of the kinds listed above{osm}{}.\n",
+            world::geonames_file_md(g),
+            world::places_md(g)
+        ));
+    }
+    if let Some(o) = sources.get("osm_pois") {
+        md.push_str(&format!(
+            "- Safety places in place search: {}, cut to the boxes with `osmium extract`, read with GDAL's OpenStreetMap driver (`ogr2ogr`: points and areas with an amenity, healthcare, emergency, social_facility or man_made tag, or natural=spring), and sorted into hospitals, clinics, pharmacies, gas stations, police and fire stations, shelters, and drinking water{}.\n",
+            extract_md(o),
+            world::places_md(o)
+        ));
+    }
+    if let Some(r) = sources.get("roads") {
+        md.push_str(&format!(
+            "- Road graph for directions (`roads-{id}.bin`): {}, cut to the boxes with `osmium extract`, ways tagged highway kept with `osmium tags-filter w/highway`, split at junctions, with one contraction hierarchy for driving and one for walking (fast_paths, https://github.com/easbar/fast_paths).\n",
+            extract_md(r)
         ));
     }
     md
+}
+
+/// An OSM extract (a `sources` entry with `source` and `pbf_downloaded`):
+/// "<source>, downloaded <date>".
+fn extract_md(e: &Value) -> String {
+    let source = e["source"].as_str().unwrap_or("an OpenStreetMap extract");
+    match e["pbf_downloaded"].as_str() {
+        Some(d) => format!("{source}, downloaded {d}"),
+        None => source.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -1060,7 +1192,11 @@ mod tests {
             && s.geofabrik.as_deref().is_some_and(|g| {
                 g.starts_with("https://download.geofabrik.de/north-america/us/")
             })));
-        assert_eq!(c.protomaps_build, world::PROTOMAPS_BUILD);
+        // Add-ons moved to a newer build when 20261115 was deleted; the world
+        // overview keeps its cached 20261115 extract
+        // (docs/decisions/2026-12-02-protomaps-build-20261201.md).
+        assert_eq!(c.protomaps_build, "20261201");
+        assert_eq!(world::PROTOMAPS_BUILD, "20261115");
         assert_eq!(c.max_zoom, 15, "street level with buildings");
         let nc = c.get("us-nc").unwrap();
         assert_eq!(nc.name, "North Carolina");
@@ -1072,6 +1208,38 @@ mod tests {
             !nordic.contains(55.95, -3.19),
             "Edinburgh is between the boxes"
         );
+        // North America stops at z13; every other region is street level.
+        let na = c.get("north-america").unwrap();
+        assert_eq!(c.zoom_for(na), 13);
+        assert!(
+            c.regions
+                .iter()
+                .all(|r| r.id == na.id || c.zoom_for(r) == 15)
+        );
+        for (lat, lon, place) in [
+            (43.65, -79.38, "Toronto"),
+            (61.22, -149.9, "Anchorage"),
+            (51.88, -176.66, "Adak"),
+            (21.31, -157.86, "Honolulu"),
+            (19.43, -99.13, "Mexico City"),
+            (8.98, -79.52, "Panama City"),
+            (18.47, -66.11, "San Juan"),
+            (12.11, -68.93, "Willemstad"),
+            (10.65, -61.51, "Port of Spain"),
+            (32.29, -64.78, "Hamilton, Bermuda"),
+            (82.5, -62.3, "Alert"),
+            (64.18, -51.69, "Nuuk"),
+        ] {
+            assert!(na.contains(lat, lon), "{place}");
+        }
+        for (lat, lon, place) in [
+            (10.48, -66.9, "Caracas"),
+            (10.96, -74.8, "Barranquilla"),
+            (64.15, -21.94, "Reykjavik"),
+            (65.68, -18.09, "Akureyri"),
+        ] {
+            assert!(!na.contains(lat, lon), "{place}");
+        }
         let nz = c.get("new-zealand").unwrap();
         assert!(nz.contains(-41.29, 174.78));
         assert!(
@@ -1115,6 +1283,51 @@ mod tests {
         let mut c = catalog();
         c.regions[0].id = "Bad Id".into();
         assert!(c.check().is_err());
+        for z in [0, 16] {
+            let mut c = catalog();
+            c.regions[0].max_zoom = Some(z);
+            assert!(c.check().unwrap_err().to_string().contains("max_zoom"));
+        }
+    }
+
+    #[test]
+    fn a_region_can_stop_below_the_catalog_zoom() {
+        let mut c = catalog();
+        let i = c.regions.iter().position(|r| r.id == "us-nc").unwrap();
+        c.regions[i].max_zoom = Some(13);
+        c.check().unwrap();
+        assert_eq!(c.zoom_for(&c.regions[i]), 13);
+        assert_eq!(c.zoom_for(c.get("us-sc").unwrap()), c.max_zoom);
+        // Written on the region's own line (North America already has one), and
+        // read back.
+        let text = c.to_text().unwrap();
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|l| l.trim_start().starts_with("{\"id\"") && l.contains("\"max_zoom\""))
+            .collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains("\"id\":\"north-america\""));
+        assert!(lines[1].contains("\"id\":\"us-nc\"") && lines[1].contains("\"max_zoom\":13"));
+        let back: Catalog = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.zoom_for(back.get("us-nc").unwrap()), 13);
+    }
+
+    #[test]
+    fn measuring_at_a_zoom_keeps_the_zoom_with_the_size() {
+        let c = catalog();
+        let mut r = c.get("us-nc").unwrap().clone();
+        r.max_zoom = None;
+        assert_eq!(measure_zoom(&mut r, 15, None), 15);
+        assert_eq!(r.max_zoom, None);
+        // --max-zoom 13 --only us-nc: that region is now a z13 region; the
+        // catalog's zoom (and every other region) stays as it was.
+        assert_eq!(measure_zoom(&mut r, 15, Some(13)), 13);
+        assert_eq!(r.max_zoom, Some(13));
+        // Measured again without --max-zoom: at its own zoom.
+        assert_eq!(measure_zoom(&mut r, 15, None), 13);
+        // Back to the catalog's zoom.
+        assert_eq!(measure_zoom(&mut r, 15, Some(15)), 15);
+        assert_eq!(r.max_zoom, None);
     }
 
     #[test]
@@ -1248,6 +1461,21 @@ mod tests {
         // The app reads the same file.
         assert_eq!(v["safety_pois"], false);
         assert!(!md.contains("Hospitals, clinics"));
+        // ODbL 4.6: how the files were made, from the fields recorded.
+        let built = v["built"].as_str().unwrap();
+        assert!(md.contains(&format!(
+            "### How these files were made\n\nThese files change OpenStreetMap data: cut to this region, filtered, and stored in other formats. The ODbL 1.0 (section 4.6) asks for the method, so here it is. Built {built} with map-build, Prep Stick's map build tool: `map-build extract-region us-nc`.\n\n"
+        )));
+        let first = nc.boxes[0];
+        assert!(md.contains(&format!(
+            "- Map tiles (`basemap-us-nc.pmtiles`): cut with `pmtiles extract` (go-pmtiles, https://github.com/protomaps/go-pmtiles) from the Protomaps daily planet build 20261115, with `--maxzoom=15` and `--region` set to these boxes (west, south, east, north, in degrees): [{}, {}, {}, {}]",
+            first[0], first[1], first[2], first[3]
+        )));
+        assert!(md.contains("(https://github.com/protomaps/basemaps, basemap schema 4.15.2).\n"));
+        assert!(md.contains("- Place search (`gazetteer-us-nc.sqlite`): GeoNames. A line is kept when its point is inside the boxes, its name is not marked \"(historical)\", and its feature class is one of the kinds listed above; 10 places.\n"));
+        assert!(md.contains("- Road graph for directions (`roads-us-nc.bin`): https://download.geofabrik.de/north-america/us/north-carolina-latest.osm.pbf, downloaded 2026-11-05, cut to the boxes with `osmium extract`, ways tagged highway kept with `osmium tags-filter w/highway`"));
+        assert!(!md.contains("Safety places in place search"));
+        assert!(!md.contains("unknown") && !md.contains("()") && !md.contains("Result:"));
         sources.insert(
             "osm_pois".to_string(),
             json!({ "source": "https://download.geofabrik.de/north-america/us/north-carolina-latest.osm.pbf", "places": 5 }),
@@ -1260,9 +1488,54 @@ mod tests {
                 .unwrap()
                 .contains("Hospitals, clinics")
         );
+        let md = v["credits_md"].as_str().unwrap();
+        assert!(md.contains(
+            ", except the safety places below, which come from OpenStreetMap; 10 places.\n"
+        ));
+        assert!(md.contains("- Safety places in place search: https://download.geofabrik.de/north-america/us/north-carolina-latest.osm.pbf, cut to the boxes with `osmium extract`, read with GDAL's OpenStreetMap driver"));
+        assert!(md.contains("shelters, and drinking water; 5 places.\n"));
         let meta: prepstick_maps::RegionMeta = serde_json::from_value(v).unwrap();
         assert_eq!(meta.boxes, nc.boxes);
         assert!(!meta.overview);
         assert_eq!(meta.safety_pois, Some(true));
+    }
+
+    #[test]
+    fn method_names_the_planet_build_boxes_and_result() {
+        // The fields North America's build recorded on 2026-12-02.
+        let c = catalog();
+        let na = c.get("north-america").unwrap();
+        let mut sources = BTreeMap::new();
+        sources.insert(
+            "protomaps".to_string(),
+            json!({
+                "build": "20261201",
+                "url": "https://build.protomaps.com/20261201.pmtiles",
+                "schema_version": "4.15.2",
+                "planet_bytes": 139_983_903_117u64,
+                "planet_b3sum": "b852df11153fb74e75d200b2eb8ec216d5f886401fc3bc18883fb3a3387ce58f",
+                "max_zoom": 13,
+                "extract_bytes": 8_996_928_600u64,
+                "extract_sha256": "34063b24da1733c10d1565f406e62d8bb3b6073df782a503dde423b632b2edfb",
+            }),
+        );
+        sources.insert(
+            "geonames".to_string(),
+            json!({
+                "file": "https://download.geonames.org/export/dump/allCountries.zip",
+                "downloaded": "2026-12-02",
+                "zip_sha256": "17a2f5ffbb46976a505ed0b050d84a8bfbc007da41822abb1a96213b8f72447b",
+                "places": 1_772_513,
+            }),
+        );
+        let md = credits_md(na, "2026-12-02", 13, &sources);
+        assert!(md.contains("`map-build extract-region north-america`"));
+        assert!(md.contains("from the Protomaps daily planet build 20261201, https://build.protomaps.com/20261201.pmtiles (139,983,903,117 bytes, BLAKE3 b852df11153fb74e75d200b2eb8ec216d5f886401fc3bc18883fb3a3387ce58f), with `--maxzoom=13` and `--region` set to these boxes (west, south, east, north, in degrees): [-180, 24, -52, 60]; [-180, 60, -61, 75]; "));
+        assert!(md.contains("[-160.6, 18.8, -154.7, 22.4]; [-73.5, 67, -11, 84]; [-61, 59.5, -25, 67]. The tiles are copied as they are; only the area and the zoom levels are cut."));
+        assert!(md.contains("Result: 8,996,928,600 bytes, SHA-256 34063b24da1733c10d1565f406e62d8bb3b6073df782a503dde423b632b2edfb.\n"));
+        assert!(md.contains("- Place search (`gazetteer-north-america.sqlite`): GeoNames https://download.geonames.org/export/dump/allCountries.zip, downloaded 2026-12-02 (SHA-256 17a2f5ffbb46976a505ed0b050d84a8bfbc007da41822abb1a96213b8f72447b). A line is kept when"));
+        assert!(md.contains("; 1,772,513 places.\n"));
+        assert!(!md.contains("Road graph") && !md.contains("Safety places"));
+        assert!(!md.contains('\u{2014}') && !md.contains('\u{2013}') && !md.contains("unknown"));
     }
 }

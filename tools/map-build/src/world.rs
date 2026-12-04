@@ -422,13 +422,138 @@ pub fn attribution_section(meta: &Value) -> String {
     format!(
         "## World overview
 
-- World map (land, water, borders, towns, and main roads to zoom level {zoom}): the Protomaps basemap, daily build {build}{version}, https://protomaps.com. Made from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0, https://www.openstreetmap.org/copyright, and from Natural Earth (public domain). The world tiles are a Produced Work from OpenStreetMap data.
-- Land cover on the world map at zoom 0 to 7: ESA WorldCover 2020, © ESA WorldCover project / contains modified Copernicus Sentinel data (2020) processed by the ESA WorldCover consortium, https://esa-worldcover.org. Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. It reaches the Protomaps basemap through the Daylight landcover theme, which turns it into vector shapes.
-- World place search: GeoNames, https://www.geonames.org, the cities500 list (populated places with 500 or more people). Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. Changed for Prep Stick: limited to current populated places, sorted into cities, towns, villages, and neighborhoods, with region and country names added.
+- World map (land, water, borders, towns, and main roads to zoom level {zoom}): the Protomaps basemap, daily build {build}{version}, https://protomaps.com. Made from OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/1-0/ (full text in licenses/OpenStreetMap-ODbL-1.0.txt on this stick), see https://www.openstreetmap.org/copyright, and from Natural Earth (public domain). The world tiles are a Produced Work from OpenStreetMap data.
+- Land cover on the world map at zoom 0 to 7: ESA WorldCover 2020, © ESA WorldCover project 2020 / Contains modified Copernicus Sentinel data (2020) processed by ESA WorldCover consortium, https://esa-worldcover.org. Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. It reaches the Protomaps basemap through the Daylight landcover theme, which turns it into vector shapes.
+- World place search: GeoNames, https://www.geonames.org, the cities500 list (populated places with 500 or more people). Licensed under Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. Changed for Prep Stick: limited to current populated places, sorted into cities, towns, villages, and neighborhoods, with region and country names added. GeoNames provides the data \"as is\", without warranty or any representation of accuracy, timeliness, or completeness.
 
 Map software for the world map: pmtiles (BSD-3-Clause), used to cut the world tiles from the Protomaps build.
-"
+{}",
+        method_md(meta)
     )
+}
+
+/// ODbL 1.0 section 4.6: how the world overview's files were made, from the fields
+/// its `region-world.json` has (a missing field is left out, never printed as
+/// unknown).
+fn method_md(meta: &Value) -> String {
+    let built = meta["built"]
+        .as_str()
+        .map(|b| format!("Built {b} with"))
+        .unwrap_or_else(|| "Built with".into());
+    let mut md = format!(
+        "
+### How these files were made
+
+The ODbL 1.0 (section 4.6) asks for the method, so here it is. {built} map-build, Prep Stick's map build tool: `map-build world`.
+
+"
+    );
+    let p = &meta["sources"]["protomaps"];
+    if p.is_object() {
+        let zoom = meta["max_zoom"]
+            .as_u64()
+            .or_else(|| p["max_zoom"].as_u64())
+            .map(|z| format!(" with `--maxzoom={z}`,"))
+            .unwrap_or_default();
+        md.push_str(&format!(
+            "- World map tiles (`basemap-world.pmtiles`): cut with `pmtiles extract` (go-pmtiles, https://github.com/protomaps/go-pmtiles) from {},{zoom} the whole planet. The tiles are copied as they are; only the zoom levels are cut.{}\n",
+            planet_build_md(p),
+            planet_tail_md(p)
+        ));
+    }
+    let g = &meta["sources"]["geonames"];
+    if g.is_object() {
+        md.push_str(&format!(
+            "- World place search (`gazetteer-world.sqlite`): {}: current populated places only{}.\n",
+            geonames_file_md(g),
+            places_md(g)
+        ));
+    }
+    md
+}
+
+/// `1234567` as `1,234,567`.
+pub(crate) fn grouped(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::with_capacity(s.len() + s.len() / 3);
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The planet build a cut came from (a `sources.protomaps` entry): "the Protomaps
+/// daily planet build 20261201, <url> (<bytes> bytes, BLAKE3 <hash>)", with the
+/// fields it has.
+pub(crate) fn planet_build_md(p: &Value) -> String {
+    let mut s = String::from("the Protomaps daily planet build");
+    if let Some(b) = p["build"].as_str() {
+        s.push_str(&format!(" {b}"));
+    }
+    if let Some(u) = p["url"].as_str() {
+        s.push_str(&format!(", {u}"));
+    }
+    let mut facts = Vec::new();
+    if let Some(n) = p["planet_bytes"].as_u64() {
+        facts.push(format!("{} bytes", grouped(n)));
+    }
+    if let Some(h) = p["planet_b3sum"].as_str() {
+        facts.push(format!("BLAKE3 {h}"));
+    }
+    if !facts.is_empty() {
+        s.push_str(&format!(" ({})", facts.join(", ")));
+    }
+    s
+}
+
+/// After a tiles bullet: how Protomaps makes the planet build, and the cut's own size
+/// and hash when recorded.
+pub(crate) fn planet_tail_md(p: &Value) -> String {
+    let schema = p["schema_version"]
+        .as_str()
+        .map(|v| format!(", basemap schema {v}"))
+        .unwrap_or_default();
+    let mut s = format!(
+        " Protomaps makes the planet build from OpenStreetMap with Planetiler (https://github.com/protomaps/basemaps{schema})."
+    );
+    let mut result = Vec::new();
+    if let Some(n) = p["extract_bytes"].as_u64() {
+        result.push(format!("{} bytes", grouped(n)));
+    }
+    if let Some(h) = p["extract_sha256"].as_str() {
+        result.push(format!("SHA-256 {h}"));
+    }
+    if !result.is_empty() {
+        s.push_str(&format!(" Result: {}.", result.join(", ")));
+    }
+    s
+}
+
+/// A GeoNames download (a `sources.geonames` entry): "GeoNames <url>, downloaded
+/// <date> (SHA-256 <hash>)", with the fields it has.
+pub(crate) fn geonames_file_md(g: &Value) -> String {
+    let mut s = String::from("GeoNames");
+    if let Some(f) = g["file"].as_str() {
+        s.push_str(&format!(" {f}"));
+    }
+    if let Some(d) = g["downloaded"].as_str() {
+        s.push_str(&format!(", downloaded {d}"));
+    }
+    if let Some(h) = g["zip_sha256"].as_str() {
+        s.push_str(&format!(" (SHA-256 {h})"));
+    }
+    s
+}
+
+/// "; 1,772,513 places" from an entry's `places`, or nothing.
+pub(crate) fn places_md(v: &Value) -> String {
+    v["places"]
+        .as_u64()
+        .map(|n| format!("; {} places", grouped(n)))
+        .unwrap_or_default()
 }
 
 /// `countryInfo.txt`: ISO code to country name.
@@ -641,5 +766,50 @@ mod tests {
         assert!(md.contains("ODbL"));
         assert!(md.contains("ESA WorldCover 2020"));
         assert!(!md.contains('\u{2014}') && !md.contains('\u{2013}'));
+        // ODbL 4.6 method: only the fields the file has, never "unknown".
+        assert!(md.contains("### How these files were made"));
+        assert!(md.contains(
+            "from the Protomaps daily planet build 20261115, with `--maxzoom=8`, the whole planet."
+        ));
+        assert!(!md.contains("unknown") && !md.contains("()") && !md.contains("Result:"));
+        assert!(!md.contains("World place search (`gazetteer-world.sqlite`)"));
+
+        let md = attribution_section(&json!({
+            "built": "2026-11-15",
+            "max_zoom": 8,
+            "sources": {
+                "protomaps": {
+                    "build": "20261115",
+                    "url": "https://build.protomaps.com/20261115.pmtiles",
+                    "schema_version": "4.15.2",
+                    "planet_bytes": 139_000_000_123u64,
+                    "planet_b3sum": "b3",
+                    "extract_bytes": 561_362_308,
+                    "extract_sha256": "2f60"
+                },
+                "geonames": {
+                    "file": "https://download.geonames.org/export/dump/cities500.zip",
+                    "downloaded": "2026-11-15",
+                    "zip_sha256": "c5",
+                    "places": 230_123
+                }
+            }
+        }));
+        assert!(md.contains(
+            "Built 2026-11-15 with map-build, Prep Stick's map build tool: `map-build world`."
+        ));
+        assert!(md.contains("planet build 20261115, https://build.protomaps.com/20261115.pmtiles (139,000,000,123 bytes, BLAKE3 b3), with `--maxzoom=8`, the whole planet."));
+        assert!(md.contains("(https://github.com/protomaps/basemaps, basemap schema 4.15.2). Result: 561,362,308 bytes, SHA-256 2f60.\n"));
+        assert!(md.contains("- World place search (`gazetteer-world.sqlite`): GeoNames https://download.geonames.org/export/dump/cities500.zip, downloaded 2026-11-15 (SHA-256 c5): current populated places only; 230,123 places.\n"));
+        assert!(!md.contains('\u{2014}') && !md.contains('\u{2013}'));
+    }
+
+    #[test]
+    fn numbers_are_grouped_by_thousands() {
+        assert_eq!(grouped(0), "0");
+        assert_eq!(grouped(999), "999");
+        assert_eq!(grouped(1_000), "1,000");
+        assert_eq!(grouped(8_996_928_600), "8,996,928,600");
+        assert_eq!(grouped(u64::MAX), "18,446,744,073,709,551,615");
     }
 }

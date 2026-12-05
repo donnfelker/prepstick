@@ -1,9 +1,11 @@
 # The zoom 13 North America pack replaces the zoom 15 North America add-on
 
 - Date: 2026-12-02
-- Status: proposed (waiting on Donn, bead ps-te1)
+- Status: accepted
 
 ## Decision
+
+Donn accepted this on 2026-12-04 (9:32 PM America/New_York, recorded on bead ps-te1): there is no zoom 15 North America add-on for now. It can be offered later if a buyer asks.
 
 The catalog region `north-america` (`tools/map-build/regions.json`) becomes the zoom 13 pack that ships on every stick (`docs/decisions/2026-12-02-north-america-map-on-every-stick.md`), using the catalog's per-region `max_zoom`. There is no zoom 15 North America add-on any more. Street-level zoom 15 detail in North America stays available for each US state as its own add-on (`us-<postal code>`, with directions); Canada, Mexico, Central America, the Caribbean, and Greenland have zoom 13 only.
 

@@ -18,7 +18,7 @@ members = [
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-license = "LicenseRef-Proprietary"
+license = "MIT"
 publish = false
 
 # Shared dependency versions. Crates opt in with `foo.workspace = true`.

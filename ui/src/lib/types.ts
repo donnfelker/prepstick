@@ -24,7 +24,10 @@ export interface HostInfo {
 
 export interface ModelEntry {
   id: string;
+  /** Product name, e.g. "Scout". */
   display_name: string;
+  /** The real model, e.g. "Qwen3.5 4B". Missing on sticks made before the product names. */
+  base_model?: string;
   file: string;
   tier: Tier;
   sha256: string;

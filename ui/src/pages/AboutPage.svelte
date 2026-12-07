@@ -5,6 +5,7 @@
   import type { About, MapPacks } from '../lib/types';
   import Markdown from '../components/Markdown.svelte';
   import { UPDATES_HOST } from '../lib/staleStick';
+  import { formatBytes } from '../lib/clipboard';
 
   let about = $state<About | null>(null);
   let error = $state<string | null>(null);
@@ -49,13 +50,39 @@
       connections. Your chats and documents stay on the stick.
     </p>
     <p><strong>Answers can be wrong and are not professional advice.</strong> Check the cited passages.</p>
-    {#if s}
-      <p class="muted small">
-        {#if s.active_model}Model: {s.active_model.display_name} ({s.active_model.license}).{/if}
-        This computer: {s.host.os}, {s.host.arch}, {(s.host.total_ram_bytes / 1024 ** 3).toFixed(1)} GB memory.
-      </p>
-    {/if}
   </section>
+
+  {#if s}
+    <section class="card">
+      <h2>Technical specifications</h2>
+      {#if s.models.length > 0}
+        <p>Scout and Ranger are Prep Stick's names for open-weight models made by other companies.</p>
+      {/if}
+      {#each s.models as m (m.id)}
+        <h3>{m.display_name}</h3>
+        <dl>
+          {#if m.base_model}<dt>Model</dt><dd>{m.base_model}</dd>{/if}
+          <dt>File</dt><dd class="mono">{m.file}</dd>
+          <dt>Size</dt><dd>{formatBytes(m.size_bytes)}</dd>
+          <dt>Context</dt><dd>{m.context_length.toLocaleString('en-US')} tokens</dd>
+          <dt>License</dt><dd>{m.license}</dd>
+          <dt>SHA-256</dt><dd class="mono">{m.sha256}</dd>
+        </dl>
+      {/each}
+      <h3>Other parts</h3>
+      <dl>
+        <dt>Runs the models</dt><dd>llama.cpp</dd>
+        <dt>Library search</dt><dd>bge-small-en-v1.5</dd>
+        <dt>Voice input</dt><dd>Whisper base.en, run with whisper.cpp</dd>
+      </dl>
+      <h3>This computer</h3>
+      <dl>
+        <dt>System</dt><dd>{s.host.os}, {s.host.arch}</dd>
+        <dt>Memory</dt><dd>{(s.host.total_ram_bytes / 1024 ** 3).toFixed(1)} GB</dd>
+        {#if s.engine.state === 'ready'}<dt>Engine</dt><dd>{s.engine.backend}</dd>{/if}
+      </dl>
+    </section>
+  {/if}
 
   {#if error}<p class="error-box" role="alert">{error}</p>{/if}
 
@@ -104,6 +131,24 @@
     font-size: 1.4rem;
     margin: 0 0 0.5rem;
   }
+  h3 {
+    font-size: 1.1rem;
+    margin: 1rem 0 0.4rem;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr);
+    gap: 0.3rem 1rem;
+    margin: 0;
+    font-size: 0.92rem;
+  }
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
   details {
     border-top: 1px solid var(--line);
     padding: 0.4rem 0;
@@ -122,9 +167,6 @@
     border: 1px solid var(--line);
     padding: 0.75rem;
     border-radius: var(--radius);
-  }
-  .small {
-    font-size: 0.88rem;
   }
   .stick-line {
     margin: 0 0 1rem;

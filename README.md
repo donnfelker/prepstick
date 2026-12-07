@@ -9,7 +9,7 @@ A private, offline AI chat and reference library on a USB stick. Plug it into a 
 
 ## What's on the stick
 
-- **Chat** with Qwen3.5 4B or 9B through llama.cpp, picked to fit the computer. Answers cite the library passages they came from.
+- **Chat** with Scout (Qwen3.5 4B) or Ranger (Qwen3.5 9B) through llama.cpp, picked to fit the computer. Answers cite the library passages they came from.
 - **Library**: US government and Creative Commons material (CDC, FEMA, Ready.gov, EPA, USDA, US Army manuals, MedlinePlus, WikiMed), with optional packs for full Wikipedia and pre-1931 public domain books. Search is keyword plus vectors.
 - **Maps**: a world overview with search for 237,105 towns, street-level region add-ons, and offline directions by car or on foot.
 - **Voice input** (whisper.cpp), **notes**, **photo questions** (off until they pass the vision eval), an optional **passphrase lock**, and opt-in **phone access** on the local network.

@@ -4,7 +4,8 @@
   "models": [
     {
       "id": "qwen3.5-4b-q4_k_m",
-      "display_name": "Qwen3.5 4B",
+      "display_name": "Scout",
+      "base_model": "Qwen3.5 4B",
       "file": "Qwen3.5-4B-Q4_K_M.gguf",
       "tier": "standard",
       "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
@@ -21,7 +22,8 @@
     },
     {
       "id": "qwen3.5-9b-q4_k_m",
-      "display_name": "Qwen3.5 9B",
+      "display_name": "Ranger",
+      "base_model": "Qwen3.5 9B",
       "file": "Qwen3.5-9B-Q4_K_M.gguf",
       "tier": "large",
       "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",

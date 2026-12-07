@@ -62,7 +62,8 @@ export const articles: MockArticle[] = [
 export const models = [
   {
     id: 'qwen3.5-4b-q4_k_m',
-    display_name: 'Qwen3.5 4B',
+    display_name: 'Scout',
+    base_model: 'Qwen3.5 4B',
     file: 'qwen3.5-4b-q4_k_m.gguf',
     tier: 'standard',
     sha256: '0'.repeat(64),
@@ -73,7 +74,8 @@ export const models = [
   },
   {
     id: 'qwen3.5-9b-q4_k_m',
-    display_name: 'Qwen3.5 9B',
+    display_name: 'Ranger',
+    base_model: 'Qwen3.5 9B',
     file: 'qwen3.5-9b-q4_k_m.gguf',
     tier: 'large',
     sha256: '1'.repeat(64),

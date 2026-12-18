@@ -1,7 +1,7 @@
 # Release signing: secrets-gated steps, tag builds must be signed
 
 - Date: 2026-11-05
-- Status: accepted (lead, 2026-11-05)
+- Status: superseded by `2026-12-18-unsigned-preview-releases.md`
 
 ## Decision
 

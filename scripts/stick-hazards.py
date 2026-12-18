@@ -15,7 +15,8 @@ import sqlite3
 import sys
 
 src, lib = sys.argv[1], sys.argv[2]
-data = json.load(open(src))
+with open(src, encoding="utf-8") as f:
+    data = json.load(f)
 idx = os.path.join(lib, "index")
 names = sorted(n for n in os.listdir(idx) if n.endswith(".sqlite") and not n.startswith("."))
 files = [n for n in names if n != "library.sqlite"] or [n for n in names if n == "library.sqlite"]
@@ -41,9 +42,11 @@ for h in data["hazards"]:
         kept.append(h)
     else:
         print(f"   danger list: {h['id']} left out, its source {s['article_id']}#{s['passage']} is not on this stick")
+for db in dbs:
+    db.close()
 data["hazards"] = kept
 tmp = os.path.join(lib, "hazards.json.tmp")
-with open(tmp, "w") as f:
+with open(tmp, "w", encoding="utf-8") as f:
     json.dump(data, f, indent=2, ensure_ascii=False)
     f.write("\n")
 os.replace(tmp, os.path.join(lib, "hazards.json"))

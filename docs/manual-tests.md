@@ -30,7 +30,7 @@ For each machine below: plug in a stick flashed from a release image, double-cli
 
 ## Gate 3: warnings on clean machines
 
-Unsigned builds show the OS warnings by design (`docs/release.md`, "Signing"). On a signed build the goal is no warning at all.
+Unsigned builds show the OS warnings by design (`docs/decisions/2026-12-18-unsigned-preview-releases.md`). On a signed build the goal is no warning at all.
 
 1. Fresh Windows 10 and Windows 11 installs (VMs are fine; snapshot before each run), Defender and SmartScreen on, fully updated.
 2. Install one third-party antivirus per snapshot, with default settings. Two or three different ones are enough.

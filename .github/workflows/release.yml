@@ -8,9 +8,14 @@
 #   stick     on macOS: universal Prep Stick.app (Developer ID, hardened runtime, notarized,
 #             stapled), then scripts/make-stick.sh with the other two bundles and the models
 #
-# Signing runs only when its secrets exist (names in docs/release.md, "Signing secrets"). A tag push
-# (v*) refuses to finish unsigned; a manual run (workflow_dispatch) may build unsigned images
-# for testing. Nothing here packs or obfuscates binaries (no UPX); make-stick.sh checks.
+#   release   on a v* tag only: a GitHub Release with the stick image zip and SHA256SUMS
+#
+# Signing runs only when its secrets exist (names in docs/release.md, "Signing secrets");
+# without them the build is unsigned. A tag push publishes a permanent GitHub Release, marked
+# as a pre-release when either platform is unsigned
+# (docs/decisions/2026-12-18-unsigned-preview-releases.md). A manual run (workflow_dispatch)
+# builds test images as artifacts only. Nothing here packs or obfuscates binaries (no UPX);
+# make-stick.sh checks.
 # How to cut a release: docs/release.md.
 
 name: Release
@@ -30,8 +35,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # A tag build must be signed; a manual run may be unsigned.
-  REQUIRE_SIGNING: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
+  # A tag build fetches the models and publishes a GitHub Release.
+  IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
   # Do not set RUSTFLAGS here: it would replace .cargo/config.toml's static CRT flag.
 
 jobs:
@@ -154,12 +159,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "a file is not signed" }
           Write-Output "signed: $($files.Count) files"
 
-      - name: Refuse an unsigned tag build
-        if: env.REQUIRE_SIGNING == '1' && env.AZURE_TENANT_ID == '' && env.WINDOWS_CERT_PFX == ''
-        run: |
-          echo "::error::No Windows signing secrets. Add them (docs/release.md, Signing secrets) or run the workflow manually for an unsigned test build."
-          exit 1
-
       - name: Record signing state
         id: signed
         run: |
@@ -244,6 +243,8 @@ jobs:
     name: macOS app and stick image
     needs: [windows, linux]
     runs-on: macos-latest
+    outputs:
+      signed: ${{ steps.signed.outputs.signed }}
     env:
       APPLE_CERT_P12: ${{ secrets.APPLE_CERT_P12 }}
       APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
@@ -300,18 +301,12 @@ jobs:
           rm "$RUNNER_TEMP/cert.p12"
           security find-identity -v -p codesigning "$kc"
 
-      - name: Refuse an unsigned tag build
-        if: env.REQUIRE_SIGNING == '1' && (env.APPLE_CERT_P12 == '' || env.APPLE_API_KEY_P8 == '')
-        run: |
-          echo "::error::No Apple signing or notarization secrets. Add them (docs/release.md, Signing secrets) or run the workflow manually for an unsigned test build."
-          exit 1
-
       - name: Models
-        if: env.REQUIRE_SIGNING == '1' || inputs.include_models
+        if: env.IS_TAG == '1' || inputs.include_models
         run: scripts/fetch-models.sh --out models
 
       - name: Placeholder models folder (software-only image)
-        if: env.REQUIRE_SIGNING != '1' && !inputs.include_models
+        if: env.IS_TAG != '1' && !inputs.include_models
         run: |
           # make-stick.sh needs a manifest; an empty model list gives a software-only image.
           mkdir -p models
@@ -368,20 +363,82 @@ jobs:
           scripts/stick-sums.sh stick
           scripts/stick-sums.sh --check stick
 
+      - name: Record signing state
+        id: signed
+        run: |
+          if [[ -n "$APPLE_CERT_P12" && -n "$APPLE_API_KEY_P8" ]]; then echo "signed=yes" >> "$GITHUB_OUTPUT"; else echo "signed=NO" >> "$GITHUB_OUTPUT"; fi
+
       - name: Summary
         run: |
           {
             echo "## Prep Stick image"
             echo "- Windows signed: ${{ needs.windows.outputs.signed }}"
-            echo "- macOS Developer ID + notarized: $([[ -n "$APPLE_CERT_P12" && -n "$APPLE_API_KEY_P8" ]] && echo yes || echo NO)"
+            echo "- macOS Developer ID + notarized: ${{ steps.signed.outputs.signed }}"
             echo "- Models included: $(python3 -c 'import json; print(len(json.load(open("stick/models/manifest.json"))["models"]))')"
             echo "- Size: $(du -sh stick | cut -f1)"
             echo "- Manual step left: submit the Windows files to Microsoft (docs/release.md)"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The image has dot files (.metadata_never_index, .fseventsd/no_log), and SHA256SUMS
+      # lists .metadata_never_index; upload-artifact skips dot files unless told otherwise.
       - uses: actions/upload-artifact@v4
         with:
           name: prepstick-stick-image
           path: stick
           if-no-files-found: error
-          retention-days: 14
+          include-hidden-files: true
+
+      - name: Zip the image for the release
+        if: env.IS_TAG == '1'
+        run: |
+          mkdir -p release
+          zip="release/PrepStick-${GITHUB_REF_NAME#v}-stick-image.zip"
+          ditto -c -k --norsrc --noextattr --noqtn --noacl stick "$zip"
+          size="$(stat -f%z "$zip")"
+          (( size < 2147483648 )) || { echo "::error::$zip is $size bytes, over GitHub's 2 GiB limit for a release file"; exit 1; }
+          # The zip must give back the same image: dot files included, every checksum matching.
+          ditto -x -k "$zip" "$RUNNER_TEMP/unzipped"
+          test -f "$RUNNER_TEMP/unzipped/.metadata_never_index"
+          scripts/stick-sums.sh --check "$RUNNER_TEMP/unzipped"
+
+      - uses: actions/upload-artifact@v4
+        if: env.IS_TAG == '1'
+        with:
+          name: release-files
+          path: release
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, stick]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WINDOWS_SIGNED: ${{ needs.windows.outputs.signed }}
+          MACOS_SIGNED: ${{ needs.stick.outputs.signed }}
+        run: |
+          cd release
+          sha256sum -- *.zip > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          flags=()
+          if [[ "$WINDOWS_SIGNED" != yes || "$MACOS_SIGNED" != yes ]]; then flags+=(--prerelease); fi
+          {
+            echo "Windows signed: $WINDOWS_SIGNED. macOS Developer ID + notarized: $MACOS_SIGNED."
+            echo
+            echo 'Unzip the stick image and copy everything in it onto an empty exFAT drive labeled PREPSTICK, then run `scripts/stick-sums.sh --check` on the drive. Check the zip itself against SHA256SUMS.'
+            if [[ ${#flags[@]} -gt 0 ]]; then
+              echo
+              echo "This is an unsigned preview build. Windows and macOS warn the first time you open an unsigned program."
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Prep Stick $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}" -- *

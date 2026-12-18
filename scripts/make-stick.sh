@@ -433,35 +433,7 @@ PY
   # stick's index (a pack left out takes its entries with it).
   hazards_src="$ROOT/tools/library-build/data/hazards.json"
   [[ -f "$hazards_src" ]] || die "missing $hazards_src (the answer self-check danger list)"
-  python3 - "$hazards_src" "$OUT/library" <<'PY' >&2 || die "danger list check failed"
-import json, os, sqlite3, sys
-src, lib = sys.argv[1], sys.argv[2]
-data = json.load(open(src))
-idx = os.path.join(lib, "index")
-names = sorted(n for n in os.listdir(idx) if n.endswith(".sqlite") and not n.startswith("."))
-files = [n for n in names if n != "library.sqlite"] or [n for n in names if n == "library.sqlite"]
-dbs = [sqlite3.connect("file:" + os.path.join(idx, n) + "?immutable=1", uri=True) for n in files]
-squash = lambda s: " ".join(s.split())
-kept = []
-for h in data["hazards"]:
-    s = h["source"]
-    row = None
-    for db in dbs:
-        row = db.execute("SELECT text FROM passages WHERE article_id = ? AND idx = ?", (s["article_id"], s["passage"])).fetchone()
-        if row:
-            break
-    if row and squash(s["quote"]) in squash(row[0]):
-        kept.append(h)
-    else:
-        print(f"   danger list: {h['id']} left out, its source {s['article_id']}#{s['passage']} is not on this stick")
-data["hazards"] = kept
-tmp = os.path.join(lib, "hazards.json.tmp")
-with open(tmp, "w") as f:
-    json.dump(data, f, indent=2, ensure_ascii=False)
-    f.write("\n")
-os.replace(tmp, os.path.join(lib, "hazards.json"))
-print(f"   danger list: {len(kept)} entries")
-PY
+  python3 "$HERE/stick-hazards.py" "$hazards_src" "$OUT/library" >&2 || die "danger list check failed"
 else
   log "-- library: none (pass --library; tools/library-build makes it)"
 fi

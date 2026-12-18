@@ -45,7 +45,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 - `tools/make-update`: builds update files from a stick image (`release.json`, the full file, add-ons), the stick's own `release.json`, and update keys. Keys: `docs/update-keys.md`; hosting: `docs/download-page.md`; release history: `packaging/update/history.json`.
 - `ui/`: the SPA.
 - `scripts/`, `packaging/`: spike benchmark, `make-stick`, `make-update`, per-OS launchers, licenses.
-- `dev-stick/` (gitignored): a local copy of the USB layout with real engine and model files.
+- `dev-stick/` (gitignored): a local copy of the USB layout with real engine and model files. `scripts/make-dev-stick.sh` makes one (`docs/dev-stick.md`).
 
 ## Commands
 
@@ -53,7 +53,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 - Test: `cargo test --workspace`
 - Lint: `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings`
 - UI: `cd ui && npm install && npm run build`
-- Run: `cargo run -p prepstick-launcher -- --stick-root dev-stick`
+- Run: `cargo run -p prepstick-launcher -- --stick-root dev-stick` (make `dev-stick/` first: `scripts/make-dev-stick.sh`)
 
 ## Decisions
 

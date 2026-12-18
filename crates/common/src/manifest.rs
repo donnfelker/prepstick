@@ -43,6 +43,7 @@ impl SpeechEntry {
         ModelEntry {
             id: self.id.clone(),
             display_name: self.id.clone(),
+            base_model: None,
             file: self.file.clone(),
             tier: Tier::LibraryOnly,
             sha256: self.sha256.clone(),
@@ -78,6 +79,7 @@ impl EmbeddingEntry {
         ModelEntry {
             id: self.id.clone(),
             display_name: self.id.clone(),
+            base_model: None,
             file: self.file.clone(),
             tier: Tier::LibraryOnly,
             sha256: self.sha256.clone(),
@@ -94,7 +96,11 @@ impl EmbeddingEntry {
 pub struct ModelEntry {
     /// Stable id, e.g. "qwen3.5-4b-q4_k_m".
     pub id: String,
+    /// Product name shown in the app, e.g. "Scout".
     pub display_name: String,
+    /// The real model behind the product name, e.g. "Qwen3.5 4B". Shown on About.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_model: Option<String>,
     /// File name inside `models/`.
     pub file: String,
     pub tier: Tier,
@@ -133,6 +139,7 @@ impl ProjectorEntry {
         ModelEntry {
             id: model_id.to_string(),
             display_name: format!("{model_id} vision projector"),
+            base_model: None,
             file: self.file.clone(),
             tier: Tier::LibraryOnly,
             sha256: self.sha256.clone(),
@@ -232,6 +239,7 @@ mod tests {
         ModelEntry {
             id: id.into(),
             display_name: id.into(),
+            base_model: None,
             file: format!("{id}.gguf"),
             tier,
             sha256: String::new(),

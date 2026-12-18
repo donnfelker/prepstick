@@ -175,6 +175,7 @@ impl H {
                 models: vec![ModelEntry {
                     id: "test-model".into(),
                     display_name: "test-model".into(),
+                    base_model: None,
                     file: "test.gguf".into(),
                     tier: Tier::Standard,
                     sha256: String::new(),

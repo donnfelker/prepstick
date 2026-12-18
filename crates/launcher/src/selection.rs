@@ -34,6 +34,7 @@ pub(crate) mod tests {
         ModelEntry {
             id: id.into(),
             display_name: id.into(),
+            base_model: None,
             file: format!("{id}.gguf"),
             tier,
             sha256: String::new(),

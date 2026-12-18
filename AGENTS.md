@@ -4,8 +4,6 @@
 
 Prep Stick is a USB stick holding a private, offline AI chat and reference library. The user plugs it into a Windows, macOS, or Linux computer, double-clicks the launcher for that OS, and a chat UI opens in the browser, backed by an open-weight model running on the host's CPU or GPU. Nothing is installed on the host, the app makes no outbound connections, and chats stay on the stick. Answers cite passages from a bundled library of public-domain and Creative Commons material (US government manuals, CDC, FEMA, MedlinePlus, WikiMed) or from files the user adds.
 
-- Spec: https://claude.ai/artifact/PuJGX69TDi27FsZni6pGdQ
-- Plan and checklist: `docs/plans/2026-11-05-prep-stick-v1.md` (tick items as they land)
 - UI ↔ server API contract: `docs/api.md`
 - Decision records: `docs/decisions/`
 - Design system (Field Kit): `docs/design-system.md`, mockups in `docs/design/field-kit/`. Every UI change follows it.
@@ -44,7 +42,7 @@ Prep Stick is a USB stick holding a private, offline AI chat and reference libra
 - `tools/library-build`: builds library packs, the prebuilt index, the vector file, and the `Read Without the App/` fallback folder (`library-build fallback`, `docs/fallback-folder.md`).
 - `tools/map-build`: builds a map region (PMTiles, gazetteer, overlays, road graph) from OpenStreetMap and public data, the world overview (`map-build world`), and region add-ons (`map-build extract-region`, catalog `regions.json`).
 - `tools/eval`: safety eval, vision eval, and the retrieval benchmark (`eval retrieval`).
-- `tools/make-update`: builds update files from a stick image (`release.json`, the full file, add-ons), the stick's own `release.json`, and update keys. Keys: `docs/update-keys-runbook.md`; hosting: `docs/download-page.md`; release history: `packaging/update/history.json`.
+- `tools/make-update`: builds update files from a stick image (`release.json`, the full file, add-ons), the stick's own `release.json`, and update keys. Keys: `docs/update-keys.md`; hosting: `docs/download-page.md`; release history: `packaging/update/history.json`.
 - `ui/`: the SPA.
 - `scripts/`, `packaging/`: spike benchmark, `make-stick`, `make-update`, per-OS launchers, licenses.
 - `dev-stick/` (gitignored): a local copy of the USB layout with real engine and model files.

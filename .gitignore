@@ -12,3 +12,6 @@
 ._*
 /evals/runs/logs
 /.claude/worktrees
+# Local agent tooling state (beads, ntm)
+/.beads/
+/.ntm/

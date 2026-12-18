@@ -1,6 +1,6 @@
 # Packaging and the stick image
 
-How build outputs become a stick. Engine details are in `docs/engine.md`; numbers in `docs/spike-results.md`; cutting a release in `docs/release.md`; human-only steps in `docs/needs-donn.md`.
+How build outputs become a stick. Engine details are in `docs/engine.md`; numbers in `docs/spike-results.md`; cutting a release in `docs/release.md`; checks on real hardware in `docs/manual-tests.md`.
 
 ## Pieces
 
@@ -114,7 +114,7 @@ Every sold stick carries the world overview, the Buncombe County topo pack, and 
 | Buncombe County topo pack 0.0335, road graph 0.0073 | 0.04 |
 | **Maps in all** | **9.90** |
 
-With the full load (models, Essentials and Full Wikipedia) the stick uses about 45.0 GB and has about 19.0 GB free (`docs/library-sources.md`, "Space on a 64 GB stick"). That is about 41.9 GiB, under the 56 GiB at which `make-stick.sh` warns that an image will not fit a 64 GB stick. These are sums of file sizes; no stick has been filled and checked yet (`docs/needs-donn.md`).
+With the full load (models, Essentials and Full Wikipedia) the stick uses about 45.0 GB and has about 19.0 GB free (`docs/library-sources.md`, "Space on a 64 GB stick"). That is about 41.9 GiB, under the 56 GiB at which `make-stick.sh` warns that an image will not fit a 64 GB stick. These are sums of file sizes; no stick has been filled and checked yet (`docs/manual-tests.md`, "North America map on a real stick").
 
 `make-stick.sh` takes the maps from two places:
 
@@ -145,7 +145,7 @@ Not covered yet: `prepstick --apply` and the Update screen with real keys, a rea
 ## macOS first run
 
 - **Gatekeeper.** A notarized, stapled app opens without a warning, also offline (the ticket is in the bundle). Files copied from a stick carry no quarantine flag, so no "downloaded from the internet" dialog appears either way. An ad hoc signed build (local testing) is rejected by `spctl` but still opens from a stick for the same reason; if it was downloaded, right-click and choose Open.
-- **Removable volume access.** macOS may ask whether "Prep Stick" may access files on a removable volume. `Info.plist` has `NSRemovableVolumesUsageDescription`, so the prompt explains why. It did not appear for an attached disk image here; check on a real stick (`docs/needs-donn.md`).
+- **Removable volume access.** macOS may ask whether "Prep Stick" may access files on a removable volume. `Info.plist` has `NSRemovableVolumesUsageDescription`, so the prompt explains why. It did not appear for an attached disk image here; check on a real stick (`docs/manual-tests.md`, "Gate 2").
 - **Local network.** The app binds and connects only to 127.0.0.1, which macOS's Local Network privacy prompt does not cover, so no prompt is expected.
 - **Opening the browser.** The launcher opens `http://127.0.0.1:<port>/?token=...` with the default browser. Browsers do not prompt for localhost pages. The loading page then waits for the engine.
 

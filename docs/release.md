@@ -1,6 +1,6 @@
 # Cutting a release
 
-The release pipeline is `.github/workflows/release.yml`. It has not run on GitHub yet (no remote); expect small fixes on the first run. Human-only steps (accounts, secrets, test machines) are in `docs/needs-donn.md`.
+The release pipeline is `.github/workflows/release.yml`. It has not run on GitHub yet; expect small fixes on the first run. Checks on real machines are in `docs/manual-tests.md`; signing secrets are under "Signing secrets" below.
 
 ## What the workflow does
 
@@ -21,16 +21,16 @@ Signing steps run only when their secrets exist. A `v*` tag push fails if Window
 4. **Tag.** `git tag v0.1.0 && git push origin v0.1.0`. Wait for the four jobs.
 5. **Read the run summary.** It states whether Windows was signed, whether macOS was signed and notarized, how many models are in the image, and the size. The notarization log is printed in the `stick` job.
 6. **Microsoft malware submission (manual).** Download the `windows-bundle` artifact. At https://www.microsoft.com/wdsi/filesubmission, sign in, choose "Software developer", and submit `prepstick.exe` (renamed `Start Prep Stick.exe` on the stick) and `engine-cpu/llama-server.exe` plus `llama-server-impl.dll` as "Incorrectly detected as malware" prevention, or as a new-software submission if nothing is detected yet. Zip them first if the form asks. Note the submission IDs in the release notes. Results take hours to days. Do this for every release whose binaries changed.
-7. **Clean-machine checks.** Run the Gate 2 and Gate 3 checks in `docs/needs-donn.md` on a stick flashed from this image.
+7. **Clean-machine checks.** Run the Gate 2 and Gate 3 checks in `docs/manual-tests.md` on a stick flashed from this image.
 8. **Flash.** Download `prepstick-stick-image`, then per stick: format exFAT, label `PREPSTICK`, copy (`cp -RX image/. /Volumes/PREPSTICK/ && dot_clean -m /Volumes/PREPSTICK` on a Mac), and run `scripts/stick-sums.sh --check /Volumes/PREPSTICK`. A raw disk image for duplicators: `scripts/make-stick.sh ... --exfat-image out.dmg`, then `hdiutil convert out.dmg -format UDTO -o out` gives `out.cdr`, a raw MBR image a duplicator or `dd` can write; the partition is the image size, not the stick size, so file copy is the better default.
 
 ## Update files
 
-Update files are built on Donn's computer, never in CI: `scripts/make-update.sh VERSION --image <stick image>` (or without `--image`, which runs `make-stick.sh --require-all --include-pack wikipedia-full` with the options after `--`; `--with-books` adds the self-reliance book pack as the add-on `pack-self-reliance`, which waits on Donn's three calls and is never published before them; every region in `tools/map-build/regions.json` goes in as a `map-<id>` add-on, read from `tools/map-build/out/addons/maps` or `--region-addons DIR`, and a missing one stops the build unless `--no-region-addons` is passed for pilot files, `docs/decisions/2026-11-17-every-release-ships-all-maps.md`). The image must hold every add-on that earlier releases shipped (add `--include-pack` for other add-on packs); `make-update build` stops when one is missing. `library/LICENSES.md` credits the essentials pack only; each add-on pack has its own `library/LICENSES-<pack>.md`, which goes in its add-on (`docs/decisions/2026-11-16-addon-pack-credits-in-own-file.md`). It writes the full file, one add-on file per optional component, `downloads.json` and `SHA256SUMS` to `~/prepstick-updates/VERSION/files/`. Keys: `docs/update-keys-runbook.md`. Testing and upload: `docs/download-page.md`. New sticks get their own `release.json` from `make-stick.sh` (it runs `make-update stick-release` when `target/release/make-update` is built; the `stick` job builds it). After stapling, `release.yml` writes it again before `SHA256SUMS`. Add a line to `packaging/update/history.json` when a release drops a path no earlier `release.json` lists (those are found on their own), replaces a model, or still reads an older add-on version.
+Update files are built on the release maintainer's computer, never in CI: `scripts/make-update.sh VERSION --image <stick image>` (or without `--image`, which runs `make-stick.sh --require-all --include-pack wikipedia-full` with the options after `--`; `--with-books` adds the self-reliance book pack as the add-on `pack-self-reliance`, which is not published yet; every region in `tools/map-build/regions.json` goes in as a `map-<id>` add-on, read from `tools/map-build/out/addons/maps` or `--region-addons DIR`, and a missing one stops the build unless `--no-region-addons` is passed for pilot files, `docs/decisions/2026-11-17-every-release-ships-all-maps.md`). The image must hold every add-on that earlier releases shipped (add `--include-pack` for other add-on packs); `make-update build` stops when one is missing. `library/LICENSES.md` credits the essentials pack only; each add-on pack has its own `library/LICENSES-<pack>.md`, which goes in its add-on (`docs/decisions/2026-11-16-addon-pack-credits-in-own-file.md`). It writes the full file, one add-on file per optional component, `downloads.json` and `SHA256SUMS` to `~/prepstick-updates/VERSION/files/`. Keys: `docs/update-keys.md`. Testing and upload: `docs/download-page.md`. New sticks get their own `release.json` from `make-stick.sh` (it runs `make-update stick-release` when `target/release/make-update` is built; the `stick` job builds it). After stapling, `release.yml` writes it again before `SHA256SUMS`. Add a line to `packaging/update/history.json` when a release drops a path no earlier `release.json` lists (those are found on their own), replaces a model, or still reads an older add-on version.
 
 ## Library packs on the stick
 
-`make-stick.sh --library DIR` takes a built library (`library-build build` output: `index/`, `packs/`, `LICENSES.md`). Some packs are left off by default: `medlineplus`, which is pending legal review and was not in the safety eval (`docs/needs-donn.md`, Legal review), and `wikipedia-full` (Full Wikipedia, 971,778 articles, about 23 GB on the stick; `docs/library-sources.md`, "Full Wikipedia pack"). The log says which packs went on and which were left out. When a pack is left out, the index is rebuilt from the kept pack folders with `library-build` (about 40 s for Essentials on an M3 Max), so pass `--library-build PATH` or build `target/release/library-build` first. `--include-pack medlineplus` keeps it, and `--include-pack wikipedia-full` puts the Full pack on (the rebuild then takes about 26 minutes, and the vectors of unchanged passages are reused). The stick never gets the article markdown in `library/packs/` (the app reads the index only), only `pack.toml`, `originals/`, and `images/`. `library/LICENSES.md` credits the essentials pack, and every other pack has its credits in `library/LICENSES-<pack>.md` (written again when a kept pack has none); the script fails if a kept pack's list or a list that `LICENSES.md` names is missing, and with `wikipedia-full` it checks for `licenses/Wikipedia-CC-BY-SA-4.0.txt`. Vectors for `wikipedia-full` cover each article's lead passage only (`--lead-only-pack`). The log warns when the image is over 56 GiB (a 64 GB stick holds about 59.6 GiB). In CI the `stick` job already builds `target/release/library-build` (it builds the library with it).
+`make-stick.sh --library DIR` takes a built library (`library-build build` output: `index/`, `packs/`, `LICENSES.md`). Some packs are left off by default: `medlineplus`, which is pending a review of the MedlinePlus usage terms and was not in the safety eval, and `wikipedia-full` (Full Wikipedia, 971,778 articles, about 23 GB on the stick; `docs/library-sources.md`, "Full Wikipedia pack"). The log says which packs went on and which were left out. When a pack is left out, the index is rebuilt from the kept pack folders with `library-build` (about 40 s for Essentials on an M3 Max), so pass `--library-build PATH` or build `target/release/library-build` first. `--include-pack medlineplus` keeps it, and `--include-pack wikipedia-full` puts the Full pack on (the rebuild then takes about 26 minutes, and the vectors of unchanged passages are reused). The stick never gets the article markdown in `library/packs/` (the app reads the index only), only `pack.toml`, `originals/`, and `images/`. `library/LICENSES.md` credits the essentials pack, and every other pack has its credits in `library/LICENSES-<pack>.md` (written again when a kept pack has none); the script fails if a kept pack's list or a list that `LICENSES.md` names is missing, and with `wikipedia-full` it checks for `licenses/Wikipedia-CC-BY-SA-4.0.txt`. Vectors for `wikipedia-full` cover each article's lead passage only (`--lead-only-pack`). The log warns when the image is over 56 GiB (a 64 GB stick holds about 59.6 GiB). In CI the `stick` job already builds `target/release/library-build` (it builds the library with it).
 
 ## Model safety gate
 
@@ -51,3 +51,33 @@ Nothing is packed or obfuscated: no UPX, no self-extracting archives. `make-stic
 ## Hardened runtime and entitlements
 
 The app needs no entitlements. Every dylib the engine loads is in the same bundle and signed with the same Team ID, so library validation passes without `disable-library-validation`. Metal shaders compile through the Metal API at runtime, which needs no JIT entitlement. If notarization or a run on a clean Mac shows a library-validation error, add an entitlements file to `make-app.sh` and record why.
+
+## Signing secrets
+
+Signing is optional. Add these as repository secrets (Settings, Secrets and variables, Actions) to sign; without them the workflow builds unsigned images.
+
+**macOS (Developer ID and notarization).** From an Apple Developer Program account: a **Developer ID Application** certificate exported with its private key as a `.p12`, and an App Store Connect API team key (role Developer) as a `.p8`.
+
+| Secret | Value |
+|---|---|
+| `APPLE_CERT_P12` | base64 of the `.p12` |
+| `APPLE_CERT_PASSWORD` | the `.p12` password |
+| `APPLE_SIGN_IDENTITY` | the full name, for example `Developer ID Application: Example LLC (ABCDE12345)` (`security find-identity -v -p codesigning`) |
+| `APPLE_API_KEY_P8` | base64 of the `.p8` |
+| `APPLE_API_KEY_ID` | the Key ID |
+| `APPLE_API_ISSUER_ID` | the Issuer ID |
+
+**Windows (Authenticode), Azure Trusted Signing.** A Trusted Signing account with a Public Trust certificate profile, and an Entra ID app registration with the role Trusted Signing Certificate Profile Signer on that account.
+
+| Secret | Value |
+|---|---|
+| `AZURE_TENANT_ID` | Entra tenant ID |
+| `AZURE_CLIENT_ID` | the app registration's Application (client) ID |
+| `AZURE_CLIENT_SECRET` | the client secret value |
+| `AZURE_SIGNING_ENDPOINT` | the account's endpoint URL, for example `https://eus.codesigning.azure.net/` |
+| `AZURE_SIGNING_ACCOUNT` | the Trusted Signing account name |
+| `AZURE_SIGNING_PROFILE` | the certificate profile name |
+
+**Windows, certificate file instead.** `WINDOWS_CERT_PFX` (base64 of the `.pfx`) and `WINDOWS_CERT_PASSWORD`. Most code signing certificates now keep the key on a hardware token or a vendor's cloud HSM; for those, replace the signtool step with the vendor's tool.
+
+After a signed run, the run summary says "Windows signed: yes" and "macOS Developer ID + notarized: yes", and the notarization log shows `"status": "Accepted"`.

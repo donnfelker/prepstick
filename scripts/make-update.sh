@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the update files for one release: the full file and the add-on files, signed with
 # every signing key and wrapped for every launcher key (docs/plans/2026-11-15-stick-updater.md,
-# "Building and publishing"). Run by Donn on his own computer only: never in CI, which has
-# no keys. Keys: docs/update-keys-runbook.md. Publishing: docs/download-page.md.
+# "Building and publishing"). Run on the release maintainer's own computer only: never in CI, which has
+# no keys. Keys: docs/update-keys.md. Publishing: docs/download-page.md.
 #
 # Usage:
 #   scripts/make-update.sh VERSION [options] [-- make-stick.sh options]
@@ -87,7 +87,7 @@ for v in CI GITHUB_ACTIONS; do
   [[ -z "${!v:-}" || "${!v}" == false ]] || die "update files are built on Donn's computer only, never in CI ($v is set)"
 done
 [[ -f "$KEYS/signing.keys" && -f "$KEYS/launcher.keys" ]] \
-  || die "no signing.keys and launcher.keys in $KEYS (docs/update-keys-runbook.md, \"Making the keys\")"
+  || die "no signing.keys and launcher.keys in $KEYS (docs/update-keys.md, \"Making the keys\")"
 
 # Every catalog region must reach the release (all maps by default).
 missing_regions() {

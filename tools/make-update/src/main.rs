@@ -11,8 +11,8 @@
 //! - `make-update keygen` and `pubkeys`: make keys, print the launcher build's key lists.
 //! - `make-update inspect`: print an update file's header (no keys needed).
 //!
-//! Private keys are read from files outside the repo, on Donn's computer only; never in
-//! git, never in CI (`docs/update-keys-runbook.md`). `scripts/make-update.sh` wraps this.
+//! Private keys are read from files outside the repo, on the maintainer's computer only; never in
+//! git, never in CI (`docs/update-keys.md`). `scripts/make-update.sh` wraps this.
 
 mod image;
 mod keys;
@@ -267,7 +267,7 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 KeyKind::Launcher => eprintln!(
                     "Launcher key, for PREPSTICK_LAUNCHER_KEYS of new launchers. It is \
-                     secret: store it as the runbook says, never in git:"
+                     secret: store it as docs/update-keys.md says, never in git:"
                 ),
             }
             println!("{line}");
@@ -645,7 +645,7 @@ fn reuse_published(file: &Path, b: &pack::Built, r: &Release, keys: &BuildKeys) 
     pack::check_keys(file, keys).with_context(|| {
         format!(
             "{} was built with other keys. Pass --rebuild-addon {} \
-             (docs/update-keys-runbook.md, rotating keys)",
+             (docs/update-keys.md, rotating keys)",
             b.file, c.id
         )
     })

@@ -25,7 +25,7 @@ Answers can be wrong and are not professional advice.
 
 ## Make a stick on a drive you own
 
-The steps for Windows, macOS and Linux are on the [install page](https://prepstick-marketing.donnfelker.workers.dev/install). You need an empty USB drive of at least 64 GB, formatted as exFAT, plus Prep Stick Maker and the Prep Stick update file. Those two files are not published yet; until they are, build from source below, or use `scripts/make-stick.sh` to assemble a stick image and copy it onto the drive.
+The steps for Windows, macOS and Linux are on the [install page](https://prepstick-marketing.donnfelker.workers.dev/install). You need an empty USB drive of at least 64 GB, formatted as exFAT, plus Prep Stick Maker and the Prep Stick update file. Both are free downloads. They are not published yet; until they are, build from source below, or use `scripts/make-stick.sh` to assemble a stick image and copy it onto the drive.
 
 ## Build and run
 
@@ -62,7 +62,7 @@ cd ui && npm test && npm run check
 ## Docs
 
 - `AGENTS.md`: the stack, rules and commands in one place.
-- `docs/plans/2026-11-05-prep-stick-v1.md`: the v1 plan and checklist.
+- `docs/manual-tests.md`: checks on real machines and phones.
 - `docs/api.md`: the UI and server API.
 - `docs/decisions/`: one record per decision.
 - `docs/design-system.md`: the Field Kit design system.

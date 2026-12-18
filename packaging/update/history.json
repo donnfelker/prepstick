@@ -1,5 +1,5 @@
 {
-  "_about": "Read by tools/make-update for every release (docs/update-keys-runbook.md, docs/download-page.md). remove: paths earlier releases shipped that a full update deletes. model_replacements: every model id ever shipped to its replacement; add one entry when a model is replaced, never remove one. addons: per add-on component id, more versions this release still reads (the version in the image is always read) and must_replace when older ones stop working. Only add; never edit a released entry.",
+  "_about": "Read by tools/make-update for every release (docs/update-keys.md, docs/download-page.md). remove: paths earlier releases shipped that a full update deletes. model_replacements: every model id ever shipped to its replacement; add one entry when a model is replaced, never remove one. addons: per add-on component id, more versions this release still reads (the version in the image is always read) and must_replace when older ones stop working. Only add; never edit a released entry.",
   "remove": [
     "library/index/library.sqlite",
     "library/index/vectors.bin"

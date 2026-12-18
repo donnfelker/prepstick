@@ -6,11 +6,11 @@ The digital edition lets you make your own Prep Stick on a USB drive you already
 
 - A computer running Windows, macOS or Linux.
 - An empty USB drive of at least 64 GB, formatted as **exFAT**. A USB 3 drive is much faster.
-- The two files from your download links:
+- The two files from the download page (both are free):
   - **Prep Stick Maker** for your computer (`Prep Stick Maker.exe` on Windows, `Prep Stick Maker.app` on a Mac, `prepstick` on Linux).
   - **The Prep Stick file** (`PrepStick-<version>.prepstick-update`, about 5 GB).
 
-Download links expire after a while. Download both files soon after you buy, and keep a copy: you can use them again to make another stick.
+Keep a copy of both files: you can use them again to make another stick.
 
 ## Make the stick
 
@@ -61,4 +61,4 @@ The download page also has add-on files (the Large model, Full Wikipedia, map re
 
 ## Sharing
 
-You may give the files to family and friends. Prep Stick never checks a license and never goes online. The models and the library are open licensed; their licenses are in the `licenses/` and `library/` folders on the stick.
+The files are free, so give them to family and friends. Prep Stick never checks a license and never goes online. The models and the library are open licensed; their licenses are in the `licenses/` and `library/` folders on the stick.

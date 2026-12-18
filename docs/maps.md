@@ -209,7 +209,7 @@ In a browser (headless Chrome with software GL on the build server, the app run 
 | z4 over the continent | 369 ms | 765 ms |
 | z13 Toronto, Denver, Mexico City, San Juan, Anchorage, Nuuk | 207 to 374 ms | 418 to 748 ms |
 
-After 12 drags at z4 the page's JavaScript heap used 20.7 MB, and at z13 over Toronto 18.4 MB; Chrome's 9 processes together held about 490 to 510 MB (PSS). A real GPU, an 8 GB laptop, and Windows and macOS browsers were not tried. The same test on a real 64 GB USB 3.2 stick is a step in `docs/needs-donn.md`.
+After 12 drags at z4 the page's JavaScript heap used 20.7 MB, and at z13 over Toronto 18.4 MB; Chrome's 9 processes together held about 490 to 510 MB (PSS). A real GPU, an 8 GB laptop, and Windows and macOS browsers were not tried. The same test on a real 64 GB USB 3.2 stick is a step in `docs/manual-tests.md`.
 
 ## Measured sizes
 

@@ -10,7 +10,7 @@
 //!   the file, so every launcher ever sold can open new files. The last line is the key
 //!   new launchers get.
 //!
-//! Private keys never go in git or CI (plan D1, `docs/update-keys-runbook.md`). Reading
+//! Private keys never go in git or CI (plan D1, `docs/update-keys.md`). Reading
 //! refuses a key file inside a Prep Stick checkout, a file other users can read (Unix),
 //! and production keys when a CI variable is set. Test keys (ids `test-...`, from
 //! `prepstick_update::test_keys`) are read only with `allow_test`, and never mixed with
@@ -115,7 +115,7 @@ fn check_location(path: &Path) -> Result<()> {
     if let Some(repo) = checkout_holding(path) {
         bail!(
             "{} is inside the Prep Stick checkout {}. Private keys must live outside the repo \
-             (docs/update-keys-runbook.md)",
+             (docs/update-keys.md)",
             path.display(),
             repo.display()
         );
@@ -272,7 +272,7 @@ pub fn keygen(kind: KeyKind, id: &str, file: &Path, append: bool) -> Result<Stri
             KeyKind::Signing => "Prep Stick update signing keys (Ed25519 private). Secret.",
             KeyKind::Launcher => "Prep Stick launcher keys (XChaCha20-Poly1305). Secret.",
         };
-        writeln!(f, "# {what} See docs/update-keys-runbook.md.")?;
+        writeln!(f, "# {what} See docs/update-keys.md.")?;
     }
     writeln!(f, "{id}:{}", hex::encode(seed))?;
     f.sync_all()?;

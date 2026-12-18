@@ -10,9 +10,9 @@
   "created": "2026-11-16T04:10:35.733358+00:00",
   "hybrid": null,
   "index_files": [
-    "/Users/donnfelker/source/prepstick/dev-stick/library/index/essentials.sqlite",
-    "/Users/donnfelker/source/prepstick/dev-stick/library/index/medlineplus.sqlite",
-    "/Users/donnfelker/source/prepstick/dev-stick/library/index/wikipedia-full.sqlite"
+    "dev-stick/library/index/essentials.sqlite",
+    "dev-stick/library/index/medlineplus.sqlite",
+    "dev-stick/library/index/wikipedia-full.sqlite"
   ],
   "name": "ref-after-bm25",
   "results": [

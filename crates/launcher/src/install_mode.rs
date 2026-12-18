@@ -1,4 +1,4 @@
-//! The digital edition, "Prep Stick Maker" (`docs/digital-edition.md`). The buyer gets
+//! The digital edition, "Prep Stick Maker" (`docs/digital-edition.md`). The user downloads
 //! this same launcher and a full update file. Two ways in:
 //!
 //! - `prepstick --install --stick-root <drive> <update file>`: install in the terminal.

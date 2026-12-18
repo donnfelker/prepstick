@@ -1,6 +1,6 @@
 //! Phone access over Wi-Fi: the LAN listener, pairing, device tokens, and the limits on
 //! phones. The "LAN" address in these tests is 127.0.0.1 on a second port; the real
-//! private-address path is tested by hand (docs/needs-donn.md).
+//! private-address path is tested by hand (docs/manual-tests.md, "Phone access").
 
 use std::net::Ipv4Addr;
 use std::time::Duration;

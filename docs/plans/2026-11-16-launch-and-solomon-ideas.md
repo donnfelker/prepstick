@@ -15,9 +15,8 @@ Status: approved by Donn 2026-11-16 ("do the before launch ones, but add I5, I4,
 | I6 | Digital edition: the launcher's `--install` mode ("Prep Stick Maker") | build (W5) |
 | I7 | Code signing and notarization | **Donn**: accounts. The pipeline steps already exist (`release.yml`, `make-app.sh`) |
 | I8 | Self-reliance book pack (pre-1931 public domain) | build (W8) |
-| I9 | Stick price and the price ladder | **Donn**: decision. Proposal below |
 
-Out of scope: I3 (file vault), I10 (converter and timer), I11 (bootable Linux), terrain for the world layer, glyphs for non-Latin labels, the hosted download page and store (the marketing site), DRM.
+Out of scope: I3 (file vault), I10 (converter and timer), I11 (bootable Linux), terrain for the world layer, glyphs for non-Latin labels, the hosted download page (the marketing site), DRM.
 
 ## On I6 being "just a binary"
 
@@ -70,12 +69,12 @@ Done: commits 8668f03 (the builder streams and takes a list of entries), c0bb541
 
 ### W5. I6: digital edition, "Prep Stick Maker" (branch `build/i6-install`, after W1)
 
-Done: commits ae892ce (`prepstick_apply::install`: drive checks, executable bits after every commit, the test against a real `make-stick.sh` image), a54f77d (`--install` and the Install screen), 970d496 (decision record 2026-11-16-digital-edition-install, `docs/digital-edition.md`, the Install screen in `docs/api.md`). Review fixes: bbb8219 (a stopped install from another file is cleared, programs executable when staged, stray files beside `.update/`), fb12f7f (Windows drive list, a pulled drive, translocation message), 2e11746 (buyer guide and decision record).
+Done: commits ae892ce (`prepstick_apply::install`: drive checks, executable bits after every commit, the test against a real `make-stick.sh` image), a54f77d (`--install` and the Install screen), 970d496 (decision record 2026-11-16-digital-edition-install, `docs/digital-edition.md`, the Install screen in `docs/api.md`). Review fixes: bbb8219 (a stopped install from another file is cleared, programs executable when staged, stray files beside `.update/`), fb12f7f (Windows drive list, a pulled drive, translocation message), 2e11746 (user guide and decision record).
 
 - `prepstick --install --stick-root <drive> <update file>`, and an Install screen when the launcher starts outside a stick with an update file beside it: pick a removable drive, check the filesystem (exFAT, NTFS or APFS; refuse FAT32 with plain steps to reformat), check space against `min_stick_bytes`, install through W1's engine, copy the launchers and `README.txt` to the stick root, write `VERSION` and `SHA256SUMS`.
 - The result must equal a stick from `make-stick.sh`: a test installs from a built file and compares against the image.
-- Copy policy: accept that buyers can share files (research option a). Gating is on the website (expiring signed links), and the app never checks a license.
-- Decision record and a `docs/digital-edition.md` for buyers.
+- Copy policy: anyone may share the files, and the app never checks a license.
+- Decision record and a `docs/digital-edition.md` for users.
 - [x] Merged in a06b470, no conflicts. Follow-up bec2b0f: the make-stick match test now runs `make-stick.sh` with the built `make-update`, so the stick's own `release.json` (W2) is installed; the install writes the `.fseventsd/no_log` marker, and `.fseventsd/` stays out of `SHA256SUMS`. eb0e52f: the make-update install test expects the `.fseventsd/no_log` marker. After the post-merge review, an install writes the marker after the commit, best effort, not as a commit step.
 
 ### W6. I4: no-app fallback folder (branch `build/i4-fallback`)
@@ -118,7 +117,5 @@ Done: commits ae892ce (`prepstick_apply::install`: drive checks, executable bits
 - **Later (follow-ups for Donn, to do later).**
   - [ ] I7 (code signing): start the Apple Developer ID enrollment ($99 a year) and the Windows signing account (Azure Trusted Signing or a certificate). Both take weeks to come through. Then add the secrets listed in `docs/needs-donn.md`.
   - [ ] Keys: make the production signing keys and launcher keys (D1) with `make-update keygen` (`docs/update-keys-runbook.md`). Proposal: signing private keys stay on your computer only; launcher keys may live as CI secrets so `release.yml` can build signed launchers.
-  - [ ] I9 (price). Proposal: stick price set before launch (Docket is about $92 for 64 GB, Solomon $129 for 256 GB); digital edition at about 30% of the stick price, counted toward a stick within 90 days; announce the digital tier with I6 (digital edition), not before the stick price is public.
   - [ ] I8 (self-reliance books): keep or drop the pre-1931 canning sections that still ship with the historical label.
   - [ ] Build all 65 map region add-ons (`map-build extract-region <id>`) before the first release.
-- **Order of selling.** Stick first, unless U2 is done and the stick supplier or pilot is more than 3 weeks out (the council's trigger to switch). Then sell digital first.

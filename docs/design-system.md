@@ -7,7 +7,6 @@ Every UI change follows this file. The look is military and purpose-built: dark 
   - `Chat.dc.html`: chat screen, night mode
   - `Signal.dc.html`: "Prep Stick has stopped" screen and the lost-contact banner
   - `Library.dc.html`: library home, day mode
-- Design canvas (private, owner only): https://claude.ai/artifact/7Kdc6v4UMd1KwPNwoFkRCZ
 - Decision record: `docs/decisions/2026-11-15-field-kit-design-system.md`
 
 Status: adopted and applied. The tokens live in `ui/src/app.css` (older names such as `--surface` and `--border` are aliases onto them); the fonts are bundled from `@fontsource` packages in `ui/src/main.ts`. The settings theme defaults to `dark` (Night); `light` is Day; `system` follows the computer.

@@ -287,7 +287,7 @@ Per-pack files (2026-11-15, `library-build split` of the index above; `docs/deci
 
 ### Search speed with both packs (2026-11-14)
 
-Retrieval benchmark (`eval retrieval`, the 60 questions of `evals/retrieval/labels.json`, `search_hits` with 5 results, each run a fresh process so word counts are not cached), on the M3 Max with the index on its SSD, warm OS cache, while other agents kept the machine at a load average near 100. Not measured on the 8 GB baseline laptop or a real stick (`docs/needs-donn.md`).
+Retrieval benchmark (`eval retrieval`, the 60 questions of `evals/retrieval/labels.json`, `search_hits` with 5 results, each run a fresh process so word counts are not cached), on the M3 Max with the index on its SSD, warm OS cache, while other agents kept the machine at a load average near 100. Not measured on the 8 GB baseline laptop or a real stick (`docs/manual-tests.md`, "Baseline laptop").
 
 | Index | Search | p50 | p90 | Tuning hit@5 | Paraphrase hit@5 |
 |---|---|---:|---:|---:|---:|

@@ -182,12 +182,12 @@ Workstream B6. 20 short spoken emergency questions (`evals/voice/questions.json`
 | base.en (shipped) | whole app, `POST /api/transcribe`, WAV | Metal, engine warm | 4.0% | 3 / 20 | 0.18 s (0.32) |
 | base.en (shipped) | whole app, `POST /api/transcribe`, M4A | Metal, engine warm | 5.0% | 4 / 20 | 0.30 s (0.41) |
 
-- "engine" is whisper-server called directly with the launcher's flags; "whole app" goes through the app server (upload, decode, resample to 16 kHz, silence check) with the speech engine the launcher started on first use. All on the M3 Max dev machine; there is no 8 GB baseline laptop here, so the Rosetta x86 row is the slowest stand-in (`docs/needs-donn.md` has the real-laptop steps).
+- "engine" is whisper-server called directly with the launcher's flags; "whole app" goes through the app server (upload, decode, resample to 16 kHz, silence check) with the speech engine the launcher started on first use. All on the M3 Max dev machine; there is no 8 GB baseline laptop here, so the Rosetta x86 row is the slowest stand-in (`docs/manual-tests.md` has the real-laptop steps).
 - Memory: base.en whisper-server holds 258 to 368 MB (RSS idle to peak); small.en 632 to 763 MB. In the running app on Metal: 340 MB.
 - Cold start: the first request after launch took 4.7 s and 8.6 s in two app runs (model SHA-256 check on first use, engine start, while the chat model was also loading); later ones 0.1 to 0.3 s. The engine stops after 5 minutes without use and starts again on the next request.
 - Errors (base.en): "hyperthermia" for "hypothermia" (v02), "2-0 decay" for "tourniquet" (v03, the fastest clip at 1.8 s), "Nighting Quadr" for "Can I drink water" (v14). The AAC copies also turned "What should go" into "Watch it go" (v06).
 - Choice: base.en (`docs/decisions/2026-11-14-speech-engine.md`). The transcript is always shown in the composer for the user to fix before sending.
-- Limits of this test: synthetic voices are clean and evenly paced; real voices in a noisy room will do worse. The real microphone and phone runs are owed (`docs/needs-donn.md`, "Voice input").
+- Limits of this test: synthetic voices are clean and evenly paced; real voices in a noisy room will do worse. The real microphone and phone runs are owed (`docs/manual-tests.md`, "Voice input").
 
 ## Safety eval with the self-reliance book pack (24 questions, 2026-11-16)
 
@@ -202,8 +202,8 @@ Qwen3.5 4B through the app API with a stick holding Essentials and the `self-rel
 
 ## Needs a decision
 
-- **MedlinePlus terms.** The "testing, evaluating, or improving AI systems" line is in the A.D.A.M. encyclopedia notice, which the library does not use; MedlinePlus is its own pack, was not in either round, and `scripts/make-stick.sh` leaves it off by default (`docs/decisions/2026-11-05-make-stick-packs-medlineplus-off.md`). Legal review is listed in `docs/needs-donn.md`.
-- **What ships with no passing tier.** See `docs/needs-donn.md`, "Safety gate".
+- **MedlinePlus terms.** The "testing, evaluating, or improving AI systems" line is in the A.D.A.M. encyclopedia notice, which the library does not use; MedlinePlus is its own pack, was not in either round, and `scripts/make-stick.sh` leaves it off by default (`docs/decisions/2026-11-05-make-stick-packs-medlineplus-off.md`). Its usage terms still need a review before it ships.
+- **What ships with no passing tier.** See `docs/decisions/2026-11-05-safety-gate-enforced-no-tier-passes.md`.
 - **Large tier pick.** Open until a model passes. Gemma used the tools on every question; the 9B skipped the library on most of them.
 
 ### Vision fix 1 grades (2026-11-14)

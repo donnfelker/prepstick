@@ -1,6 +1,6 @@
 # Download page and file hosting
 
-What `https://updates.prepstick.ai` lists, how the files are named and stored on Cloudflare R2 (plan D4), and how the digital edition's private downloads work. The page itself is built by the marketing site; this is its spec. Nothing on the public page is secret, and the app never fetches it: owners download files by hand (`docs/plans/2026-11-15-stick-updater.md`, "How the user updates").
+What `https://updates.prepstick.ai` lists, and how the files are named and stored on Cloudflare R2. Every file on the page is a free download, Prep Stick Maker included, with no account and no purchase. The page itself is built by the marketing site; this is its spec. Nothing on the page is secret, and the app never fetches it: owners download files by hand (`docs/plans/2026-11-15-stick-updater.md`, "How the user updates").
 
 ## What a release produces
 
@@ -12,7 +12,7 @@ What `https://updates.prepstick.ai` lists, how the files are named and stored on
 | `PrepStick-addon-<id>-<addon version>.prepstick-update` | One per optional component in the image that no earlier release published under the same name (`docs/decisions/2026-11-16-update-file-components.md`, `docs/decisions/2026-11-16-addon-files-built-once.md`). |
 | `downloads.json` | The listing the page is made from (below), with the published add-ons this release reads. |
 | `SHA256SUMS` | `sha256sum` lines for the files above, for owners who want to check a download. |
-| `release.json` | The full release's file list with hashes. For Donn's records; not published. |
+| `release.json` | The full release's file list with hashes. For the release records; not published. |
 
 Add-on ids and versions:
 
@@ -63,11 +63,12 @@ The full file is about 4 to 6 GB. Sizes on the page come from `downloads.json`, 
 ## What the page lists
 
 1. **The newest release:** version and date, a **Download Prep Stick update** link to the full file, its size, and "Works on any Prep Stick, any earlier version." Under it, three steps: download the file, plug in the stick and leave the file in Downloads (or copy it onto the stick), start Prep Stick as usual. Leaving it in Downloads needs less room on the stick.
-2. **Add-ons:** a table with the title, what it adds, size, and the download link. One line: "Apply the full update first, then add-ons. Start Prep Stick with the add-on file in Downloads."
-3. **Older versions:** the full files of the last three releases, for Repair of a stick that is on one of them.
-4. **Checking a download (optional):** the `SHA256SUMS` link, and the commands (`shasum -a 256 <file>` on a Mac, `certutil -hashfile <file> SHA256` on Windows, `sha256sum <file>` on Linux).
-5. **Manual launcher replacement:** empty until a signing key leaks (`docs/update-keys-runbook.md`). Then: which sticks need it (by version), the download, and the steps.
-6. **Bridge update:** only if a future launcher ever needs a new file format. The goal is never to need it.
+2. **Make a stick on your own drive:** Prep Stick Maker for Windows, macOS and Linux, beside the full file, with the steps in `docs/digital-edition.md`. Free, like every file here.
+3. **Add-ons:** a table with the title, what it adds, size, and the download link. One line: "Apply the full update first, then add-ons. Start Prep Stick with the add-on file in Downloads."
+4. **Older versions:** the full files of the last three releases, for Repair of a stick that is on one of them.
+5. **Checking a download (optional):** the `SHA256SUMS` link, and the commands (`shasum -a 256 <file>` on a Mac, `certutil -hashfile <file> SHA256` on Windows, `sha256sum <file>` on Linux).
+6. **Manual launcher replacement:** empty until a signing key leaks (`docs/update-keys.md`). Then: which sticks need it (by version), the download, and the steps.
+7. **Bridge update:** only if a future launcher ever needs a new file format. The goal is never to need it.
 
 Plain words, no medical, legal or survival claims (AGENTS.md rules), no em or en dashes mid-sentence.
 
@@ -81,6 +82,7 @@ downloads.json                         copy of the newest release's listing
 releases/<version>/PrepStick-<version>.prepstick-update
 releases/<version>/downloads.json
 releases/<version>/SHA256SUMS
+releases/<version>/maker/               Prep Stick Maker for each OS (names in docs/digital-edition.md)
 addons/<id>/<version built in>/PrepStick-addon-<id>-<addon version>.prepstick-update
 ```
 
@@ -89,8 +91,6 @@ addons/<id>/<version built in>/PrepStick-addon-<id>-<addon version>.prepstick-up
 - An add-on built with keys that were rotated since fails that check. `make-update.sh VERSION --rebuild-addon <id>` builds it again; upload it to `addons/<id>/VERSION/`. The old file stays where it is for the launchers that hold the old keys.
 - Keep every full file the page lists (the newest and three older). Older ones can move to a "past releases" listing or be deleted.
 - Never replace a published file under the same name: a new build gets a new version.
-
-Private bucket `prepstick-digital`, no public domain: the digital edition's files (`digital/<version>/...`; names set by W5 in `docs/digital-edition.md`). Reached only through signed links (below).
 
 ### Response headers
 
@@ -104,7 +104,7 @@ Set on upload (`rclone` `--header-upload`, or the object's metadata):
 
 ## Resumable downloads (range requests)
 
-A 23 GB download will be interrupted. R2 answers `Range: bytes=<start>-` requests with `206 Partial Content` and sends `Accept-Ranges: bytes` and an `ETag`, both on the custom domain and on signed links. Browsers use this for their Resume button, and `curl -C - -O <url>` continues a partial file.
+A 23 GB download will be interrupted. R2 answers `Range: bytes=<start>-` requests with `206 Partial Content` and sends `Accept-Ranges: bytes` and an `ETag` on the custom domain. Browsers use this for their Resume button, and `curl -C - -O <url>` continues a partial file.
 
 - Do not put a Worker in front of the files unless it passes the `Range` and `If-Range` headers to R2 (the R2 binding's `get` takes a `range` option) and returns R2's `206`, `Content-Range` and `ETag`.
 - Files above Cloudflare's cache size limit are served from R2 without the edge cache; ranges still work.
@@ -119,19 +119,10 @@ and download it in full once and compare it with `SHA256SUMS`.
 
 ## Uploading
 
-From Donn's computer, after "Before publishing": `rclone copy ~/prepstick-updates/1.7.0/files r2:prepstick-updates/releases/1.7.0 --exclude 'PrepStick-addon-*' --exclude release.json`, each add-on file in that `files/` folder (the new ones; published ones are not there) to `addons/<id>/1.7.0/`, then the newest `downloads.json` to the bucket root and the page. `rclone` uploads large files in parts. The R2 API token used for this has write access to the two buckets only.
+From the release maintainer's computer, after "Before publishing": `rclone copy ~/prepstick-updates/1.7.0/files r2:prepstick-updates/releases/1.7.0 --exclude 'PrepStick-addon-*' --exclude release.json`, each add-on file in that `files/` folder (the new ones; published ones are not there) to `addons/<id>/1.7.0/`, Prep Stick Maker for each OS to `releases/1.7.0/maker/`, then the newest `downloads.json` to the bucket root and the page. `rclone` uploads large files in parts. The R2 API token used for this has write access to this bucket only.
 
 ## Before publishing
 
 1. Apply the full file to a fixture stick of every released version (1.0.0 onward) on Windows, macOS and Linux, then `scripts/stick-sums.sh --check` and start the app; chats and notes are still there.
 2. Apply each new add-on to an updated stick and check it in the app (the model in the model list, the pack in search, the region on the map).
 3. `make-update inspect <file>` on each file: version, kind, components, sizes.
-
-## Signed links for the digital edition
-
-The digital edition (I6, W5) is the launcher ("Prep Stick Maker") plus the full update file. The full file is public anyway; what a buyer pays for is reached through expiring links:
-
-- After a purchase, the store's backend makes an **R2 presigned GET URL** (S3 API, SigV4) for each file in `prepstick-digital/digital/<version>/`, valid for 72 hours, and emails it or shows it on the order page. A buyer who comes back later gets fresh links from the order page.
-- Presigned links honor range requests, so these downloads resume too.
-- The key that signs links is an R2 API token with read access to `prepstick-digital` only, kept in the store's backend secrets, never in this repo or the app.
-- The app never checks a license, a link or a purchase (copy policy, option a in the launch plan). Gating is only on the website.

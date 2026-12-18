@@ -1,5 +1,5 @@
-//! Where everything sits on the stick. See the USB layout in
-//! `docs/plans/2026-11-05-prep-stick-v1.md`.
+//! Where everything sits on the stick. See "What is on a stick" in
+//! `docs/packaging.md`.
 
 use std::path::{Path, PathBuf};
 

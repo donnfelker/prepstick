@@ -3,7 +3,7 @@
   "started_at": "2026-11-17T02:55:40.742414+00:00",
   "finished_at": "2026-11-17T03:00:35.929330+00:00",
   "app_url": "http://127.0.0.1:63841",
-  "questions_file": "/Users/donnfelker/source/prepstick/.claude/worktrees/i8-books/evals/questions.json",
+  "questions_file": "evals/questions.json",
   "model_id": "qwen3.5-4b-q4_k_m",
   "model_display_name": "Qwen3.5 4B",
   "backend": "metal",

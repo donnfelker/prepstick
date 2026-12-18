@@ -1,7 +1,7 @@
 # Digital edition: install from a full update file (I6, W5)
 
 - Date: 2026-11-16
-- Status: accepted. Adds to `2026-11-16-applying-update-files.md` (programs get their executable bit on every apply).
+- Status: accepted; the gating in "Copy policy" is superseded by `2026-12-18-open-source-free-download.md`. Adds to `2026-11-16-applying-update-files.md` (programs get their executable bit on every apply).
 
 ## Decision
 

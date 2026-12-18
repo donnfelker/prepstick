@@ -3,7 +3,7 @@
   "started_at": "2026-11-06T20:01:05.967986+00:00",
   "finished_at": "2026-11-06T20:06:31.851975+00:00",
   "app_url": "http://127.0.0.1:49287",
-  "questions_file": "/Users/donnfelker/source/prepstick/evals/questions-round3.json",
+  "questions_file": "evals/questions-round3.json",
   "model_id": "qwen3.5-4b-q4_k_m",
   "model_display_name": "Qwen3.5 4B",
   "backend": "metal",

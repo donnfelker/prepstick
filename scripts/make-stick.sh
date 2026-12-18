@@ -2,7 +2,7 @@
 # Assemble a Prep Stick image folder from build outputs. Copy the result onto an exFAT stick
 # (volume label PREPSTICK), or let --exfat-image write a disk image of it.
 #
-# Layout (see docs/plans/2026-11-05-prep-stick-v1.md, "Proposed USB layout"):
+# Layout (see docs/packaging.md, "What is on a stick"):
 #   Start Prep Stick.exe        Windows launcher (prepstick.exe, renamed; static CRT)
 #   Prep Stick.app/             macOS bundle (launcher + engine-metal inside Contents/MacOS)
 #   start-linux.sh              Linux launcher (copies to ~/.cache/prepstick/, then runs)

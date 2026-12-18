@@ -916,7 +916,7 @@ pub fn licenses_md_with(packs: &[PackSource], inline_max: usize) -> String {
     let mut s = String::from(
         "# Library licenses\n\n\
          The Prep Stick library is a separate collection from the Prep Stick app. \
-         The app is proprietary software; the library content keeps the licenses listed here. \
+         The app is licensed under the MIT License; the library content keeps the licenses listed here. \
          Each article below lists its license, its required credit line, and its original source URL. \
          Each pack added to the stick on its own lists its articles in its own `LICENSES-<pack>.md` next to this file, \
          and the About page shows those lists after this one.\n\n\

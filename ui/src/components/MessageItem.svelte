@@ -123,7 +123,7 @@
 
       <SourcesList sources={message.sources ?? []} />
 
-      {#if message.verification?.status === 'verified' && checked}
+      {#if (message.verification?.status === 'verified' || message.verification?.status === 'guarded') && checked}
         <p class="verified"><Icon name="shield" size={14} />{checked}</p>
       {/if}
 

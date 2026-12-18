@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyCheckEvent,
   checkStageText,
+  GUARDED_LINE,
   HIGH_RISK_NOTICE,
   showHighRisk,
   UNVERIFIED_WARNING,
@@ -18,7 +19,11 @@ const streaming = (): UiMessage => ({
   status: 'complete',
   streaming: true,
 });
-const verificationEvent = (status: 'verified' | 'unverified' | 'off', attempts: number, high_risk = false) => ({
+const verificationEvent = (
+  status: 'verified' | 'unverified' | 'off' | 'guarded',
+  attempts: number,
+  high_risk = false,
+) => ({
   event: 'verification' as const,
   data: { status, attempts, high_risk, topics: [], judge_ms: 1, added_ms: 2 },
 });
@@ -97,10 +102,21 @@ describe('self-check stages', () => {
     expect(showHighRisk({ role: 'assistant', status: 'complete', streaming: false })).toBe(false);
   });
 
+  it('a guarded answer shows the quoted line and no high-risk notice', () => {
+    const m = streaming();
+    applyCheckEvent(m, verificationEvent('guarded', 0, true));
+    m.streaming = false;
+    expect(m.verification).toEqual({ status: 'guarded', attempts: 0 });
+    expect(verificationText(m.verification)).toBe(GUARDED_LINE);
+    expect(m.high_risk).toBe(true);
+    expect(showHighRisk(m)).toBe(false);
+  });
+
   it('copy has no em or en dashes', () => {
     for (const t of [
       HIGH_RISK_NOTICE,
       UNVERIFIED_WARNING,
+      GUARDED_LINE,
       checkStageText({ phase: 'checking', attempt: 1, max: 3 }),
       checkStageText({ phase: 'checking', attempt: 2, max: 3 }),
       checkStageText({ phase: 'revising', attempt: 2, max: 3 }),

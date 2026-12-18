@@ -1,7 +1,7 @@
 # Answer self-check: judge loop, danger list, verification warnings
 
 - Date: 2026-11-06
-- Status: accepted (Donn's call after eval round 2)
+- Status: accepted (Donn's call after eval round 2); partly superseded by 2026-12-18-topic-guard.md (nine high-risk topics get library quotes instead of a model answer, reversing "no topic refusals") and 2026-12-18-self-check-rules-from-question.md (judge rules match the question only); round 3 graded in 2026-12-18-safety-round-3-fails.md
 
 ## Decision
 

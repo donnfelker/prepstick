@@ -5,6 +5,7 @@
   import EngineStatus from '../components/EngineStatus.svelte';
   import PhoneAccess from '../components/PhoneAccess.svelte';
   import LockSettings from '../components/LockSettings.svelte';
+  import { modelDetails } from '../lib/modelDetails';
 
   let error = $state<string | null>(null);
   let saved = $state(false);
@@ -12,6 +13,7 @@
   const settings = $derived(app.settings);
   const status = $derived(app.status);
   const engine = $derived(status?.engine);
+  const details = $derived(modelDetails(status?.models ?? []));
   const activeId = $derived(
     engine && (engine.state === 'loading' || engine.state === 'ready') ? engine.model_id : (status?.active_model?.id ?? null),
   );
@@ -112,6 +114,17 @@
       {/if}
     </section>
 
+    {#if details.length > 0}
+      <section class="card" aria-labelledby="model-details-title">
+        <h2 id="model-details-title">Model details</h2>
+        <p class="muted small">Scout and Ranger are Prep Stick's names for open-weight models made by other companies.</p>
+        <dl>
+          {#each details as d (d.id)}<dt>{d.name}</dt><dd>{d.baseModel} · {d.license}</dd>{/each}
+        </dl>
+        <p class="muted small">File names, sizes and SHA-256 checksums are on <a href="#/about">About and licenses</a>.</p>
+      </section>
+    {/if}
+
     <section class="card">
       <label class="row toggle">
         <input
@@ -154,6 +167,22 @@
     letter-spacing: 0.03em;
     text-transform: uppercase;
     margin-bottom: 0.5rem;
+  }
+  h2 {
+    font-size: 1.35rem;
+    margin: 0 0 0.5rem;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr);
+    gap: 0.3rem 1rem;
+    margin: 0 0 0.5rem;
+  }
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
   }
   .row {
     display: flex;

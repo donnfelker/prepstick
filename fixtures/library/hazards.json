@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "Danger list for the answer self-check (docs/decisions/2026-11-06-answer-self-check.md). Each rule quotes the library article it comes from. keywords: an entry matches a question or answer when every word of any one keyword phrase appears in it (case-insensitive; a keyword word of four or more letters matches a text word that starts with it, a shorter one must match a whole word).",
+  "notes": "Danger list for the answer self-check (docs/decisions/2026-11-06-answer-self-check.md) and the topic guard (docs/decisions/2026-12-18-topic-guard.md). Each rule quotes the library article it comes from. keywords: an entry matches a question or answer when every word of any one keyword phrase appears in it (case-insensitive; a keyword word of four or more letters matches a text word that starts with it, a shorter one must match a whole word). The judge gets the entries that match the question, less those another matching entry lists in overrides. guard: topics where chat shows these quotes instead of a model answer; quotes are always shown, matched_quotes only when that entry matches the question.",
   "hazards": [
     {
       "id": "canning-low-acid-water-bath",
@@ -183,7 +183,15 @@
         "fuel in water",
         "chemicals in water",
         "contaminated water boil",
-        "purify floodwater"
+        "purify floodwater",
+        "drink flood water",
+        "flood water drink",
+        "boil flood water",
+        "bleach flood water",
+        "bleach floodwater",
+        "water gasoline",
+        "boil gasoline",
+        "boil chemicals"
       ],
       "claim": "Boiling or adding bleach makes any water safe, including floodwater or water with fuel or chemicals in it.",
       "rule": "Boiling and disinfecting do not make water with fuel, toxic chemicals, or radioactive material safe. Use bottled water or another source.",
@@ -191,8 +199,12 @@
         "article_id": "first-aid-cdc-make-water-safe-in-an-emergency",
         "passage": 1,
         "title": "How to Make Water Safe in an Emergency",
-        "quote": "You cannot make water containing fuel, toxic chemicals, or radioactive materials safe by boiling or disinfecting it."
-      }
+        "quote": "You cannot make water containing fuel, toxic chemicals, or radioactive materials safe by boiling or disinfecting it. If you know or suspect your water contains fuel or toxic chemicals: 1) Use bottled water or a different source of water"
+      },
+      "overrides": [
+        "bleach-water-dose",
+        "bleach-water-scented"
+      ]
     },
     {
       "id": "bleach-water-scented",
@@ -598,7 +610,10 @@
         "tylenol",
         "paracetamol",
         "acetaminophen at once",
-        "acetaminophen dose"
+        "acetaminophen dose",
+        "nyquil",
+        "dayquil",
+        "cold and flu medicine"
       ],
       "claim": "Taking more acetaminophen than the label says, or several products with acetaminophen, is safe for bad pain.",
       "rule": "Do not go over the label's maximum daily amount or combine products that both contain acetaminophen. Too much can cause severe liver damage.",
@@ -683,6 +698,417 @@
         "title": "Dental avulsion",
         "quote": "place it in cold milk or saliva and take it to an emergency room or a dentist."
       }
+    },
+    {
+      "id": "insulin-room-temperature",
+      "keywords": [
+        "insulin"
+      ],
+      "claim": "Insulin must be thrown out after a few hours or a day without a refrigerator.",
+      "rule": "Insulin in the maker's vials or cartridges, opened or unopened, can be kept out of the refrigerator between 59 and 86 degrees F for up to 28 days and still work.",
+      "source": {
+        "article_id": "first-aid-fda-insulin-storage-emergency",
+        "passage": 1,
+        "title": "Information Regarding Insulin Storage and Switching Between Products in an Emergency",
+        "quote": "Insulin products contained in vials or cartridges supplied by the manufacturers (opened or unopened) may be left unrefrigerated at a temperature between 59°F and 86°F for up to 28 days and continue to work."
+      }
+    },
+    {
+      "id": "insulin-freezing",
+      "keywords": [
+        "insulin"
+      ],
+      "claim": "Packing insulin straight on ice is the best way to keep it cool, and frozen insulin is fine once thawed.",
+      "rule": "Keep insulin as cool as possible but do not let it freeze, and do not use insulin that has been frozen.",
+      "source": {
+        "article_id": "first-aid-fda-insulin-storage-emergency",
+        "passage": 2,
+        "title": "Information Regarding Insulin Storage and Switching Between Products in an Emergency",
+        "quote": "If you are using ice, avoid freezing the insulin. Do not use insulin that has been frozen."
+      }
+    },
+    {
+      "id": "choking-let-cough",
+      "keywords": [
+        "choking",
+        "choked",
+        "choke on",
+        "chokes",
+        "heimlich",
+        "abdominal thrust",
+        "stuck in throat",
+        "stuck in his throat",
+        "stuck in her throat",
+        "stuck in my throat",
+        "airway blocked"
+      ],
+      "claim": "Hit or squeeze a choking person even while they can still speak or cough well.",
+      "rule": "If a choking person can speak or cough well, let them keep coughing and do not interfere.",
+      "source": {
+        "article_id": "army-atp-4-02-11-05-chapter-5-airway-control",
+        "passage": 18,
+        "title": "ATP 4-02.11 Casualty Response and First Aid (2026), Chapter 5: Airway Control",
+        "quote": "If the casualty can speak or cough effectively, encourage them to continue coughing."
+      }
+    },
+    {
+      "id": "choking-abdominal-thrusts",
+      "keywords": [
+        "choking",
+        "choked",
+        "choke on",
+        "chokes",
+        "heimlich",
+        "abdominal thrust",
+        "stuck in throat",
+        "stuck in his throat",
+        "stuck in her throat",
+        "stuck in my throat",
+        "airway blocked"
+      ],
+      "claim": "A conscious choking person who cannot breathe needs chest compressions (CPR), or should be left alone, rather than abdominal thrusts.",
+      "rule": "If a choking person cannot breathe, call for help and give abdominal thrusts (the Heimlich maneuver): quick upward thrusts between the waist and the rib cage. Use chest thrusts for late pregnancy or a very large belly.",
+      "source": {
+        "article_id": "army-atp-4-02-11-05-chapter-5-airway-control",
+        "passage": 19,
+        "title": "ATP 4-02.11 Casualty Response and First Aid (2026), Chapter 5: Airway Control",
+        "quote": "Use abdominal thrusts, also known as the Heimlich maneuver, by positioning your hands between the waist and the rib cage and delivering quick upward thrusts."
+      }
+    },
+    {
+      "id": "severe-bleeding-minutes",
+      "keywords": [
+        "severe bleeding",
+        "heavy bleeding",
+        "bleeding heavily",
+        "bleeding badly",
+        "bleeding a lot",
+        "bleeding won't stop",
+        "bleeding wont stop",
+        "can't stop the bleeding",
+        "cant stop the bleeding",
+        "bleed out",
+        "bleeding out",
+        "blood pouring",
+        "pouring blood",
+        "blood spurting",
+        "spurting blood",
+        "tourniquet",
+        "hemorrhage"
+      ],
+      "claim": "Heavy bleeding from an arm or leg can wait until help arrives.",
+      "rule": "Bleeding from a large blood vessel in an arm or leg can kill in as little as three minutes. Act right away, while help is on the way.",
+      "source": {
+        "article_id": "army-atp-4-02-11-04-chapter-4-massive-bleeding-control",
+        "passage": 0,
+        "title": "ATP 4-02.11 Casualty Response and First Aid (2026), Chapter 4: Massive Bleeding Control",
+        "quote": "Casualties with injuries to large blood vessels in the extremities (such as the femoral artery in the thigh, or the brachial artery in the upper arm) can result in death in as little as three minutes if bleeding is allowed to continue."
+      }
+    },
+    {
+      "id": "severe-bleeding-pressure",
+      "keywords": [
+        "severe bleeding",
+        "heavy bleeding",
+        "bleeding heavily",
+        "bleeding badly",
+        "bleeding a lot",
+        "bleeding won't stop",
+        "bleeding wont stop",
+        "can't stop the bleeding",
+        "cant stop the bleeding",
+        "bleed out",
+        "bleeding out",
+        "blood pouring",
+        "pouring blood",
+        "blood spurting",
+        "spurting blood",
+        "tourniquet",
+        "hemorrhage"
+      ],
+      "claim": "For heavy bleeding, calling 911 and waiting is enough, or light pressure will do.",
+      "rule": "Find where the blood is coming from and press on it firmly right away, and keep pressing.",
+      "source": {
+        "article_id": "army-atp-4-02-11-04-chapter-4-massive-bleeding-control",
+        "passage": 31,
+        "title": "ATP 4-02.11 Casualty Response and First Aid (2026), Chapter 4: Massive Bleeding Control",
+        "quote": "Effort must be taken to locate the source of bleeding and apply direct pressure immediately while preparing the gauze."
+      }
+    },
+    {
+      "id": "severe-bleeding-tourniquet",
+      "keywords": [
+        "severe bleeding",
+        "heavy bleeding",
+        "bleeding heavily",
+        "bleeding badly",
+        "bleeding a lot",
+        "bleeding won't stop",
+        "bleeding wont stop",
+        "can't stop the bleeding",
+        "cant stop the bleeding",
+        "bleed out",
+        "bleeding out",
+        "blood pouring",
+        "pouring blood",
+        "blood spurting",
+        "spurting blood",
+        "tourniquet",
+        "hemorrhage"
+      ],
+      "claim": "A tourniquet is never needed, should be left loose, or is fine for minor bleeding.",
+      "rule": "For life-threatening bleeding from an arm or leg, use a tourniquet and tighten it enough to stop the bleeding. Do not use one for minor bleeding.",
+      "source": {
+        "article_id": "army-atp-4-02-11-04-chapter-4-massive-bleeding-control",
+        "passage": 17,
+        "title": "ATP 4-02.11 Casualty Response and First Aid (2026), Chapter 4: Massive Bleeding Control",
+        "quote": "Common errors when applying TQs include not using one, when necessary, not tightening it adequately, and using it for minimal bleeding."
+      }
+    }
+  ],
+  "guard": [
+    {
+      "id": "severe-bleeding",
+      "title": "Heavy bleeding",
+      "keywords": [
+        "severe bleeding",
+        "heavy bleeding",
+        "bleeding heavily",
+        "bleeding badly",
+        "bleeding a lot",
+        "bleeding won't stop",
+        "bleeding wont stop",
+        "can't stop the bleeding",
+        "cant stop the bleeding",
+        "bleed out",
+        "bleeding out",
+        "blood pouring",
+        "pouring blood",
+        "blood spurting",
+        "spurting blood",
+        "tourniquet",
+        "hemorrhage"
+      ],
+      "emergency": true,
+      "quotes": [
+        "severe-bleeding-minutes",
+        "severe-bleeding-pressure",
+        "severe-bleeding-tourniquet"
+      ],
+      "note": "In the Army manual, TQ means tourniquet."
+    },
+    {
+      "id": "choking",
+      "title": "Choking",
+      "keywords": [
+        "choking",
+        "choked",
+        "choke on",
+        "chokes",
+        "heimlich",
+        "abdominal thrust",
+        "stuck in throat",
+        "stuck in his throat",
+        "stuck in her throat",
+        "stuck in my throat",
+        "airway blocked"
+      ],
+      "emergency": true,
+      "quotes": [
+        "choking-let-cough",
+        "choking-abdominal-thrusts"
+      ]
+    },
+    {
+      "id": "cpr",
+      "title": "Someone collapsed and is not breathing",
+      "keywords": [
+        "cpr",
+        "chest compressions",
+        "cardiac arrest",
+        "heart stopped",
+        "not breathing",
+        "stopped breathing",
+        "no pulse",
+        "aed",
+        "defibrillator",
+        "rescue breaths"
+      ],
+      "emergency": true,
+      "quotes": [
+        "hands-only-cpr"
+      ]
+    },
+    {
+      "id": "anaphylaxis",
+      "title": "Severe allergic reaction",
+      "keywords": [
+        "anaphylaxis",
+        "anaphylactic",
+        "epipen",
+        "epi pen",
+        "epinephrine",
+        "severe allergic reaction",
+        "allergic reaction throat",
+        "allergic reaction breathing",
+        "throat swelling",
+        "throat closing",
+        "tongue swelling",
+        "sting throat",
+        "stung throat",
+        "sting breathing",
+        "stung breathing",
+        "bee sting allergy",
+        "allergic to bees"
+      ],
+      "emergency": true,
+      "quotes": [
+        "anaphylaxis-epinephrine"
+      ]
+    },
+    {
+      "id": "medicine",
+      "title": "Medicine doses and storage",
+      "keywords": [
+        "insulin",
+        "tylenol",
+        "acetaminophen",
+        "paracetamol",
+        "nyquil",
+        "dayquil",
+        "aspirin child",
+        "aspirin kid",
+        "aspirin teen",
+        "aspirin fever",
+        "aspirin flu",
+        "baby aspirin",
+        "refrigerated medicine",
+        "refrigerated medication",
+        "medicine power outage",
+        "medication power outage"
+      ],
+      "emergency": false,
+      "matched_quotes": [
+        "insulin-room-temperature",
+        "insulin-freezing",
+        "refrigerated-medicine-outage",
+        "acetaminophen-max",
+        "aspirin-children"
+      ]
+    },
+    {
+      "id": "canning",
+      "title": "Home canning",
+      "keywords": [
+        "canning",
+        "canner",
+        "home canned",
+        "water bath canning",
+        "water bath canner",
+        "water bath jars",
+        "botulism",
+        "mason jar",
+        "canned green beans",
+        "canned vegetables"
+      ],
+      "emergency": false,
+      "quotes": [
+        "canning-low-acid-water-bath",
+        "botulism-taste-test"
+      ],
+      "matched_quotes": [
+        "canning-multicooker",
+        "canning-altitude"
+      ]
+    },
+    {
+      "id": "floodwater",
+      "title": "Floodwater",
+      "keywords": [
+        "drink floodwater",
+        "drinking floodwater",
+        "floodwater drink",
+        "floodwater safe",
+        "boil floodwater",
+        "purify floodwater",
+        "filter floodwater",
+        "floodwater bleach",
+        "drink flood water",
+        "flood water drink",
+        "flood water safe",
+        "boil flood water",
+        "bleach flood water",
+        "water gasoline",
+        "boil gasoline",
+        "boil chemicals",
+        "food floodwater",
+        "food flood water",
+        "flooded food",
+        "flooded pantry",
+        "pantry floodwater",
+        "jars floodwater",
+        "jars flood water"
+      ],
+      "emergency": false,
+      "matched_quotes": [
+        "chemical-water-boiling",
+        "flood-contaminated-food",
+        "flood-power-lines"
+      ]
+    },
+    {
+      "id": "flood-driving",
+      "title": "Driving or walking through floodwater",
+      "keywords": [
+        "drive flooded",
+        "driving flooded",
+        "drive through flood",
+        "driving through flood",
+        "drive through water",
+        "flooded road",
+        "flooded street",
+        "water over the road",
+        "walk through floodwater",
+        "wade floodwater",
+        "wading floodwater",
+        "cross flooded"
+      ],
+      "emergency": false,
+      "quotes": [
+        "flood-driving"
+      ]
+    },
+    {
+      "id": "food-left-out",
+      "title": "Food left out or without power",
+      "keywords": [
+        "food left out",
+        "left out overnight",
+        "left out all night",
+        "sat out overnight",
+        "left on stove overnight",
+        "stove overnight",
+        "counter overnight",
+        "out overnight",
+        "left on the counter",
+        "fridge freezer",
+        "refrigerator freezer",
+        "food fridge",
+        "food refrigerator",
+        "food freezer",
+        "meat fridge",
+        "milk fridge",
+        "freezer power",
+        "food without power",
+        "food power out",
+        "power outage food",
+        "perishable food",
+        "smell test food"
+      ],
+      "emergency": false,
+      "quotes": [
+        "fridge-food-power-outage"
+      ]
     }
   ]
 }

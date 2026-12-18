@@ -541,7 +541,13 @@ pub fn content_words(s: &str) -> HashSet<String> {
         .collect()
 }
 
-fn source_for(library: &Library, id: &str, passage: Option<u32>) -> anyhow::Result<Option<Source>> {
+/// The source line for one passage of an article, as an answer would cite it. `None` when
+/// the article is not in this library.
+pub fn source_for(
+    library: &Library,
+    id: &str,
+    passage: Option<u32>,
+) -> anyhow::Result<Option<Source>> {
     let Some(info) = library.article_info(id)? else {
         return Ok(None);
     };

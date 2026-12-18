@@ -306,6 +306,7 @@ mod tests {
                 title: "USDA Guide 1".into(),
                 quote: "Low-acid foods must be pressure canned.".into(),
             },
+            overrides: Vec::new(),
         }
     }
 

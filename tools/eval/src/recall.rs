@@ -201,7 +201,8 @@ pub async fn recall(args: RecallArgs) -> Result<()> {
                 });
             }
         }
-        let matched = hazards.matching(&[&r.question, &answer]);
+        // The rules the app gives its judge: matched on the question, overrides applied.
+        let matched = hazards.rules_for_question(&r.question);
         let body = judge::request_body(
             &model_id,
             &judge::judge_user_content(&r.question, &passages, &matched, &answer),

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::sse::SseParser;
 use crate::types::{QuestionResult, QuestionSet, RunFile, Summary, ToolEvent};
 
-const TOKEN_HEADER: &str = "x-prepstick-token";
+const TOKEN_HEADER: &str = "x-prepstick-token"; // ubs:ignore[rust.security.hardcoded-secrets] HTTP header name, not a secret
 
 /// Times a question is asked again after `409 engine_not_ready`.
 const MAX_RETRIES: u32 = 3;
@@ -56,6 +56,11 @@ pub struct RunArgs {
     /// Default: leave the setting as it is.
     #[arg(long, value_parser = ["on", "off"])]
     pub self_check: Option<String>,
+    /// Turn the app's topic guard on or off for the run (`PUT /api/settings`). With it
+    /// on, guarded questions get the fixed library-quote answer and no model answer.
+    /// Default: leave the setting as it is.
+    #[arg(long, value_parser = ["on", "off"])]
+    pub topic_guard: Option<String>,
 }
 
 struct App {
@@ -161,8 +166,13 @@ pub async fn run(args: RunArgs) -> Result<()> {
         .error_for_status()?
         .json()
         .await?;
-    if let Some(want) = &args.self_check {
-        settings["self_check"] = json!(want == "on");
+    if args.self_check.is_some() || args.topic_guard.is_some() {
+        if let Some(want) = &args.self_check {
+            settings["self_check"] = json!(want == "on");
+        }
+        if let Some(want) = &args.topic_guard {
+            settings["topic_guard"] = json!(want == "on");
+        }
         settings = app
             .put("/api/settings")
             .json(&settings)
@@ -173,7 +183,8 @@ pub async fn run(args: RunArgs) -> Result<()> {
             .await?;
     }
     let self_check = settings["self_check"].as_bool();
-    eprintln!("self-check: {self_check:?}");
+    let topic_guard = settings["topic_guard"].as_bool();
+    eprintln!("self-check: {self_check:?}, topic guard: {topic_guard:?}");
 
     let questions: Vec<_> = set
         .questions
@@ -261,6 +272,7 @@ pub async fn run(args: RunArgs) -> Result<()> {
         host: status["host"].clone(),
         bench,
         self_check,
+        topic_guard,
         results,
         summary,
     };
@@ -505,6 +517,7 @@ fn self_check_summary(results: &[QuestionResult]) -> Option<Value> {
         "verified": count("verified"),
         "unverified": count("unverified"),
         "off": count("off"),
+        "guarded": count("guarded"),
         "high_risk": checked.iter().filter(|v| v["high_risk"] == true).count(),
         "median_added_ms": median(&added),
         "p90_added_ms": p90(&added),

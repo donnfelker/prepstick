@@ -388,4 +388,16 @@ pub const FIRST_AID: &[Page] = &[
         credit: "Centers for Disease Control and Prevention",
         roots: CDC_ROOTS,
     },
+    // Insulin kept out of the fridge: up to 28 days at room temperature. The safety
+    // eval's rounds 2 and 3 found models telling users to throw insulin out after a
+    // day or a few hours without power, and nothing in the library said otherwise
+    // (`docs/decisions/2026-12-18-library-fda-insulin-storage.md`).
+    Page {
+        fetch_url: "https://www.fda.gov/drugs/emergency-preparedness-drugs/information-regarding-insulin-storage-and-switching-between-products-emergency",
+        source_url: "https://www.fda.gov/drugs/emergency-preparedness-drugs/information-regarding-insulin-storage-and-switching-between-products-emergency",
+        slug: "fda-insulin-storage-emergency",
+        category: "Medicines",
+        credit: "U.S. Food and Drug Administration",
+        roots: &["article#main-content", "main"],
+    },
 ];

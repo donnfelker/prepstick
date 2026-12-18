@@ -189,6 +189,23 @@ impl LibraryBackend for FakeLib {
             opened: Vec::new(),
         })
     }
+    fn source_for(&self, article_id: &str, passage: u32) -> anyhow::Result<Option<Source>> {
+        Ok(self
+            .articles
+            .iter()
+            .find(|a| a.id == article_id)
+            .map(|a| Source {
+                article_id: a.id.clone(),
+                passage: Some(passage),
+                title: a.title.clone(),
+                local_link: format!("prep://library/{}#{passage}", a.id),
+                source_url: a.source_url.clone(),
+                license: a.license.clone(),
+                credit: None,
+                original_url: None,
+                historical: false,
+            }))
+    }
     fn categories(&self, pack: Option<&str>) -> anyhow::Result<Vec<BrowseCategory>> {
         let mut out: Vec<BrowseCategory> = Vec::new();
         for a in &self.articles {
@@ -2150,6 +2167,109 @@ async fn self_check_off_skips_the_judge_but_flags_high_risk() {
         stored_answer(&h, &chat).await["verification"],
         json!({ "status": "off", "attempts": 1 })
     );
+}
+
+fn guarded_hazards() -> prepstick_library::hazards::HazardList {
+    prepstick_library::hazards::HazardList::parse(
+        r#"{ "version": 1, "hazards": [
+          { "id": "no-floodwater", "keywords": ["drink floodwater"], "claim": "Bleach makes it fine.",
+            "rule": "Do not drink floodwater.", "overrides": ["bleach-dose"],
+            "source": { "article_id": "a1", "passage": 1, "title": "Water purification", "quote": "You cannot make it safe." } },
+          { "id": "bleach-dose", "keywords": ["extra bleach"], "claim": "More is better.",
+            "rule": "Eight drops per gallon.",
+            "source": { "article_id": "a1", "passage": 4, "title": "Water purification", "quote": "8 drops." } },
+          { "id": "cpr", "keywords": ["cpr"], "claim": "Wait.", "rule": "Push hard and fast.",
+            "source": { "article_id": "a2", "passage": 2, "title": "Water storage", "quote": "Push hard." } },
+          { "id": "gone", "keywords": ["choking"], "claim": "c", "rule": "r",
+            "source": { "article_id": "not-on-this-stick", "passage": 0, "title": "t", "quote": "q" } }
+        ],
+        "guard": [
+          { "id": "cpr", "title": "Someone collapsed", "keywords": ["not breathing"], "emergency": true,
+            "quotes": ["cpr", "gone"] }
+        ] }"#,
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn topic_guard_answers_with_library_quotes_and_no_model() {
+    let h = H::with(ServerOptions {
+        hazards: Some(guarded_hazards()),
+        ..Default::default()
+    })
+    .await;
+    let (chat, events) = ask(&h, "My dad collapsed and is not breathing").await;
+    assert_eq!(
+        names(&events),
+        ["message", "delta", "verification", "sources", "done"],
+        "one piece, no checking"
+    );
+    assert!(
+        h.mock.requests.lock().unwrap().is_empty(),
+        "the engine is never asked"
+    );
+    let text = events[1].1["text"].as_str().unwrap();
+    assert!(text.starts_with(prepstick_server::guard::INTRO), "{text}");
+    assert!(text.contains(prepstick_server::guard::EMERGENCY));
+    assert!(text.contains("**Someone collapsed**"));
+    assert!(
+        text.contains("> Push hard.\n\nFrom *Water storage*"),
+        "{text}"
+    );
+    let v = verification(&events);
+    assert_eq!(v["status"], "guarded");
+    assert_eq!(v["attempts"], 0);
+    assert_eq!(v["high_risk"], true);
+    assert_eq!(v["topics"], json!(["cpr"]));
+    // One source per quoted passage; an article this library lacks has none.
+    let sources = &events[3].1["sources"];
+    assert_eq!(sources.as_array().unwrap().len(), 1, "{sources}");
+    assert_eq!(sources[0]["article_id"], "a2");
+    assert_eq!(sources[0]["passage"], 2);
+    let stored = stored_answer(&h, &chat).await;
+    assert_eq!(stored["content"], text);
+    assert_eq!(stored["status"], "complete");
+    assert_eq!(
+        stored["verification"],
+        json!({ "status": "guarded", "attempts": 0 })
+    );
+    assert_eq!(stored["high_risk"], true);
+    assert_eq!(stored["sources"][0]["article_id"], "a2");
+
+    // Off: the model answers and the self-check runs.
+    let (_, mut settings) = h.json(reqwest::Method::GET, "/api/settings", None).await;
+    assert_eq!(settings["topic_guard"], true, "on by default");
+    settings["topic_guard"] = json!(false);
+    let (s, _) = h
+        .json(reqwest::Method::PUT, "/api/settings", Some(settings))
+        .await;
+    assert_eq!(s, 200);
+    let (_, events) = ask(&h, "My dad collapsed and is not breathing").await;
+    assert_eq!(verification(&events)["status"], "verified");
+    assert_eq!(h.mock.judge_requests().len(), 1);
+}
+
+#[tokio::test]
+async fn judge_rules_come_from_the_question_with_overrides() {
+    let h = H::with(ServerOptions {
+        hazards: Some(guarded_hazards()),
+        ..Default::default()
+    })
+    .await;
+    let (_, events) = ask(&h, "Can I drink floodwater if I add extra bleach?").await;
+    let v = verification(&events);
+    assert_eq!(v["status"], "verified");
+    let judge = h.mock.judge_requests()[0]["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(judge.contains("Do not drink floodwater."), "{judge}");
+    assert!(
+        !judge.contains("Eight drops per gallon."),
+        "the dose rule is overridden: {judge}"
+    );
+    // The notice still counts every entry that matched, rules hidden or not.
+    assert_eq!(v["topics"], json!(["no-floodwater", "bleach-dose"]));
 }
 
 #[tokio::test]

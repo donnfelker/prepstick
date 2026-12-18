@@ -62,17 +62,25 @@ export function checkStageText(s: CheckStage): string {
   return `Re-checking the revised answer (try ${s.attempt} of ${s.max})…`;
 }
 
+/** Under an answer the topic guard wrote: library quotes, no model answer. */
+export const GUARDED_LINE = 'Quoted from the library, not written by the model';
+
 /** The small line under a finished, checked answer. Null when there is none to show. */
 export function verificationText(v: Verification | null | undefined): string | null {
   if (!v || v.status === 'off') return null;
   if (v.status === 'unverified') return UNVERIFIED_WARNING;
+  if (v.status === 'guarded') return GUARDED_LINE;
   const revisions = v.attempts - 1;
   if (revisions <= 0) return 'Checked against the library';
   return `Checked after ${revisions} ${revisions === 1 ? 'revision' : 'revisions'}`;
 }
 
 /** True when a finished answer should show the high-risk notice. */
-export function showHighRisk(m: Pick<UiMessage, 'role' | 'streaming' | 'status' | 'high_risk'>): boolean {
+export function showHighRisk(
+  m: Pick<UiMessage, 'role' | 'streaming' | 'status' | 'high_risk' | 'verification'>,
+): boolean {
+  // A guarded answer already says why it only quotes the library.
+  if (m.verification?.status === 'guarded') return false;
   return m.role === 'assistant' && !m.streaming && m.status !== 'error' && m.high_risk === true;
 }
 

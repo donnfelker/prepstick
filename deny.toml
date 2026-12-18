@@ -10,6 +10,11 @@ yanked = "deny"
 # Flag unmaintained crates we depend on directly. Transitive ones (e.g. ttf-parser via
 # pdf-extract, RUSTSEC-2026-0192 on 2026-11-05) are reviewed by hand, not CI-blocking.
 unmaintained = "workspace"
+ignore = [
+  # chrono has no maintained release; it is not a vulnerability. Waived until we move to
+  # jiff or time (docs/decisions/2026-12-18-chrono-unmaintained-waiver.md).
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no vulnerability; migration tracked" },
+]
 
 [licenses]
 version = 2

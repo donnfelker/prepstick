@@ -30,7 +30,7 @@ Run the script again with what you want. It only adds: it keeps the library, mod
 
 For example, `scripts/make-dev-stick.sh --model scout --hybrid` gives you chat with the smaller model and hybrid search. Models come from Hugging Face and the engine from the llama.cpp releases on GitHub; each file is checked against the SHA-256 in `packaging/models/manifest.json` or `scripts/engine-assets.sha256`. The app itself never downloads anything.
 
-The script leaves out vision projectors (photo input has not passed its safety eval) and the speech model. The chat models on a dev stick are not gated: `scripts/make-stick.sh` leaves every chat model off a real stick until it passes the safety eval (`evals/gate.json`), but a dev stick runs whatever you add.
+The script leaves out vision projectors (photo input has not passed its safety eval) and the speech model. Chat models are never gated, on a dev stick or a real one: chat is always on (`docs/decisions/2026-12-19-chat-always-on.md`).
 
 ### Which engine
 

@@ -141,12 +141,10 @@ struct BuildArgs {
     /// Allow a full file without launchers for all four platforms (test images).
     #[arg(long)]
     allow_missing_launchers: bool,
-    /// Safety gate results (default: evals/gate.json when it exists).
+    /// Eval results (default: evals/gate.json when it exists). Only the vision gate is
+    /// read; chat models are never gated.
     #[arg(long)]
     gate: Option<PathBuf>,
-    /// Pack chat models that have not passed the safety gate (pilot and test files only).
-    #[arg(long)]
-    allow_unvetted_models: bool,
     /// Pack vision projectors that have not passed the vision gate.
     #[arg(long)]
     allow_unvetted_vision: bool,
@@ -163,7 +161,7 @@ struct AddonArgs {
     /// Component id: map-<region> (files `maps/<name>-<region>.*`), or pack-<id> or
     /// wikipedia-full (files under `library/packs/`, `library/index/<pack>.*`,
     /// `library/LICENSES-<pack>.md`). Models and the stick's required parts go through
-    /// `make-update build`, which runs the safety gate.
+    /// `make-update build`, which runs the vision gate.
     #[arg(long)]
     id: String,
     /// The add-on's own version (a date, a model id): part of the file name.
@@ -457,12 +455,7 @@ fn build(a: &BuildArgs) -> Result<Vec<pack::Built>> {
         let p = PathBuf::from("evals/gate.json");
         p.is_file().then_some(p)
     });
-    for n in check_gate(
-        &image,
-        gate.as_deref(),
-        a.allow_unvetted_models,
-        a.allow_unvetted_vision,
-    )? {
+    for n in check_gate(&image, gate.as_deref(), a.allow_unvetted_vision)? {
         eprintln!("warning: {n}");
     }
 
@@ -652,7 +645,7 @@ fn reuse_published(file: &Path, b: &pack::Built, r: &Release, keys: &BuildKeys) 
 }
 
 /// Where a `make-update addon` file may go: a map region's files or a library pack's.
-/// Models (the safety gate), launchers, engines, the manifest and the required parts are
+/// Models, launchers, engines, the manifest and the required parts are
 /// refused; they come only from `make-update build`.
 fn check_addon_files(id: &str, files: &[ReleaseFile]) -> Result<()> {
     let refuse = |m: String| -> Result<()> {

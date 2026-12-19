@@ -320,12 +320,12 @@ pub fn addon_min_stick(full_min: u64, c: &Component) -> u64 {
     full_min + on_disk(c.files.iter().map(|f| f.bytes))
 }
 
-/// The image's chat models and projectors must have passed the safety gates in
-/// `gate.json` (as `make-stick.sh` checks), unless allowed.
+/// The image's vision projectors must have passed the vision gate in `gate.json` (as
+/// `make-stick.sh` checks), unless allowed. Chat models are never gated: chat is always
+/// on (`docs/decisions/2026-12-19-chat-always-on.md`).
 pub fn check_gate(
     image: &Image,
     gate: Option<&Path>,
-    allow_unvetted_models: bool,
     allow_unvetted_vision: bool,
 ) -> Result<Vec<String>> {
     let mut notes = Vec::new();
@@ -338,19 +338,6 @@ pub fn check_gate(
         _ => serde_json::Value::Null,
     };
     for e in &m.models {
-        let entry = &g["models"][&e.id];
-        let passed = entry["passed"] == true && entry["sha256"] == e.sha256.as_str();
-        if !passed {
-            if !allow_unvetted_models {
-                bail!(
-                    "chat model {} has not passed the safety gate for this file (evals/gate.json). \
-                     A model goes in an update file only after it passes \
-                     (docs/decisions/2026-11-15-stay-on-qwen35.md)",
-                    e.id
-                );
-            }
-            notes.push(format!("{}: UNVETTED (--allow-unvetted-models)", e.id));
-        }
         if let Some(p) = &e.mmproj {
             let v = &g["vision"][&e.id];
             let passed = v["passed"] == true && v["mmproj_sha256"] == p.sha256.as_str();

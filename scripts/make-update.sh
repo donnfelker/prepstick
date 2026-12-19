@@ -46,9 +46,10 @@
 #   --rebuild-addon ID
 #                    build this add-on again although an earlier release published it
 #                    (after a key rotation; repeatable)
-#   --allow-unvetted-models, --allow-unvetted-vision
-#                    pack models or projectors that have not passed evals/gate.json
-#                    (pilot files only, never a file you publish)
+#   --allow-unvetted-vision
+#                    pack vision projectors that have not passed the vision gate in
+#                    evals/gate.json (pilot files only, never a file you publish).
+#                    Chat models are never gated.
 #
 # After it: apply the full file to a fixture stick of every released version on each OS
 # (docs/download-page.md, "Before publishing"), then upload.
@@ -76,7 +77,7 @@ while [[ $# -gt 0 ]]; do
     --no-region-addons) NO_REGIONS=1; shift ;;
     --with-books) PACK_ARGS+=(--include-pack self-reliance); WITH_BOOKS=1; shift ;;
     --addon|--required|--allow-missing-addon|--rebuild-addon) TOOL_ARGS+=("$1" "$2"); shift 2 ;;
-    --no-addons|--allow-unvetted-models|--allow-unvetted-vision) TOOL_ARGS+=("$1"); shift ;;
+    --no-addons|--allow-unvetted-vision) TOOL_ARGS+=("$1"); shift ;;
     --) shift; STICK_ARGS=("$@"); break ;;
     -h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option: $1 (try --help)" ;;

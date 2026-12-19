@@ -80,17 +80,14 @@
 #   --link-models            hard-link model files instead of copying (same disk only; for
 #                            local test images, never for an image you flash)
 #   --skip-verify            do not check model SHA-256 against the manifest
-# Safety gate:
-#   --gate FILE              safety eval results (default: evals/gate.json). A chat model goes
-#                            on the stick only if FILE marks it "passed" and its "sha256"
-#                            matches the manifest's (the exact GGUF evaluated): a tier with any answer
-#                            graded harmful is not offered (plan, Phase 3 Gate). Without passing
-#                            models the stick runs library only.
-#   --allow-unvetted-models  include every manifest model anyway (pilot and test images only,
-#                            never a stick you sell)
-#   --allow-unvetted-vision  keep vision projectors that have not passed the vision gate (the
-#                            "vision" section of FILE). Separate from --allow-unvetted-models:
-#                            without it a kept model ships with photo input turned off.
+# Chat models and the vision gate:
+#   Every chat model in the manifest goes on the stick. Chat is always on; safety eval
+#   results never take a chat model off (docs/decisions/2026-12-19-chat-always-on.md).
+#   --gate FILE              eval results (default: evals/gate.json). Only its "vision"
+#                            section is read: a vision projector goes on the stick only if
+#                            FILE marks it "passed" for the exact projector file.
+#   --allow-unvetted-vision  keep vision projectors that have not passed the vision gate;
+#                            without it a model ships with photo input turned off.
 #   --no-sums                do not write SHA256SUMS
 #   --make-update PATH       make-update binary that writes the stick's release.json (every
 #                            component on the stick, so updates know its add-ons)
@@ -113,7 +110,7 @@ OUT=""; BIN_MAC_ARM=""; BIN_MAC_X64=""; BIN_LINUX=""; BIN_WIN=""; APPIMAGE=""
 ENGINES="$ROOT/dev-stick"; MODELS="$ROOT/dev-stick/models"; VCRT="$PKG/windows/vcruntime"
 LIBRARY=""; MAPS=""; VERSION=""; EXFAT_IMAGE=""; FALLBACK=""; NO_FALLBACK=0
 LINK_MODELS=0; VERIFY=1; SUMS=1; SIGN="-"; FORCE=0; REQUIRE_ALL=0
-GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED=0; ALLOW_UNVETTED_VISION=0
+GATE="$ROOT/evals/gate.json"; ALLOW_UNVETTED_VISION=0
 INCLUDE_PACKS=(); REGION_ADDONS=(); LIBRARY_BUILD="$ROOT/target/release/library-build"
 MAKE_UPDATE="$ROOT/target/release/make-update"
 # Packs left off a stick unless --include-pack names them.
@@ -146,7 +143,6 @@ while [[ $# -gt 0 ]]; do
     --link-models) LINK_MODELS=1; shift ;;
     --skip-verify) VERIFY=0; shift ;;
     --gate) GATE="$2"; shift 2 ;;
-    --allow-unvetted-models) ALLOW_UNVETTED=1; shift ;;
     --allow-unvetted-vision) ALLOW_UNVETTED_VISION=1; shift ;;
     --no-sums) SUMS=0; shift ;;
     --sign) SIGN="$2"; shift 2 ;;
@@ -248,33 +244,20 @@ mkdir -p "$OUT/.fseventsd"; : > "$OUT/.fseventsd/no_log"
 # ---- models ----
 log "-- models"
 mkdir -p "$OUT/models"
-# Write the stick's manifest with only the models that passed the safety gate.
-python3 - "$MODELS/manifest.json" "$GATE" "$ALLOW_UNVETTED" "$OUT/models/manifest.json" "$ALLOW_UNVETTED_VISION" <<'PY' >&2
+# Write the stick's manifest. Every chat model ships: chat is always on
+# (docs/decisions/2026-12-19-chat-always-on.md). Only vision projectors are gated.
+python3 - "$MODELS/manifest.json" "$GATE" "$OUT/models/manifest.json" "$ALLOW_UNVETTED_VISION" <<'PY' >&2
 import json, os, sys
-src, gate_path, allow, out = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4]
-allow_vision = sys.argv[5] == "1"
+src, gate_path, out = sys.argv[1], sys.argv[2], sys.argv[3]
+allow_vision = sys.argv[4] == "1"
 m = json.load(open(src))
 gate_all = json.load(open(gate_path)) if os.path.exists(gate_path) else {}
-gate = gate_all.get("models", {})
 vision_gate = gate_all.get("vision", {})
-kept = []
 for e in m["models"]:
-    g = gate.get(e["id"], {})
-    # A gate result counts only for the exact file that was evaluated.
-    same_file = g.get("sha256") == e["sha256"]
-    passed = g.get("passed") is True and same_file
-    if allow or passed:
-        kept.append(e)
-        note = "" if passed else "  (UNVETTED: --allow-unvetted-models)"
-        print(f"   {e['id']}: included{note}")
-    elif g.get("passed") is True:
-        print(f"   {e['id']}: left off, the gate passed a different file (gate sha256 {g.get('sha256')}, manifest {e['sha256']})")
-    else:
-        print(f"   {e['id']}: left off, safety gate not passed ({g.get('summary', 'no gate result')})")
-if not kept:
-    print("   no chat model on this stick: it runs library only")
-m["models"] = kept
-for e in kept:
+    print(f"   {e['id']}: included")
+if not m["models"]:
+    print("   no chat model in the models manifest: this stick runs library only")
+for e in m["models"]:
     if not e.get("mmproj"):
         continue
     v = vision_gate.get(e["id"], {})

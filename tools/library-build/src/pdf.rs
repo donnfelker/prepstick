@@ -69,8 +69,10 @@ fn is_page_number(l: &str) -> bool {
 
 /// A chapter heading line: "Chapter 2", "CHAPTER 12", "Appendix A", or with the
 /// name on the same line after a dash or colon ("CHAPTER 2 - PSYCHOLOGY OF
-/// SURVIVAL"). Returns (key such as "chapter 2", heading such as "Chapter 2",
-/// name if on the same line).
+/// SURVIVAL"). The Peace Corps manuals' short form, "Ch 1: Botany" or "Ch. 5: Soil
+/// Preparation", counts only with the colon and a name, and reads as "Chapter N".
+/// Returns (key such as "chapter 2", heading such as "Chapter 2", name if on the
+/// same line).
 pub fn chapter_parts(l: &str) -> Option<(String, String, Option<String>)> {
     let t = l.trim();
     if is_toc_line(t) || t.len() > 100 {
@@ -78,12 +80,33 @@ pub fn chapter_parts(l: &str) -> Option<(String, String, Option<String>)> {
     }
     let mut w = t.splitn(3, char::is_whitespace);
     let kind = w.next()?;
-    let num = w.next()?.trim_end_matches([':', '.']);
+    let raw_num = w.next()?;
+    let num = raw_num.trim_end_matches([':', '.']);
     let rest = w.next().map(str::trim).unwrap_or("");
-    let lkind = kind.to_ascii_lowercase();
+    let mut lkind = kind.to_ascii_lowercase();
+    let mut kind = kind.to_string();
+    let short = matches!(lkind.as_str(), "ch" | "ch.");
+    // "Appendix A: Useful Information": the colon right after the number separates the name.
+    let colon = raw_num.ends_with(':') && !rest.is_empty();
+    if short {
+        // "Ch 1 of the manual" is prose; the short form needs "Ch N: Name".
+        if !colon {
+            return None;
+        }
+        lkind = "chapter".into();
+        kind = "Chapter".into();
+    }
     let ok_num = match lkind.as_str() {
         "chapter" => !num.is_empty() && num.len() <= 3 && num.chars().all(|c| c.is_ascii_digit()),
-        "appendix" | "annex" => num.len() == 1 && num.chars().all(|c| c.is_ascii_alphabetic()),
+        "appendix" | "annex" => {
+            (num.len() == 1 && num.chars().all(|c| c.is_ascii_alphabetic()))
+                // "Appendix 1: Resources" (Peace Corps): a number only in the colon form,
+                // or alone on its line (the markdown heading "## Appendix 1").
+                || ((colon || rest.is_empty())
+                    && !num.is_empty()
+                    && num.len() <= 2
+                    && num.chars().all(|c| c.is_ascii_digit()))
+        }
         _ => false,
     };
     if !ok_num {
@@ -94,7 +117,7 @@ pub fn chapter_parts(l: &str) -> Option<(String, String, Option<String>)> {
     } else {
         let r = rest.trim_start_matches(['-', '–', '—', ':']).trim();
         // Only a separated name, or an all-caps one; "Chapter 1 provides..." is prose.
-        let separated = rest.len() != r.len();
+        let separated = rest.len() != r.len() || colon;
         let caps = r
             .chars()
             .filter(|c| c.is_alphabetic())
@@ -104,7 +127,7 @@ pub fn chapter_parts(l: &str) -> Option<(String, String, Option<String>)> {
         }
         Some(title_case_if_caps(r))
     };
-    let heading = format!("{} {}", sentence_word(kind), num.to_ascii_uppercase());
+    let heading = format!("{} {}", sentence_word(&kind), num.to_ascii_uppercase());
     Some((
         format!("{lkind} {}", num.to_ascii_lowercase()),
         heading,
@@ -216,6 +239,36 @@ fn heading_level(l: &str) -> Option<usize> {
     None
 }
 
+/// A short mixed-case line that stands alone before a new sentence, such as
+/// "Sprayers" or "Natural Controls of Insects and Diseases": at most 8 words and 60
+/// letters, capitalized, no sentence or list punctuation, not a figure or table
+/// caption, and followed by a line of prose (a capital letter, at least 5 words). The caller
+/// checks that the line before it ended a sentence.
+pub fn is_mixed_case_heading(t: &str, next: Option<&str>) -> bool {
+    let words = t.split_whitespace().count();
+    let lower = t.to_ascii_lowercase();
+    (1..=8).contains(&words)
+        && t.len() <= 60
+        && t.starts_with(|c: char| c.is_uppercase())
+        && !t.ends_with(['.', ',', ';', ':', '?', '!', '-'])
+        && !t.contains([',', ';', '(', '"', '“'])
+        && t.chars().filter(|c| c.is_alphabetic()).count() >= 3
+        && t.chars().any(|c| c.is_lowercase())
+        && !["figure", "fig.", "table", "photo", "source", "note"]
+            .iter()
+            .any(|p| lower.starts_with(p))
+        && bullet_text(t).is_none()
+        // Prose follows a heading; a table cell is followed by another short cell.
+        && next.is_some_and(|n| {
+            n.starts_with(|c: char| c.is_uppercase()) && n.split_whitespace().count() >= 5
+        })
+}
+
+/// Raw `pdftotext` output (pages split by `\x0c`) to markdown.
+pub fn raw_to_markdown(raw: &str, opts: &MdOptions) -> String {
+    pages_to_markdown_with(&clean_pages(raw), 1, opts)
+}
+
 /// Cleaned pages to markdown paragraphs with headings. A chapter heading that
 /// repeats the current chapter (a running header) is dropped. The first short line
 /// after a new chapter heading becomes a `###` heading: the chapter's name.
@@ -224,6 +277,19 @@ fn heading_level(l: &str) -> Option<usize> {
 /// that runs across a page break stays whole and the marker follows it, so text is
 /// always attributed to the page it starts on.
 pub fn pages_to_markdown(pages: &[Vec<String>]) -> String {
+    pages_to_markdown_with(pages, 1, &MdOptions::default())
+}
+
+/// Options for [`pages_to_markdown_with`].
+#[derive(Debug, Default, Clone, Copy)]
+pub struct MdOptions {
+    /// Mark short mixed-case lines that stand alone as `###` headings
+    /// ([`is_mixed_case_heading`]).
+    pub mixed_case_headings: bool,
+}
+
+/// [`pages_to_markdown`] for pages that start at PDF page `first` (1-based).
+pub fn pages_to_markdown_with(pages: &[Vec<String>], first: usize, opts: &MdOptions) -> String {
     let mut out = String::new();
     let mut para = String::new();
     // A page marker waiting for the paragraph in progress to end.
@@ -257,11 +323,11 @@ pub fn pages_to_markdown(pages: &[Vec<String>]) -> String {
         if para.trim().is_empty() {
             para.clear();
             pending = None;
-            flush(&mut para, &mut out, &mut Some(pi + 1));
+            flush(&mut para, &mut out, &mut Some(pi + first));
         } else {
-            pending = Some(pi + 1);
+            pending = Some(pi + first);
         }
-        for line in page {
+        for (li, line) in page.iter().enumerate() {
             let t = line.trim();
             if t.is_empty() {
                 flush(&mut para, &mut out, &mut pending);
@@ -290,6 +356,14 @@ pub fn pages_to_markdown(pages: &[Vec<String>]) -> String {
             {
                 flush(&mut para, &mut out, &mut pending);
                 out.push_str(&format!("### {}\n\n", title_case_if_caps(t)));
+                continue;
+            }
+            if opts.mixed_case_headings
+                && (para.is_empty() || para.ends_with(['.', ':', '?', '!']))
+                && is_mixed_case_heading(t, page.get(li + 1).map(|n| n.trim()))
+            {
+                flush(&mut para, &mut out, &mut pending);
+                out.push_str(&format!("### {t}\n\n"));
                 continue;
             }
             if let Some(level) = heading_level(t) {
@@ -450,10 +524,11 @@ pub fn split_chapters(md: &str) -> Vec<Section> {
     sections
 }
 
-/// Length of a body without its page marker lines.
+/// Length of a body without its page marker and heading lines. A table of contents
+/// entry that lists a chapter's sections as headings has almost no text.
 fn text_len(body: &str) -> usize {
     body.lines()
-        .filter(|l| prepstick_library::chunk::page_marker(l).is_none())
+        .filter(|l| prepstick_library::chunk::page_marker(l).is_none() && !l.starts_with('#'))
         .map(|l| l.trim().len() + 1)
         .sum::<usize>()
         .saturating_sub(1)
@@ -666,6 +741,58 @@ mod tests {
     }
 
     #[test]
+    fn contents_entries_with_heading_lists_are_dropped() {
+        let md = "## Chapter 7\n\n### Introduction\n\n### Role of Farmers\n\n### Mechanics\n\n### Factors Affecting Wind Erosion\n\n### How to Fight Wind Erosion\n\n### Where Does Wind Erosion Occur\n\n### Under What Conditions Does It Occur\n\n## Chapter 7\n\n### Soil Erosion by Wind\n\nWind lifts dry soil. ".to_string() + &"More text. ".repeat(40);
+        let s = split_chapters(&md);
+        assert_eq!(s.len(), 1, "{s:#?}");
+        assert_eq!(s[0].title, "Chapter 7: Soil Erosion by Wind");
+    }
+
+    #[test]
+    fn mixed_case_headings() {
+        assert!(is_mixed_case_heading(
+            "Sprayers",
+            Some("Sprayers come in many sizes and designs")
+        ));
+        assert!(is_mixed_case_heading(
+            "Natural Controls of Insects and Diseases",
+            Some("The best defense against pests is healthy soil")
+        ));
+        for (t, next) in [
+            ("Sprayers", Some("come in many sizes")),
+            ("Cabbage", Some("Broccoli")),
+            ("Sprayers", None),
+            ("Figure 8-4: Types of Sprayers", Some("Shown")),
+            ("Shown, from left, are sprayers", Some("A")),
+            ("MULCHING", Some("Mulch")),
+            (
+                "The farmer must take steps to join hands with nature and",
+                Some("Local"),
+            ),
+        ] {
+            assert!(!is_mixed_case_heading(t, next), "{t}");
+        }
+        let pages = vec![vec![
+            "Weeds compete for water.".to_string(),
+            "Sprayers".to_string(),
+            "Sprayers come in many sizes.".to_string(),
+        ]];
+        let on = pages_to_markdown_with(
+            &pages,
+            1,
+            &MdOptions {
+                mixed_case_headings: true,
+            },
+        );
+        assert!(
+            on.contains("water.\n\n### Sprayers\n\nSprayers come"),
+            "{on}"
+        );
+        let off = pages_to_markdown(&pages);
+        assert!(!off.contains("###"), "{off}");
+    }
+
+    #[test]
     fn counts_cut_pages() {
         let cut = [(5, 9), (20, 20)];
         assert_eq!(pages_cut_before(&cut, 4), 0);
@@ -701,5 +828,44 @@ mod tests {
             ))
         );
         assert_eq!(chapter_key("CHAPTER 1 - INTRODUCTION.......... 5"), None);
+        // The Peace Corps short form, with its name after the colon.
+        assert_eq!(
+            chapter_parts("Ch 1: Botany"),
+            Some((
+                "chapter 1".into(),
+                "Chapter 1".into(),
+                Some("Botany".into())
+            ))
+        );
+        assert_eq!(
+            chapter_parts("Ch. 5: Soil Preparation for Intensive Gardening"),
+            Some((
+                "chapter 5".into(),
+                "Chapter 5".into(),
+                Some("Soil Preparation for Intensive Gardening".into())
+            ))
+        );
+        assert_eq!(chapter_key("CH 12: Water").as_deref(), Some("chapter 12"));
+        // Not without the colon and a name: "Ch 1" in prose, or a bare "Ch. 5:".
+        assert_eq!(chapter_key("Ch 1 shows the parts of a plant"), None);
+        assert_eq!(chapter_key("Ch. 5:"), None);
+        assert_eq!(chapter_key("Ch 5 Soil"), None);
+        assert_eq!(chapter_key("Chap 5: Soil"), None);
+        // A colon after the number separates a mixed-case name.
+        assert_eq!(
+            chapter_parts("Appendix A: Useful Information for Planting Vegetables"),
+            Some((
+                "appendix a".into(),
+                "Appendix A".into(),
+                Some("Useful Information for Planting Vegetables".into())
+            ))
+        );
+        assert_eq!(
+            chapter_key("Appendix 1: Resources").as_deref(),
+            Some("appendix 1")
+        );
+        assert_eq!(chapter_key("Appendix 1").as_deref(), Some("appendix 1"));
+        assert_eq!(chapter_key("Appendix 1 lists the tools"), None);
+        assert_eq!(chapter_key("Appendix 123: Too long"), None);
     }
 }

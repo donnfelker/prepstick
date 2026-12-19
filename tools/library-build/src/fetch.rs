@@ -7,6 +7,8 @@
 //! | `army` | ATP 3-50.21, ATP 4-02.11 (PDF, per chapter) | public-domain |
 //! | `fema` | FEMA "Are You Ready?" (PDF) | public-domain |
 //! | `usda` | USDA Complete Guide to Home Canning, 2015 (PDF) | public-domain |
+//! | `peace-corps` | Peace Corps R0025, R0084, R0041: vegetable gardening, soil and water conservation, rabbits (PDF, per chapter, original PDFs) | public-domain |
+//! | `usda-garden` | USDA AIB 409, Growing Your Own Vegetables, 1977 (scanned PDF, per chapter, original PDF) | public-domain |
 //! | `ready-gov` | Ready.gov preparedness pages | public-domain |
 //! | `epa` | EPA water, air, mold, and disaster pages | public-domain |
 //! | `cdc` | CDC pages through the content syndication API | public-domain |
@@ -29,6 +31,8 @@ pub const SOURCES: &[&str] = &[
     "army",
     "fema",
     "usda",
+    "peace-corps",
+    "usda-garden",
     "ready-gov",
     "epa",
     "cdc",
@@ -90,6 +94,8 @@ pub fn fetch(a: &FetchArgs) -> Result<()> {
         "army" => gov::manuals(&mut http, &mut w, sources::MILITARY)?,
         "fema" => gov::manuals(&mut http, &mut w, sources::FEMA)?,
         "usda" => gov::usda(&mut http, &mut w)?,
+        "peace-corps" => gov::manuals(&mut http, &mut w, sources::PEACE_CORPS)?,
+        "usda-garden" => gov::manuals(&mut http, &mut w, sources::USDA_GARDEN)?,
         "ready-gov" => gov::ready_gov(&mut http, &mut w)?,
         "epa" => gov::epa(&mut http, &mut w)?,
         "cdc" => gov::cdc(&mut http, &mut w)?,

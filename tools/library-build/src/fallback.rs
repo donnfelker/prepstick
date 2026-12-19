@@ -168,9 +168,12 @@ pub fn run(args: &FallbackArgs) -> Result<Report> {
         }
         _ => index_dir.clone(),
     };
+    // One file per call: tests run several builds at once in one process.
+    static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let docs = std::env::temp_dir().join(format!(
-        "library-build-fallback-{}.sqlite",
-        std::process::id()
+        "library-build-fallback-{}-{}.sqlite",
+        std::process::id(),
+        CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let lib = Library::open(&open_path, &docs)?;
     let result = default_packs(args, &lib).and_then(|packs| build(args, &packs, &topics_in, &lib));

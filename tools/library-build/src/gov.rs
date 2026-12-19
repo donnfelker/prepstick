@@ -9,7 +9,8 @@ use crate::html::{self, ImageRef, Options};
 use crate::http::Http;
 use crate::pack::{NewArticle, PackWriter};
 use crate::pdf;
-use crate::sources::{self, Manual};
+use crate::scan;
+use crate::sources::{self, Manual, Split};
 
 pub const LICENSE: &str = "public-domain";
 /// US government works hosted off .gov (archive.org, nchfp.uga.edu) still rank as
@@ -26,40 +27,51 @@ pub fn manuals(http: &mut Http, w: &mut PackWriter, list: &[Manual]) -> Result<(
                 continue;
             }
         };
-        let md = pdf::pdf_to_markdown(&path).with_context(|| m.url.to_string())?;
-        let sections = if m.split_chapters {
-            pdf::split_chapters(&md)
-        } else {
-            vec![pdf::Section {
-                title: String::new(),
-                body: md,
-            }]
-        };
+        if let Some(want) = m.sha256 {
+            use sha2::Digest;
+            let got = hex::encode(sha2::Sha256::digest(std::fs::read(&path)?));
+            if got != want {
+                w.skipped.push((
+                    m.url.into(),
+                    format!("SHA-256 {got} is not the reviewed file's {want}; review the new file and update sources.rs"),
+                ));
+                continue;
+            }
+        }
+        let sections = manual_sections(m, &path).with_context(|| m.url.to_string())?;
         let skipped = |s: &pdf::Section| m.skip_chapters.iter().any(|p| s.title.starts_with(p));
         // Pages of chapters left out: from a left-out chapter's first page to the page
         // before the next chapter starts. They are cut from the shipped PDF too.
-        let total = pdf::page_count(&path)?;
         let mut cut: Vec<(u32, u32)> = Vec::new();
-        for (i, s) in sections.iter().enumerate() {
-            if !skipped(s) {
-                continue;
+        let original = if m.ship_original {
+            let total = pdf::page_count(&path)?;
+            for (i, s) in sections.iter().enumerate() {
+                if !skipped(s) {
+                    continue;
+                }
+                let start = pdf::first_page(&s.body)
+                    .with_context(|| format!("{}: {:?} has no page", m.slug, s.title))?;
+                let end = sections
+                    .get(i + 1)
+                    .and_then(|n| pdf::first_page(&n.body))
+                    .map_or(total, |n| n.saturating_sub(1));
+                if end >= start {
+                    cut.push((start, end));
+                }
             }
-            let start = pdf::first_page(&s.body)
-                .with_context(|| format!("{}: {:?} has no page", m.slug, s.title))?;
-            let end = sections
-                .get(i + 1)
-                .and_then(|n| pdf::first_page(&n.body))
-                .map_or(total, |n| n.saturating_sub(1));
-            if end >= start {
-                cut.push((start, end));
-            }
-        }
-        let original = if cut.is_empty() {
-            std::fs::read(&path)?
+            let bytes = if cut.is_empty() {
+                std::fs::read(&path)?
+            } else {
+                pdf::cut_pages(&path, total, &cut)?
+            };
+            Some(w.save_original(m.slug, &bytes)?)
         } else {
-            pdf::cut_pages(&path, total, &cut)?
+            println!(
+                "{}: text only, the PDF and its pictures are not shipped",
+                m.slug
+            );
+            None
         };
-        let original = w.save_original(m.slug, &original)?;
         let renumber = |n: u32| n - pdf::pages_cut_before(&cut, n);
         for (i, s) in sections.into_iter().enumerate() {
             if skipped(&s) {
@@ -69,10 +81,14 @@ pub fn manuals(http: &mut Http, w: &mut PackWriter, list: &[Manual]) -> Result<(
                 );
                 continue;
             }
-            let s = pdf::Section {
-                body: pdf::renumber_pages(&s.body, renumber),
-                ..s
-            };
+            let mut body = pdf::renumber_pages(&s.body, renumber);
+            if m.pesticide_rule {
+                let (kept, dropped) = drop_pesticides(&body);
+                for d in dropped {
+                    println!("{}: {:?}: left out {d}", m.slug, s.title);
+                }
+                body = kept;
+            }
             let title = if s.title.is_empty() {
                 m.title.to_string()
             } else {
@@ -90,13 +106,245 @@ pub fn manuals(http: &mut Http, w: &mut PackWriter, list: &[Manual]) -> Result<(
                 license: LICENSE.into(),
                 credit: Some(m.credit.into()),
                 category: Some(m.category.into()),
-                weight: Some(OFFICIAL),
-                original: Some(original.clone()),
-                body: s.body,
+                weight: Some(m.weight),
+                original: original.clone(),
+                body,
             })?;
         }
     }
     Ok(())
+}
+
+/// A manual's text as sections, after its line drops and OCR repairs.
+fn manual_sections(m: &Manual, path: &std::path::Path) -> Result<Vec<pdf::Section>> {
+    // pdftotext prints U+FFFD for glyphs it cannot map (see `pdf::pdf_to_markdown`).
+    let mut raw = pdf::pdftotext(path)?.replace('\u{FFFD}', " ");
+    if !m.skip_pages.is_empty() {
+        // Blank the pages, keeping the page count so page numbers stay right.
+        raw = raw
+            .split('\x0c')
+            .enumerate()
+            .map(|(i, p)| {
+                if m.skip_pages.contains(&(i + 1)) {
+                    ""
+                } else {
+                    p
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\x0c");
+    }
+    if !m.drop_lines.is_empty() {
+        raw = drop_lines(&raw, m.drop_lines);
+    }
+    if let Some(ocr) = m.ocr {
+        raw = scan::repair(&raw, ocr)?;
+    }
+    let opts = pdf::MdOptions {
+        mixed_case_headings: m.mixed_case_headings,
+    };
+    Ok(match m.split {
+        Split::Whole => vec![pdf::Section {
+            title: String::new(),
+            body: pdf::raw_to_markdown(&raw, &opts),
+        }],
+        Split::Chapters => pdf::split_chapters(&pdf::raw_to_markdown(&raw, &opts)),
+        Split::Bylines => scan::byline_sections(&raw, &opts)?,
+    })
+}
+
+/// Raw text without the lines that start with one of `prefixes`.
+pub fn drop_lines(raw: &str, prefixes: &[&str]) -> String {
+    raw.split('\x0c')
+        .map(|page| {
+            page.lines()
+                .filter(|l| !prefixes.iter().any(|p| l.trim_start().starts_with(p)))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect::<Vec<_>>()
+        .join("\x0c")
+}
+
+/// A `###` section whose heading holds one of these words is left out, up to the
+/// next heading (whole words, lowercase; `*` matches any ending). The pesticide part
+/// of the self-reliance pack's `gutenberg::SECTION_HAZARDS`
+/// (`docs/decisions/2026-12-19-growing-food-pesticide-rule.md`).
+pub const PESTICIDE_SECTIONS: &[&str] = &[
+    "spray*",
+    "dusting",
+    "insecticide*",
+    "fungicide*",
+    "pesticide*",
+    "herbicide*",
+];
+
+/// Pesticide classes. A sentence that names one is left out unless it warns
+/// ([`WARNING_WORDS`]): "Forages sprayed or recently in contact with insecticides"
+/// is in a list of what not to feed rabbits and stays.
+pub const PESTICIDE_CLASSES: &[&str] = &[
+    "insecticide*",
+    "fungicide*",
+    "pesticide*",
+    "herbicide*",
+    "miticide*",
+    "nematicide*",
+    "acaricide*",
+];
+
+/// Words that make a sentence naming a pesticide class a warning, which stays.
+pub const WARNING_WORDS: &[&str] = &[
+    "not",
+    "don",
+    "never",
+    "avoid*",
+    "harmful",
+    "toxic",
+    "residue*",
+    "contact",
+    "contaminat*",
+    "danger*",
+];
+
+/// Pesticide products and active ingredients of the 1970s to 2010s. A sentence that
+/// names one is always left out: products and rates from these years may no longer
+/// be registered, and the label is the law.
+pub const PESTICIDE_WORDS: &[&str] = &[
+    "captan",
+    "carbaryl",
+    "sevin",
+    "malathion",
+    "diazinon",
+    "rotenone",
+    "pyrethrum",
+    "pyrethrin*",
+    "methoxychlor",
+    "ddt",
+    "lindane",
+    "chlordane",
+    "dieldrin",
+    "aldrin",
+    "heptachlor",
+    "toxaphene",
+    "parathion",
+    "benomyl",
+    "maneb",
+    "zineb",
+    "ferbam",
+    "thiram",
+    "metaldehyde",
+    "bordeaux",
+    "dicofol",
+    "kelthane",
+    "dacthal",
+];
+
+fn lower_words(s: &str) -> Vec<String> {
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn first_match(text: &str, list: &[&'static str]) -> Option<&'static str> {
+    let ws = lower_words(text);
+    list.iter().copied().find(|e| {
+        ws.iter().any(|w| match e.strip_suffix('*') {
+            Some(stem) => w.starts_with(stem),
+            None => w == e,
+        })
+    })
+}
+
+/// Why a sentence is left out, or `None` to keep it.
+pub fn pesticide_sentence(sentence: &str) -> Option<&'static str> {
+    first_match(sentence, PESTICIDE_WORDS).or_else(|| {
+        first_match(sentence, PESTICIDE_CLASSES)
+            .filter(|_| first_match(sentence, WARNING_WORDS).is_none())
+    })
+}
+
+/// Split a paragraph into sentences: after `.`, `?` or `!` and a space, when the
+/// next word starts with a capital letter or a digit. Abbreviations ("U.S. Department")
+/// can split a sentence in two; each part is then judged on its own.
+pub fn sentences(p: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let b = p.as_bytes();
+    for i in 0..b.len() {
+        if matches!(b[i], b'.' | b'?' | b'!')
+            && b.get(i + 1) == Some(&b' ')
+            && b.get(i + 2)
+                .is_some_and(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        {
+            out.push(&p[start..=i]);
+            start = i + 2;
+        }
+    }
+    if start < p.len() {
+        out.push(&p[start..]);
+    }
+    out
+}
+
+/// Leave out pesticide sections and sentences from a manual's markdown
+/// (`docs/decisions/2026-12-19-growing-food-pesticide-rule.md`). A `###` section
+/// whose heading matches [`PESTICIDE_SECTIONS`] goes up to the next heading; in other
+/// text, each sentence that names a product ([`PESTICIDE_WORDS`]) or a class
+/// ([`PESTICIDE_CLASSES`], unless it warns) goes, and a paragraph left with no
+/// sentence goes. Headings, page markers, and the rest stay. Returns the kept
+/// markdown and one line per left-out section, section paragraph, or sentence.
+pub fn drop_pesticides(md: &str) -> (String, Vec<String>) {
+    let mut kept: Vec<String> = Vec::new();
+    let mut dropped = Vec::new();
+    let mut in_section: Option<&'static str> = None;
+    let short = |b: &str| b.chars().take(90).collect::<String>();
+    for block in md.split("\n\n") {
+        let t = block.trim();
+        if prepstick_library::chunk::page_marker(t).is_some() || t.is_empty() {
+            kept.push(block.to_string());
+            continue;
+        }
+        if t.starts_with('#') {
+            let heading = t.trim_start_matches('#').trim();
+            // A chapter or article title ends a left-out section but is never one.
+            in_section = if t.starts_with("### ") {
+                first_match(heading, PESTICIDE_SECTIONS)
+            } else {
+                None
+            };
+            if let Some(w) = in_section {
+                dropped.push(format!("section ({w}): {}", short(t)));
+                continue;
+            }
+            kept.push(block.to_string());
+            continue;
+        }
+        if let Some(w) = in_section {
+            dropped.push(format!("  in section ({w}): {}", short(t)));
+            continue;
+        }
+        let parts = sentences(t);
+        let mut left: Vec<&str> = Vec::new();
+        for s in parts {
+            match pesticide_sentence(s) {
+                Some(w) => dropped.push(format!("sentence ({w}): {s}")),
+                None => left.push(s),
+            }
+        }
+        // A list item keeps its marker only when its first sentence stays.
+        let joined = left.join(" ");
+        if joined.trim().is_empty() || joined.trim() == "-" {
+            continue;
+        }
+        kept.push(if t.starts_with("- ") && !joined.starts_with("- ") {
+            format!("- {joined}")
+        } else {
+            joined
+        });
+    }
+    (kept.join("\n\n"), dropped)
 }
 
 pub fn usda(http: &mut Http, w: &mut PackWriter) -> Result<()> {
@@ -597,6 +845,36 @@ pub fn cdc(http: &mut Http, w: &mut PackWriter) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pesticide_rule() {
+        let md = "# Chapter 8\n\n<!-- page 3 -->\n\nCompost the weeds. Control aphids with malathion at 2 teaspoons per gallon. Hand pick the beetles.\n\n### Sprayers\n\nSprayers come in many sizes.\n\n<!-- page 4 -->\n\nClean them after use.\n\n### Crop Rotation\n\nRotate crops every year. Use an approved insecticide if needed.\n\n- Forages sprayed or recently in contact with insecticides\n\n- Use a fungicide on the seed.\n\nSoil mixes must be free of herbicide residue.";
+        let (kept, dropped) = drop_pesticides(md);
+        assert_eq!(
+            kept,
+            "# Chapter 8\n\n<!-- page 3 -->\n\nCompost the weeds. Hand pick the beetles.\n\n<!-- page 4 -->\n\n### Crop Rotation\n\nRotate crops every year.\n\n- Forages sprayed or recently in contact with insecticides\n\nSoil mixes must be free of herbicide residue."
+        );
+        assert_eq!(dropped.len(), 6, "{dropped:#?}");
+        assert!(
+            dropped[0].starts_with("sentence (malathion)"),
+            "{dropped:#?}"
+        );
+        // Poisonings of animals by plants are not pesticide text.
+        let (kept, dropped) =
+            drop_pesticides("### Milkweed poisoning\n\nRabbits that eat milkweed die.");
+        assert!(
+            dropped.is_empty() && kept.contains("milkweed die"),
+            "{kept}"
+        );
+    }
+
+    #[test]
+    fn sentence_split() {
+        assert_eq!(
+            sentences("One. Two? 3 more! the end. And U.S. Department"),
+            ["One.", "Two?", "3 more! the end.", "And U.S.", "Department"]
+        );
+    }
 
     fn sample(name: &str) -> String {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

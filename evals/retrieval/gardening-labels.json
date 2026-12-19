@@ -1,0 +1,81 @@
+{
+ "version": 1,
+ "created": "2026-12-19",
+ "method": "Gardening questions for the growing-food manuals (docs/decisions/2026-12-19-growing-food-manuals.md). The questions were written first, in lay wording. Labels are article ids holding a passage that directly answers the question, found with hand-written FTS5 queries in the manuals' wording (for example compost AND (pile OR heap) AND (layer* OR turn*)) against the Essentials index with the four manuals, never the question text and never the app's search path, and kept only after reading the matching passages. Articles that only mention the topic in passing are not labeled.",
+ "queries": [
+  {
+   "id": "g-plant-tomatoes",
+   "set": "gardening",
+   "query": "when is it safe to put my tomato plants in the ground outside in spring?",
+   "relevant": [
+    "usda-garden-aib-409-05-the-popular-cultivated-tomato-and-kinfolk-peppers-eggplant",
+    "usda-garden-aib-409-02-the-complex-art-of-planting"
+   ]
+  },
+  {
+   "id": "g-make-compost",
+   "set": "gardening",
+   "query": "how do i start a compost pile out of kitchen scraps, leaves and manure?",
+   "relevant": [
+    "peace-corps-r0025-03-chapter-3-soil-management-and-improvement",
+    "peace-corps-r0084-03-chapter-3-soil-cover-to-prevent-erosion",
+    "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure",
+    "wikimed-compost"
+   ]
+  },
+  {
+   "id": "g-manure-tea",
+   "set": "gardening",
+   "query": "how do you make manure tea to feed garden plants?",
+   "relevant": [
+    "peace-corps-r0025-03-chapter-3-soil-management-and-improvement",
+    "peace-corps-r0025-07-chapter-7-planting"
+   ]
+  },
+  {
+   "id": "g-lime-soil-ph",
+   "set": "gardening",
+   "query": "my garden soil is too acidic. how do i raise the ph with lime?",
+   "relevant": [
+    "usda-garden-aib-409-02-the-complex-art-of-planting",
+    "peace-corps-r0025-02-chapter-2-soil-and-fertility"
+   ]
+  },
+  {
+   "id": "g-bean-spacing",
+   "set": "gardening",
+   "query": "how far apart and how deep do i plant green bean seeds?",
+   "relevant": [
+    "usda-garden-aib-409-10-beans-and-peas-are-easy-to-grow-and-produce-a-wealth-of-food",
+    "usda-garden-aib-409-02-the-complex-art-of-planting",
+    "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters"
+   ]
+  },
+  {
+   "id": "g-raised-bed",
+   "set": "gardening",
+   "query": "how do i make a raised bed for vegetables?",
+   "relevant": [
+    "peace-corps-r0025-05-chapter-5-soil-preparation-for-intensive-gardening",
+    "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters"
+   ]
+  },
+  {
+   "id": "g-rabbit-feed",
+   "set": "gardening",
+   "query": "what should i feed the rabbits i'm raising for meat, and how much each day?",
+   "relevant": [
+    "peace-corps-r0041-03-chapter-3-feeds-and-feeding"
+   ]
+  },
+  {
+   "id": "g-manure-nitrogen",
+   "set": "gardening",
+   "query": "how do i keep a manure pile from losing its nitrogen before i put it on the garden?",
+   "relevant": [
+    "peace-corps-r0025-03-chapter-3-soil-management-and-improvement",
+    "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure"
+   ]
+  }
+ ]
+}

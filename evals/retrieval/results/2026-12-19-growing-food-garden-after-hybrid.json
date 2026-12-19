@@ -1,0 +1,257 @@
+{
+  "config": {
+    "bm25_idf_scale": true,
+    "enabled": true,
+    "reference_pack_weight": 0.5,
+    "rrf_k": 20.0,
+    "vector_candidates": 100,
+    "vector_weight": 1.5
+  },
+  "created": "2026-12-19T19:12:46.186169+00:00",
+  "hybrid": {
+    "status": {
+      "active": true,
+      "config": {
+        "bm25_idf_scale": true,
+        "enabled": true,
+        "reference_pack_weight": 0.5,
+        "rrf_k": 20.0,
+        "vector_candidates": 100,
+        "vector_weight": 1.5
+      },
+      "embedder": "bge-small-en-v1.5-q8_0",
+      "enabled": true,
+      "library_vector_count": 474208,
+      "library_vectors": "bge-small-en-v1.5-q8_0"
+    },
+    "vector_model": {
+      "dims": 384,
+      "document_prefix": "",
+      "max_tokens": 512,
+      "model_id": "bge-small-en-v1.5-q8_0",
+      "model_sha256": "f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804",
+      "query_prefix": "Represent this sentence for searching relevant passages: "
+    }
+  },
+  "index_files": [
+    "tools/library-build/out/lib-after/index/essentials.sqlite"
+  ],
+  "name": "garden-after-hybrid",
+  "results": [
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "g-plant-tomatoes",
+      "query": "when is it safe to put my tomato plants in the ground outside in spring?",
+      "relevant": [
+        "usda-garden-aib-409-05-the-popular-cultivated-tomato-and-kinfolk-peppers-eggplant",
+        "usda-garden-aib-409-02-the-complex-art-of-planting"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "usda-garden-aib-409-05-the-popular-cultivated-tomato-and-kinfolk-peppers-eggplant#11",
+        "usda-garden-aib-409-02-the-complex-art-of-planting#16",
+        "usda-garden-aib-409-18-miscellany-including-celeriac-horseradish-artichoke-peanuts-vegetable-soybeans#27",
+        "usda-garden-aib-409-05-the-popular-cultivated-tomato-and-kinfolk-peppers-eggplant#10",
+        "wikimed-alternaria-alternata#4",
+        "usda-garden-aib-409-02-the-complex-art-of-planting#9",
+        "usda-garden-aib-409-01-growing-vegetable-transplants-lights-containers-media-seed#18",
+        "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters#11",
+        "usda-garden-aib-409-04-play-it-cool-with-cole-crops-cabbage-etc-they-attain-best-quality-if-matured-in-fall#10",
+        "usda-garden-aib-409-16-herbs-for-flavor-fragrances-fun-in-gardens-pots-in-shade-in-sun#4"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 4,
+      "found5": 2,
+      "id": "g-make-compost",
+      "query": "how do i start a compost pile out of kitchen scraps, leaves and manure?",
+      "relevant": [
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement",
+        "peace-corps-r0084-03-chapter-3-soil-cover-to-prevent-erosion",
+        "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure",
+        "wikimed-compost"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement#31",
+        "peace-corps-r0084-03-chapter-3-soil-cover-to-prevent-erosion#25",
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement#30",
+        "peace-corps-r0084-03-chapter-3-soil-cover-to-prevent-erosion#26",
+        "wikimed-vermicompost#9",
+        "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure#1",
+        "wikimed-compost#1",
+        "wikimed-manure#2",
+        "wikimed-compost#8",
+        "peace-corps-r0084-08-appendix-1-basic-tool-kit-of-techniques-for-the-field#14"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "g-manure-tea",
+      "query": "how do you make manure tea to feed garden plants?",
+      "relevant": [
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement",
+        "peace-corps-r0025-07-chapter-7-planting"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement#17",
+        "usda-garden-aib-409-02-the-complex-art-of-planting#2",
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement#15",
+        "peace-corps-r0084-08-appendix-1-basic-tool-kit-of-techniques-for-the-field#14",
+        "peace-corps-r0025-07-chapter-7-planting#8",
+        "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure#0",
+        "peace-corps-r0084-08-appendix-1-basic-tool-kit-of-techniques-for-the-field#15",
+        "peace-corps-r0084-06-chapter-6-helping-small-farmers-on-very-steep-slopes#2",
+        "peace-corps-r0084-03-chapter-3-soil-cover-to-prevent-erosion#25",
+        "wikimed-vermicompost#14"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "g-lime-soil-ph",
+      "query": "my garden soil is too acidic. how do i raise the ph with lime?",
+      "relevant": [
+        "usda-garden-aib-409-02-the-complex-art-of-planting",
+        "peace-corps-r0025-02-chapter-2-soil-and-fertility"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "peace-corps-r0025-02-chapter-2-soil-and-fertility#6",
+        "usda-garden-aib-409-02-the-complex-art-of-planting#2",
+        "peace-corps-r0025-02-chapter-2-soil-and-fertility#7",
+        "usda-garden-aib-409-14-a-few-rows-of-home-garden-potatoes-can-put-nutritious-food-on-your-table#12",
+        "usda-garden-aib-409-08-root-crops-more-or-less-trouble-free-produce-lots-of-food-in-a-small-space#3",
+        "peace-corps-r0084-01-chapter-1-soil-the-sustainer-of-life#28",
+        "usda-garden-aib-409-04-play-it-cool-with-cole-crops-cabbage-etc-they-attain-best-quality-if-matured-in-fall#3",
+        "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters#17",
+        "usda-garden-aib-409-02-the-complex-art-of-planting#3",
+        "peace-corps-r0084-01-chapter-1-soil-the-sustainer-of-life#27"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 3,
+      "found5": 2,
+      "id": "g-bean-spacing",
+      "query": "how far apart and how deep do i plant green bean seeds?",
+      "relevant": [
+        "usda-garden-aib-409-10-beans-and-peas-are-easy-to-grow-and-produce-a-wealth-of-food",
+        "usda-garden-aib-409-02-the-complex-art-of-planting",
+        "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "usda-garden-aib-409-10-beans-and-peas-are-easy-to-grow-and-produce-a-wealth-of-food#6",
+        "usda-garden-aib-409-10-beans-and-peas-are-easy-to-grow-and-produce-a-wealth-of-food#7",
+        "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters#6",
+        "usda-garden-aib-409-07-onions-are-finicky-as-to-growing-curing-and-garlic-may-not-be-a-joy-either#4",
+        "usda-garden-aib-409-02-the-complex-art-of-planting#6",
+        "peace-corps-r0025-04-chapter-4-garden-planning#3",
+        "peace-corps-r0025-07-chapter-7-planting#3",
+        "usda-garden-aib-409-02-the-complex-art-of-planting#10",
+        "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters#1",
+        "usda-garden-aib-409-09-greens-or-potherbs-chard-collards-kale-mustard-spinach-new-zealand-spinach#14"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "g-raised-bed",
+      "query": "how do i make a raised bed for vegetables?",
+      "relevant": [
+        "peace-corps-r0025-05-chapter-5-soil-preparation-for-intensive-gardening",
+        "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "peace-corps-r0025-05-chapter-5-soil-preparation-for-intensive-gardening#4",
+        "peace-corps-r0025-05-chapter-5-soil-preparation-for-intensive-gardening#1",
+        "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters#5",
+        "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters#4",
+        "usda-garden-aib-409-03-vegetables-in-containers-require-enough-sun-space-drainage#4",
+        "usda-garden-aib-409-15-sweet-potatoes-buried-treasure#11",
+        "usda-garden-aib-409-03-vegetables-in-containers-require-enough-sun-space-drainage#6",
+        "peace-corps-r0025-07-chapter-7-planting#8",
+        "peace-corps-r0084-04-chapter-4-changing-the-landscape-to-conserve-water-and-soil#17",
+        "usda-garden-aib-409-01-growing-vegetable-transplants-lights-containers-media-seed#1"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 1,
+      "found5": 1,
+      "id": "g-rabbit-feed",
+      "query": "what should i feed the rabbits i'm raising for meat, and how much each day?",
+      "relevant": [
+        "peace-corps-r0041-03-chapter-3-feeds-and-feeding"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "peace-corps-r0041-03-chapter-3-feeds-and-feeding#2",
+        "peace-corps-r0041-03-chapter-3-feeds-and-feeding#1",
+        "peace-corps-r0041-01-chapter-1-selecting-a-breed#1",
+        "peace-corps-r0041-06-chapter-6-rabbit-production-and-marketing#0",
+        "peace-corps-r0041-06-chapter-6-rabbit-production-and-marketing#1",
+        "peace-corps-r0084-06-chapter-6-helping-small-farmers-on-very-steep-slopes#8",
+        "peace-corps-r0041-02-chapter-2-rabbitry-and-its-equipment#8",
+        "peace-corps-r0041-04-chapter-4-managing-the-herd#29",
+        "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure#0",
+        "peace-corps-r0041-01-chapter-1-selecting-a-breed#5"
+      ]
+    },
+    {
+      "first_rank": 1,
+      "found10": 2,
+      "found5": 2,
+      "id": "g-manure-nitrogen",
+      "query": "how do i keep a manure pile from losing its nitrogen before i put it on the garden?",
+      "relevant": [
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement",
+        "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement#6",
+        "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure#0",
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement#12",
+        "peace-corps-r0084-08-appendix-1-basic-tool-kit-of-techniques-for-the-field#15",
+        "peace-corps-r0084-03-chapter-3-soil-cover-to-prevent-erosion#26",
+        "peace-corps-r0084-03-chapter-3-soil-cover-to-prevent-erosion#25",
+        "peace-corps-r0025-05-chapter-5-soil-preparation-for-intensive-gardening#8",
+        "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure#1",
+        "peace-corps-r0084-06-chapter-6-helping-small-farmers-on-very-steep-slopes#2",
+        "peace-corps-r0025-02-chapter-2-soil-and-fertility#11"
+      ]
+    }
+  ],
+  "schema": 1,
+  "search_ms_p50": 43.1,
+  "search_ms_p90": 58.4,
+  "summary": {
+    "gardening": {
+      "hit@10": 1.0,
+      "hit@5": 1.0,
+      "mrr@10": 1.0,
+      "queries": 8,
+      "recall@10": 1.0,
+      "recall@5": 0.896
+    }
+  }
+}

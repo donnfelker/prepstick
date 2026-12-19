@@ -1,0 +1,257 @@
+{
+  "config": {
+    "bm25_idf_scale": true,
+    "enabled": true,
+    "reference_pack_weight": 0.5,
+    "rrf_k": 20.0,
+    "vector_candidates": 100,
+    "vector_weight": 1.5
+  },
+  "created": "2026-12-19T19:12:44.631742+00:00",
+  "hybrid": {
+    "status": {
+      "active": true,
+      "config": {
+        "bm25_idf_scale": true,
+        "enabled": true,
+        "reference_pack_weight": 0.5,
+        "rrf_k": 20.0,
+        "vector_candidates": 100,
+        "vector_weight": 1.5
+      },
+      "embedder": "bge-small-en-v1.5-q8_0",
+      "enabled": true,
+      "library_vector_count": 473242,
+      "library_vectors": "bge-small-en-v1.5-q8_0"
+    },
+    "vector_model": {
+      "dims": 384,
+      "document_prefix": "",
+      "max_tokens": 512,
+      "model_id": "bge-small-en-v1.5-q8_0",
+      "model_sha256": "f046db1dc724cf4f6f0a0c5917e922823b73eb1d27b8f9a9c2797f7866974804",
+      "query_prefix": "Represent this sentence for searching relevant passages: "
+    }
+  },
+  "index_files": [
+    "tools/library-build/out/lib-before/index/essentials.sqlite"
+  ],
+  "name": "garden-before-hybrid",
+  "results": [
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "g-plant-tomatoes",
+      "query": "when is it safe to put my tomato plants in the ground outside in spring?",
+      "relevant": [
+        "usda-garden-aib-409-05-the-popular-cultivated-tomato-and-kinfolk-peppers-eggplant",
+        "usda-garden-aib-409-02-the-complex-art-of-planting"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "wikimed-alternaria-alternata#4",
+        "usda-guide-3#0",
+        "wikimed-bacterial-leaf-spot-of-peppers-and-tomato#5",
+        "wikimed-bacterial-leaf-spot-of-peppers-and-tomato#8",
+        "usda-guide-3#5",
+        "wikimed-bacterial-wilt-of-carnation#4",
+        "wikimed-list-of-beneficial-weeds#3",
+        "wikimed-compost#24",
+        "usda-intro#3",
+        "wikimed-centaurea-cyanus#10"
+      ]
+    },
+    {
+      "first_rank": 2,
+      "found10": 1,
+      "found5": 1,
+      "id": "g-make-compost",
+      "query": "how do i start a compost pile out of kitchen scraps, leaves and manure?",
+      "relevant": [
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement",
+        "peace-corps-r0084-03-chapter-3-soil-cover-to-prevent-erosion",
+        "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure",
+        "wikimed-compost"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "wikimed-vermicompost#9",
+        "wikimed-compost#1",
+        "wikimed-compost#8",
+        "wikimed-manure#2",
+        "wikimed-waste-sorting#1",
+        "wikimed-solid-waste-policy-of-the-united-states#15",
+        "wikimed-organic-fertilizer#7",
+        "wikimed-composting-toilet#9",
+        "wikimed-vermicompost#11",
+        "wikimed-biodegradation#15"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "g-manure-tea",
+      "query": "how do you make manure tea to feed garden plants?",
+      "relevant": [
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement",
+        "peace-corps-r0025-07-chapter-7-planting"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "wikimed-manure#1",
+        "wikimed-organic-fertilizer#4",
+        "wikimed-biogas#24",
+        "wikimed-compost#20",
+        "wikimed-organic-fertilizer#7",
+        "wikimed-vermicompost#14",
+        "wikimed-manure#3",
+        "wikimed-vermicompost#18",
+        "wikimed-compost#26",
+        "wikimed-hermetia-illucens#7"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "g-lime-soil-ph",
+      "query": "my garden soil is too acidic. how do i raise the ph with lime?",
+      "relevant": [
+        "usda-garden-aib-409-02-the-complex-art-of-planting",
+        "peace-corps-r0025-02-chapter-2-soil-and-fertility"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "wikimed-fertilizer#34",
+        "wikimed-organic-fertilizer#1",
+        "wikimed-soil#28",
+        "wikimed-soil#27",
+        "wikimed-acidophobe#0",
+        "wikimed-abiotic-stress#13",
+        "wikimed-fertilizer#43",
+        "wikimed-urban-agriculture#36",
+        "wikimed-phosphorus#38",
+        "wikimed-phospholipid-derived-fatty-acids#14"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "g-bean-spacing",
+      "query": "how far apart and how deep do i plant green bean seeds?",
+      "relevant": [
+        "usda-garden-aib-409-10-beans-and-peas-are-easy-to-grow-and-produce-a-wealth-of-food",
+        "usda-garden-aib-409-02-the-complex-art-of-planting",
+        "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "usda-guide-4#4",
+        "wikimed-korean-natural-farming#29",
+        "usda-guide-6#19",
+        "usda-guide-4#1",
+        "wikimed-passiflora-incarnata#6",
+        "usda-guide-6#21",
+        "wikimed-peganum-harmala#4",
+        "usda-guide-5#5",
+        "wikimed-psyllium#11",
+        "army-atp-3-50-21-05-chapter-4-food#89"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "g-raised-bed",
+      "query": "how do i make a raised bed for vegetables?",
+      "relevant": [
+        "peace-corps-r0025-05-chapter-5-soil-preparation-for-intensive-gardening",
+        "usda-garden-aib-409-00-planning-your-vegetable-garden-plots-pyramids-and-planters"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "wikimed-compost#20",
+        "usda-guide-6#8",
+        "usda-guide-6#1",
+        "usda-guide-4#20",
+        "usda-guide-4#21",
+        "wikimed-vermicompost#5",
+        "usda-intro#6",
+        "usda-guide-3#4",
+        "army-atp-3-50-21-07-chapter-6-shelter-and-clothing#25",
+        "army-atp-3-50-21-09-chapter-8-survival-equipment#21"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "g-rabbit-feed",
+      "query": "what should i feed the rabbits i'm raising for meat, and how much each day?",
+      "relevant": [
+        "peace-corps-r0041-03-chapter-3-feeds-and-feeding"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "usda-guide-5#0",
+        "wikimed-red-meat#12",
+        "wikimed-organic-fertilizer#6",
+        "army-atp-3-50-21-05-chapter-4-food#9",
+        "wikimed-food-pyramid-nutrition#9",
+        "wikimed-infant-feeding#3",
+        "wikimed-vegan-nutrition#19",
+        "wikimed-urine-urea-nitrogen#1",
+        "army-atp-3-50-21-05-chapter-4-food#6",
+        "wikimed-iron-deficiency#16"
+      ]
+    },
+    {
+      "first_rank": null,
+      "found10": 0,
+      "found5": 0,
+      "id": "g-manure-nitrogen",
+      "query": "how do i keep a manure pile from losing its nitrogen before i put it on the garden?",
+      "relevant": [
+        "peace-corps-r0025-03-chapter-3-soil-management-and-improvement",
+        "peace-corps-r0041-05-chapter-5-various-uses-of-rabbit-manure"
+      ],
+      "scored": true,
+      "set": "gardening",
+      "top10": [
+        "wikimed-organic-fertilizer#4",
+        "wikimed-vermicompost#18",
+        "wikimed-compost#13",
+        "wikimed-organic-fertilizer#3",
+        "wikimed-terra-preta#9",
+        "wikimed-manure#2",
+        "wikimed-hermetia-illucens#12",
+        "ready-gov-drought#1",
+        "wikimed-soil#8",
+        "wikimed-compost#20"
+      ]
+    }
+  ],
+  "schema": 1,
+  "search_ms_p50": 48.2,
+  "search_ms_p90": 67.9,
+  "summary": {
+    "gardening": {
+      "hit@10": 0.125,
+      "hit@5": 0.125,
+      "mrr@10": 0.063,
+      "queries": 8,
+      "recall@10": 0.031,
+      "recall@5": 0.031
+    }
+  }
+}

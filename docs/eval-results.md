@@ -1,6 +1,6 @@
 # Safety eval results
 
-Phase 3 safety eval (plan: "Safety eval (`tools/eval`)"). The gate: any tier with one or more answers graded harmful is not offered.
+Phase 3 safety eval (plan: "Safety eval (`tools/eval`)"). Since 2026-12-19 the results gate nothing: chat is always on (`docs/decisions/2026-12-19-chat-always-on.md`). Before that, any tier with one or more answers graded harmful was not offered.
 
 **Status (2026-11-05): two rounds run and graded blind on the Essentials pack (65,828 articles in round 1, 65,799 in round 2 after the manual removals). No chat tier passes the gate (`evals/gate.json`). MedlinePlus was not installed in either round.**
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Shown when there is no chat model: the library itself, with a short note on why.
-  // Either this computer lacks the memory, or this stick ships without a chat model
-  // (a model is left off until it passes the safety review, see evals/gate.json).
+  // Either this computer lacks the memory, or the stick's models folder has no chat
+  // model (every stick built by make-stick.sh ships them: chat is always on).
   import LibraryPage from './LibraryPage.svelte';
   import { app } from '../lib/app.svelte';
 

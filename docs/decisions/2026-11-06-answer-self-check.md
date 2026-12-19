@@ -1,7 +1,7 @@
 # Answer self-check: judge loop, danger list, verification warnings
 
 - Date: 2026-11-06
-- Status: accepted (Donn's call after eval round 2)
+- Status: accepted (Donn's call after eval round 2); the gate re-evaluation is superseded by 2026-12-19-chat-always-on.md (the self-check stays on)
 
 ## Decision
 

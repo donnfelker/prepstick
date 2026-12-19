@@ -1,7 +1,7 @@
 # Large tier is Qwen3.5 9B; Gemma 4 12B dropped
 
 - Date: 2026-11-06
-- Status: accepted
+- Status: accepted; the safety gate line is superseded by 2026-12-19-chat-always-on.md
 
 ## Decision
 

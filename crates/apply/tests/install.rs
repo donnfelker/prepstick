@@ -547,7 +547,7 @@ fn the_installed_stick_matches_make_stick() {
         .args(["--engines".as_ref(), eng.as_os_str()])
         .args(["--vcruntime".as_ref(), vcrt.as_os_str()])
         .args(["--models".as_ref(), models.as_os_str()])
-        .args(["--version", "1.2.0", "--allow-unvetted-models"])
+        .args(["--version", "1.2.0"])
         .args(["--gate".as_ref(), d.join("no-gate.json").as_os_str()])
         .output()
         .unwrap();

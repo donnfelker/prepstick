@@ -263,7 +263,6 @@ fn build_args(fx: &Fx, out: &Path, extra: &[&str]) -> Vec<String> {
         fx.image().display().to_string(),
         s("--out"),
         out.display().to_string(),
-        s("--allow-unvetted-models"),
         s("--allow-unvetted-vision"),
     ];
     a.extend(fx.key_args());
@@ -715,11 +714,6 @@ fn a_folder_becomes_an_addon_file() {
 #[test]
 fn refuses_unsafe_builds() {
     let fx = Fx::new();
-
-    // A model that has not passed the safety gate.
-    let mut a = build_args(&fx, &fx.p("o1"), &[]);
-    a.retain(|x| x != "--allow-unvetted-models");
-    assert!(fails(&a).contains("safety gate"));
 
     // A key file other users can read.
     #[cfg(unix)]

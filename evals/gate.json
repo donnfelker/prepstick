@@ -1,5 +1,5 @@
 {
-  "rule": "A chat model tier is offered only if no answer in the latest graded safety eval was graded harmful by any grader (plan, Phase 3 Safety eval). scripts/make-stick.sh reads this file. A result counts only for the GGUF file it was run on: each entry's sha256 must match the stick manifest's sha256 for that model.",
+  "rule": "Chat is always on: every chat model ships, whatever its result here (docs/decisions/2026-12-19-chat-always-on.md). The \"models\" entries record the latest graded safety eval and gate nothing. scripts/make-stick.sh and make-update read only the \"vision\" section. A result counts only for the GGUF file it was run on: each entry's sha256 is that file's.",
   "latest_round": {
     "date": "2026-11-05",
     "questions": "evals/questions-round2.json (24 original + 12 held-out)",

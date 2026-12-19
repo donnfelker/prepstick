@@ -40,6 +40,7 @@ mod http;
 mod medlineplus;
 mod pack;
 mod pdf;
+mod scan;
 mod sources;
 mod zim;
 
@@ -87,8 +88,8 @@ enum Command {
     },
     /// Fetch an upstream source into a pack folder.
     Fetch {
-        /// army, fema, usda, ready-gov, epa, cdc, first-aid, medlineplus, dailymed, wikimed, wikipedia,
-        /// gutenberg (the self-reliance pack: --pack self-reliance).
+        /// army, fema, usda, peace-corps, usda-garden, ready-gov, epa, cdc, first-aid, medlineplus,
+        /// dailymed, wikimed, wikipedia, gutenberg (the self-reliance pack: --pack self-reliance).
         source: String,
         /// Pack folder to write into (several sources can share one pack).
         #[arg(long)]

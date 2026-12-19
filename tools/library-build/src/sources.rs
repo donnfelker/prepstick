@@ -12,12 +12,73 @@ pub struct Manual {
     pub category: &'static str,
     pub url: &'static str,
     pub credit: &'static str,
-    /// Split into one article per chapter (else one article per file).
-    pub split_chapters: bool,
+    /// How the text is cut into articles.
+    pub split: Split,
     /// Chapters left out, by the start of their title (for example "Chapter 2:").
     /// Each one is listed with its reason in `docs/library-sources.md`.
     pub skip_chapters: &'static [&'static str],
+    /// Ship the PDF in the pack's `originals/` and link it from every article. Off
+    /// for a manual whose pictures may carry a license the build refuses (the text
+    /// still ships).
+    pub ship_original: bool,
+    /// SHA-256 of the PDF as reviewed. A download that differs is skipped, so a
+    /// changed file is caught before its text ships. `None` for the older manuals.
+    pub sha256: Option<&'static str>,
+    /// PDF pages (1-based) whose text is left out: tables of contents, whose chapter
+    /// lines would otherwise start articles.
+    pub skip_pages: &'static [usize],
+    /// Lines left out wherever they appear, by their start (photo credit lines of
+    /// pictures that do not ship).
+    pub drop_lines: &'static [&'static str],
+    /// Mark short mixed-case lines that stand alone as headings ("Sprayers"), for
+    /// manuals whose subheadings are not in capitals.
+    pub mixed_case_headings: bool,
+    /// Leave out pesticide sections and paragraphs (`gov::PESTICIDE_SECTIONS`,
+    /// `gov::PESTICIDE_WORDS`).
+    pub pesticide_rule: bool,
+    /// OCR repairs for a scanned book, or `None`.
+    pub ocr: Option<&'static Ocr>,
 }
+
+/// How a manual's text becomes articles.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Split {
+    /// One article for the whole file.
+    Whole,
+    /// One article per "Chapter N" or "Appendix X" heading (`pdf::split_chapters`).
+    Chapters,
+    /// One article per chapter of a book of signed chapters, each starting on a new
+    /// page with its title and a "by <author>" line (`scan::byline_chapters`).
+    Bylines,
+}
+
+/// OCR repairs for a scanned book (`scan.rs`).
+pub struct Ocr {
+    /// Exact text replacements, each checked against the page image and each
+    /// required to match exactly once in the text layer.
+    pub fixes: &'static [(&'static str, &'static str)],
+    /// Tables transcribed from the page images, which replace the text layer's
+    /// scrambled columns (JSON, see `scan::Table`).
+    pub tables_json: &'static str,
+}
+
+/// Fields shared by most manuals, for `..MANUAL` in the lists below.
+pub const MANUAL: Manual = Manual {
+    slug: "",
+    title: "",
+    category: "",
+    url: "",
+    credit: "",
+    split: Split::Chapters,
+    skip_chapters: &[],
+    ship_original: true,
+    sha256: None,
+    skip_pages: &[],
+    drop_lines: &[],
+    mixed_case_headings: false,
+    pesticide_rule: false,
+    ocr: None,
+};
 
 /// US military manuals. armypubs.army.mil does not answer from outside DoD networks
 /// and the FAS mirror serves a bot challenge, so these come from the Internet
@@ -35,11 +96,12 @@ pub const MILITARY: &[Manual] = &[
         category: "Army Survival Manual (ATP 3-50.21)",
         url: "https://archive.org/download/survival-atp-3-50-21/Survival%20%28ATP%203-50-21%29.pdf",
         credit: "Headquarters, Department of the Army. ATP 3-50.21, Survival, September 2018. Approved for public release.",
-        split_chapters: true,
+        split: Split::Chapters,
         // Survival Medicine: care for an isolated soldier with no help coming. Its
         // snakebite steps (constricting band, limb below the heart), induced vomiting
         // for poisoning, and antibiotic doses conflict with ATP 4-02.11 (2026) and CDC.
         skip_chapters: &["Chapter 2:"],
+        ..MANUAL
     },
     Manual {
         slug: "atp-4-02-11",
@@ -47,8 +109,7 @@ pub const MILITARY: &[Manual] = &[
         category: "Army First Aid (ATP 4-02.11)",
         url: "https://archive.org/download/army-techniques-publication-for-casualty-response-tactical-combat-casualty-care-/Army%20Techniques%20Publication%20for%20Casualty%20Response%2C%20Tactical%20Combat%20Casualty%20Care%20and%20First%20Aid%20-%20ATP%204-02.11%20%28March%202026%29.pdf",
         credit: "Headquarters, Department of the Army. ATP 4-02.11, Casualty Response, Tactical Combat Casualty Care, and First Aid, March 2026.",
-        split_chapters: true,
-        skip_chapters: &[],
+        ..MANUAL
     },
 ];
 
@@ -59,9 +120,115 @@ pub const FEMA: &[Manual] = &[Manual {
     category: "FEMA Are You Ready? Guide",
     url: "https://www.ready.gov/sites/default/files/2021-11/are-you-ready-guide.pdf",
     credit: "Federal Emergency Management Agency. Are You Ready? An In-depth Guide to Citizen Preparedness.",
-    split_chapters: false,
-    skip_chapters: &[],
+    split: Split::Whole,
+    ..MANUAL
 }];
+
+/// Peace Corps photo credit lines. Their pictures do not ship (see `PEACE_CORPS`), so
+/// the credits would only be noise in the text.
+const PEACE_CORPS_DROP: &[&str] = &["Photo c/o", "Photos c/o"];
+
+/// Peace Corps manuals on growing food and raising rabbits: works of a US federal
+/// agency, public domain under 17 U.S.C. 105, and Peace Corps states its material is
+/// public domain unless marked otherwise. Text only: their pictures are credited
+/// "Photo c/o creativecommons.org" with no license named, so they could carry an NC
+/// term the build refuses
+/// (`docs/decisions/2026-12-19-growing-food-text-only.md`). R0025 and R0084 are
+/// written for tropical and semi-tropical climates, which their titles say.
+pub const PEACE_CORPS: &[Manual] = &[
+    Manual {
+        slug: "r0025",
+        title: "Peace Corps Intensive Vegetable Gardening (tropical climates)",
+        category: "Peace Corps Vegetable Gardening (tropical climates)",
+        url: "https://files.peacecorps.gov/documents/R0025-Intensive-Vegetable-Gardening.pdf",
+        credit: "Peace Corps. Intensive Vegetable Gardening for Profit and Self-Sufficiency, Publication R0025, 2014 revision.",
+        ship_original: false,
+        sha256: Some("473da0db754e40087d4d221ca6a2dddc7c7f1bf462a6ad092444231f46b28122"),
+        skip_pages: &[5, 6, 7],
+        drop_lines: PEACE_CORPS_DROP,
+        mixed_case_headings: true,
+        pesticide_rule: true,
+        ..MANUAL
+    },
+    Manual {
+        slug: "r0084",
+        title: "Peace Corps Soil and Water Conservation (tropical climates)",
+        category: "Peace Corps Soil and Water Conservation (tropical climates)",
+        url: "https://files.peacecorps.gov/documents/R0084-Soil-Water-Conservation-Small-Farm-Development-Tropics.pdf",
+        credit: "Peace Corps. Soil and Water Conservation for Small Farm Development in the Tropics, Publication R0084, July 2014 revision.",
+        ship_original: false,
+        sha256: Some("b1ec8a8783969ef7ecb118254e1515f9c94d6bb4284657e4ff237941fa16e175"),
+        skip_pages: &[5, 6],
+        drop_lines: PEACE_CORPS_DROP,
+        mixed_case_headings: true,
+        pesticide_rule: true,
+        ..MANUAL
+    },
+    Manual {
+        slug: "r0041",
+        title: "Peace Corps Rabbit Production Handbook",
+        category: "Peace Corps Rabbit Production Handbook",
+        url: "https://files.peacecorps.gov/documents/R0041-Complete-Handbook-Backyard-Rabbit-Production.pdf",
+        credit: "Peace Corps. A Complete Handbook on Backyard and Commercial Rabbit Production, Publication R0041, November 2014 revision.",
+        ship_original: false,
+        sha256: Some("e3e0e3dfd8ca01cf087e867600af96824d603eecaeeaa9c108ceb4f0cc0ebb68"),
+        skip_pages: &[5, 6],
+        drop_lines: PEACE_CORPS_DROP,
+        mixed_case_headings: true,
+        pesticide_rule: true,
+        ..MANUAL
+    },
+];
+
+/// USDA Agriculture Information Bulletin 409, Growing Your Own Vegetables (1977), a
+/// reprint of Part 2 of the 1977 Yearbook of Agriculture. A US federal work (public
+/// domain), the US temperate climate guide. A scanned book: its OCR text layer is
+/// repaired by `AIB_409_OCR`. Text only: its photos carry named photographer credits
+/// (for example "Don Normark", a freelance photographer), so they may not be federal
+/// works (`docs/decisions/2026-12-19-growing-food-text-only.md`).
+pub const USDA_GARDEN: &[Manual] = &[Manual {
+    slug: "aib-409",
+    title: "USDA Growing Your Own Vegetables (1977)",
+    category: "USDA Growing Your Own Vegetables (1977)",
+    url: "https://ageconsearch.umn.edu/record/309293/files/aib409.pdf",
+    credit: "U.S. Department of Agriculture. Growing Your Own Vegetables, Agriculture Information Bulletin No. 409, 1977. Reprint of Part 2 of the 1977 Yearbook of Agriculture, Gardening for Food and Fun.",
+    split: Split::Bylines,
+    ship_original: false,
+    sha256: Some("56217055c61295201b4794e16b0ceb86a90235a82b767205abba69aaf5e94004"),
+    pesticide_rule: true,
+    ocr: Some(&AIB_409_OCR),
+    ..MANUAL
+}];
+
+/// OCR repairs for AIB 409, each checked against the page image on 2026-12-19. The
+/// general fraction rules are in `scan::fix_fractions`; these are the places where
+/// one OCR form stands for different fractions ("Vi" is 1/4 on page 52 and 1/2 on
+/// page 59; "y4" is 1/4 on page 67 and 3/4 on page 100), and author names.
+/// Pages are PDF pages.
+pub const AIB_409_OCR: Ocr = Ocr {
+    fixes: &[
+        ("Add % to 1 cup", "Add 1/2 to 1 cup"),             // p. 24
+        ("spring Vi inch", "spring 1/4 inch"),              // p. 52
+        ("seed Vi inch deep", "seed 1/4 inch deep"),        // p. 53
+        ("up to % inch", "up to 3/4 inch"),                 // p. 54
+        ("plant seed VA to", "plant seed 3/4 to"),          // p. 55
+        ("size of % to 1", "size of 3/4 to 1"),             // p. 58
+        ("deeper than Vi inch", "deeper than 1/2 inch"),    // p. 59
+        ("Seeding at Vi-inch", "Seeding at 1/4-inch"),      // p. 63
+        ("seed y4-inch deep", "seed 1/4-inch deep"),        // p. 67
+        ("and Vi inch deep", "and 1/4 inch deep"),          // p. 70
+        ("2V2 to 3% feet", "2 1/2 to 3 1/2 feet"),          // p. 81
+        ("1V2 to iVz", "1 1/2 to 2 1/2"),                   // p. 81
+        ("sow two seeds y4", "sow two seeds 3/4"),          // p. 100
+        ("or Vi cup", "or 1/2 cup"),                        // p. 115
+        ("about % inch of", "about 3/4 inch of"),           // p. 116
+        ("Vi pound of ammonium", "1/4 pound of ammonium"),  // p. 127
+        ("hy Kothryn L. Arthurs", "hy Kathryn L. Arthurs"), // p. 28
+        ("]. Howard Ellison", "J. Howard Ellison"),         // p. 98
+        ("and ]. F. Fontenot", "and J. F. Fontenot"),       // p. 126
+    ],
+    tables_json: include_str!("../data/aib409-tables.json"),
+};
 
 /// USDA Complete Guide to Home Canning, 2015 revision (USDA AIB 539), hosted by the
 /// National Center for Home Food Preservation.

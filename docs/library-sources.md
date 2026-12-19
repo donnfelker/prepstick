@@ -12,7 +12,7 @@ B=target/release/library-build
 E=tools/library-build/out/packs/essentials
 M=tools/library-build/out/packs/medlineplus
 
-for s in army fema usda ready-gov epa cdc first-aid dailymed; do $B fetch $s --out $E; done
+for s in army fema usda peace-corps usda-garden ready-gov epa cdc first-aid dailymed; do $B fetch $s --out $E; done
 curl -L -o tools/library-build/out/downloads/wikipedia_en_medicine_nopic_2026-10.zim \
   https://download.kiwix.org/zim/wikipedia/wikipedia_en_medicine_nopic_2026-10.zim
 $B fetch wikimed --out $E --zim tools/library-build/out/downloads/wikipedia_en_medicine_nopic_2026-10.zim
@@ -72,8 +72,25 @@ Article text is stored twice on the stick: once as markdown in `packs/` and once
 | WikiMed | `wikimed` | 65,021 | 467,862 | 457 MB |
 | MedlinePlus health topics | `medlineplus` | 1,017 | 2,572 | 2.2 MB |
 | MedlinePlus medical tests | `medlineplus` | 303 | 2,168 | 2.1 MB |
+| Peace Corps manuals R0025, R0084, R0041 (added 2026-12-19) | `peace-corps` | 30 | 562 | 0.61 MB |
+| USDA Growing Your Own Vegetables, AIB 409 (added 2026-12-19) | `usda-garden` | 19 | 404 | 0.40 MB |
 
-Browse: Essentials has 70 categories, MedlinePlus 42 (`docs/decisions/2026-11-05-library-browse-categories.md`).
+Browse: Essentials has 70 categories, MedlinePlus 42 (`docs/decisions/2026-11-05-library-browse-categories.md`). The growing food manuals add 4 (one per manual).
+
+### Growing food manuals (2026-12-19)
+
+Four manuals on growing vegetables, soil and water, and rabbits were added to Essentials, text only (`docs/decisions/2026-12-19-growing-food-manuals.md`; sources below). Measured on a copy of `essentials-2026-11-14` with the four fetched into it, built and embedded on the M3 Max:
+
+| | Before | After | Change |
+|---|---:|---:|---:|
+| Articles | 65,799 | 65,848 | +49 |
+| Passages | 473,242 | 474,208 | +966 |
+| Pack folder (markdown, originals, pictures) | 796 MB | 797 MB | +1.1 MB (markdown only) |
+| `index/essentials.sqlite` | 892.8 MB | 894.8 MB | +2.1 MB |
+| `index/essentials.vectors.bin` | 185.5 MB | 185.9 MB | +0.38 MB (`embed --reuse`: 473,242 reused, 966 embedded in 4 s) |
+| `LICENSES.md` | 17.81 MB | 17.83 MB | +0.02 MB (49 rows) |
+
+On a stick (no markdown copies) the manuals add about 2.5 MB.
 
 ## Sources, licenses, and credit lines
 
@@ -105,6 +122,123 @@ One article per chapter or appendix. Only current manuals are included (`docs/de
 ### USDA Complete Guide to Home Canning, 2015 revision (public domain)
 
 USDA Agriculture Information Bulletin No. 539, hosted by the National Center for Home Food Preservation. Eight articles, one per PDF: https://nchfp.uga.edu/papers/guide/INTRO_HomeCanrev0715.pdf and `GUIDE01` to `GUIDE07` (`https://nchfp.uga.edu/papers/guide/GUIDE0N_HomeCan_rev0715.pdf`). Credit: U.S. Department of Agriculture. Complete Guide to Home Canning, Agriculture Information Bulletin No. 539, revised 2015. Weight 1.5.
+
+### Peace Corps manuals (public domain)
+
+Works of a US federal agency, public domain under 17 U.S.C. 105. Peace Corps also states that its material is public domain unless marked otherwise (https://www.peacecorps.gov/about-the-agency/policies-and-publications/information-management/). `library-build fetch peace-corps`. Each PDF is pinned by SHA-256 in `sources::PEACE_CORPS`: a changed file is skipped with a message. Weight 1.5, like the other federal manuals hosted off .gov. One article per chapter and appendix (the `Ch N:` headings, `docs/decisions/2026-12-19-pdf-short-chapter-headings.md`), plus the pages before Chapter 1 as an introduction.
+
+| Manual | Source URL | Credit line | Articles | Passages |
+|---|---|---|---:|---:|
+| R0025 Intensive Vegetable Gardening for Profit and Self-Sufficiency (2014 revision), 106 pages, SHA-256 `473da0db754e40087d4d221ca6a2dddc7c7f1bf462a6ad092444231f46b28122` | https://files.peacecorps.gov/documents/R0025-Intensive-Vegetable-Gardening.pdf | Peace Corps. Intensive Vegetable Gardening for Profit and Self-Sufficiency, Publication R0025, 2014 revision. | 12 | 158 |
+| R0084 Soil and Water Conservation for Small Farm Development in the Tropics (July 2014 revision), 191 pages, SHA-256 `b1ec8a8783969ef7ecb118254e1515f9c94d6bb4284657e4ff237941fa16e175` | https://files.peacecorps.gov/documents/R0084-Soil-Water-Conservation-Small-Farm-Development-Tropics.pdf | Peace Corps. Soil and Water Conservation for Small Farm Development in the Tropics, Publication R0084, July 2014 revision. | 10 | 301 |
+| R0041 A Complete Handbook on Backyard and Commercial Rabbit Production (November 2014 revision), 68 pages, SHA-256 `e3e0e3dfd8ca01cf087e867600af96824d603eecaeeaa9c108ceb4f0cc0ebb68` | https://files.peacecorps.gov/documents/R0041-Complete-Handbook-Backyard-Rabbit-Production.pdf | Peace Corps. A Complete Handbook on Backyard and Commercial Rabbit Production, Publication R0041, November 2014 revision. | 8 | 103 |
+
+R0025 and R0084 are written for tropical and semi-tropical climates (R0025 says so in its preface). Their article titles end in "(tropical climates)", so the model sees it in every citation, and each has its own browse category: "Peace Corps Vegetable Gardening (tropical climates)" and "Peace Corps Soil and Water Conservation (tropical climates)". R0041 is "Peace Corps Rabbit Production Handbook", with no climate label.
+
+Left out, and why:
+
+- The original PDFs and their pictures (`docs/decisions/2026-12-19-growing-food-text-only.md`). Some photos are credited "Photo c/o creativecommons.org" (R0025 24 times, R0084 20, R0041 12) with no license named, so they could carry an NC term, which the build refuses. The credit lines are dropped from the text too. See "License exception for pictures (review)".
+- The tables of contents (R0025 pages 5 to 7, R0084 and R0041 pages 5 and 6): their chapter lines would start articles of their own.
+- R0025 Chapter 8, the "Sprayers" and "Spraying" sections, and one sentence of Chapter 3 that names insecticides (the pesticide rule, below).
+
+### USDA Growing Your Own Vegetables, AIB 409 (public domain)
+
+| Manual | Source URL | Credit line | Articles | Passages |
+|---|---|---|---:|---:|
+| Agriculture Information Bulletin No. 409, Growing Your Own Vegetables (1977; Part 2 of the 1977 Yearbook of Agriculture, Gardening for Food and Fun), 146 pages, SHA-256 `56217055c61295201b4794e16b0ceb86a90235a82b767205abba69aaf5e94004` | https://ageconsearch.umn.edu/record/309293/files/aib409.pdf | U.S. Department of Agriculture. Growing Your Own Vegetables, Agriculture Information Bulletin No. 409, 1977. Reprint of Part 2 of the 1977 Yearbook of Agriculture, Gardening for Food and Fun. | 19 | 404 |
+
+A US federal work, public domain under 17 U.S.C. 105, hosted by AgEcon Search (University of Minnesota). `library-build fetch usda-garden`, pinned by SHA-256 in `sources::USDA_GARDEN`. Weight 1.5. It is the US guide (temperate climates), so it has no climate label; browse category "USDA Growing Your Own Vegetables (1977)".
+
+The book is 19 short chapters by different authors. Each chapter starts with its title and a byline ("by Charles W. Reynolds"), which is where the fetcher splits it (`Split::Bylines`); the author stays in the text ("By Charles W. Reynolds."). The title page, the reprint note and the part title (PDF pages 1 to 3) are left out.
+
+It is a scanned book with an OCR text layer. The repairs (`docs/decisions/2026-12-19-aib-409-ocr-repairs.md`):
+
+- Fractions: `V2` is 1/2, `V4` 1/4, `Vs` 1/8, `2V2` 2 1/2, `pet` after a number is "pct" (`scan::fix_fractions`, tested).
+- 16 places where one OCR form stands for different fractions (`Vi` is 1/4 on page 52 and 1/2 on page 59, `y4` is 1/4 on page 67 and 3/4 on page 100, `%` is 1/2 on page 24 and 3/4 on page 54), each checked against the page image and replaced by its exact text (`sources::AIB_409_OCR`; a replacement that does not match exactly once stops the fetch). Three author names are fixed the same way.
+- Four tables whose columns pdftotext scrambles (the vegetable planting table on page 6, the planting chart on page 25, beans and peas on page 75, cucurbit spacing on page 92) were typed from the page images into `tools/library-build/data/aib409-tables.json`: 108 rows, one sentence per row ("Beans, snap bush: 1/2 lb. of seed per 100 feet of row; rows 24-36 inches apart; ..."), in place of the scrambled lines.
+
+Other OCR noise is left as is: a few broken words ("suppHed", "v^ith"), photo captions and photographer names inside paragraphs, and author notes merged into the two-column text.
+
+Left out, and why:
+
+- The original PDF and its photos (`docs/decisions/2026-12-19-growing-food-text-only.md`). Several photos carry named photographer credits (Don Normark, a freelance photographer; William E. Carnahan; Fred S. Witte; Allan Stoner; Terence O'Driscoll; Darrow M. Watt), so they may not be federal works.
+- 45 sentences that name pesticides (the pesticide rule, below).
+
+### Pesticide rule for the growing food manuals
+
+Products and rates from 1977 to 2014 may no longer be registered, and a pesticide label is the law. The fetcher leaves out (`gov::drop_pesticides`, `docs/decisions/2026-12-19-growing-food-pesticide-rule.md`):
+
+- a `###` section whose heading names spraying, dusting, or a pesticide class (`spray*`, `dusting`, `insecticide*`, `fungicide*`, `pesticide*`, `herbicide*`), up to the next heading;
+- a sentence that names a pesticide product or active ingredient (captan, carbaryl, Sevin, malathion, rotenone, pyrethrum, Bordeaux and others in `gov::PESTICIDE_WORDS`);
+- a sentence that names a pesticide class (insecticide, fungicide, pesticide, herbicide, miticide, nematicide, acaricide) unless it is a warning (`not`, `never`, `don't`, `avoid`, `harmful`, `toxic`, `residue`, `contact`, `contaminat*`, `danger*`): "Forages sprayed or recently in contact with insecticides", in R0041's list of what not to feed rabbits, stays.
+
+Composting, crop rotation, hand picking, resistant varieties, row covers and the rest of each chapter stay. The rule works on whole sentences, so a non-chemical choice named in the same sentence as a pesticide goes with it ("controlled either by spraying with a fungicide or mulching with ... black plastic"); in a few places the OCR merged two columns into one long sentence, and that whole run goes. Left out on 2026-12-19:
+
+- AIB 409, Growing Vegetable Transplants: Lights, Containers, Media, Seed:
+  - "If an infestation occurs, determine what the insect pest is and use the proper insecticide at the correct rate for control." (`insecticide*`)
+  - "Observe all safety precautions with insecticides." (`insecticide*`)
+- AIB 409, Play It Cool With Cole Crops (Cabbage, Etc.); They Attain Best Quality If Matured in Fall:
+  - "Approved herbicides can be applied before planting and worked into the soil when rather large plantings are contemplated." (`herbicide*`)
+  - "Pest Control As a rule, fungicides and insecticides are essential for controlling certain diseases and insect pests on cole crops." (`insecticide*`)
+- AIB 409, The Popular, Cultivated Tomato And Kinfolk Peppers, Eggplant:
+  - "The others can be controlled by using approved insecticides at the proper time." (`insecticide*`)
+  - "Most fruit rots can be controlled either by spraying with a fungicide or mulching with a suitable material such as black plastic." (`fungicide*`)
+  - "These can be controlled by applying a suitable fungicide at 7- to 10-day intervals." (`fungicide*`)
+  - "Cucumber mosaic can be controlled by eradicating perennial weeds and by spraying the tomato plants with an insecticide that controls aphids." (`insecticide*`)
+  - "Nematode control can be obtained by using an approved nematicide." (`nematicide*`)
+  - "Insects attacking peppers—such as leaf miners, aphids, budworms, flea beetles, hornworms, pepper weevils, cutworms, and the pepper maggot— can be controlled with timely applications of insecticides used according to the manufacturer's directions." (`insecticide*`)
+  - "Seed treatment and applications of fungicides or soil fumigation can help reduce losses." (`fungicide*`)
+  - "Several fungicides give adequate control of most leaf spot diseases." (`fungicide*`)
+- AIB 409, Leafy Salad Vegetables: Lettuce, Celery, Cress, Endive, Escarole, Chicory:
+  - "You can control these insects with approved insecticides." (`insecticide*`)
+  - "Blight and mildew also may be problems; control them with an appropriate fungicide." (`fungicide*`)
+- AIB 409, Root Crops More or Less Trouble-Free, Produce Lots of Food in a Small Space:
+  - "The best prevention for the pest is treatment of the soil before planting with a suitable soil insecticide." (`insecticide*`)
+  - "You may need to drench turnips and rutabagas with an insecticide solution four to six weeks after planting, since the soil treatment can wear off by that time." (`insecticide*`)
+  - "Always consult the labels for application details of any pesticide." (`pesticide*`)
+- AIB 409, Beans and Peas Are Easy to Grow And Produce a Wealth of Food:
+  - "Western-grown seed which controls bacterial diseases and anthracnose; planting disease-resistant varieties when available which controls virus diseases and rust; and using seed treated with pesticide to control soil-borne diseases and insects." (`pesticide*`)
+  - "Insects must be controlled with insecticides applied to the plants (for aphids, Mexican bean beetle, mites, potato leafhopper), or seed (for the seed corn maggot)." (`insecticide*`)
+  - "Seed Treatment Vital If at all possible, lima bean seed should be treated with a fungicide and insecticide before planting, especially if the soil temperature is below 65° F." (`insecticide*`)
+  - "In the Mid-Atlantic States mildew may be a problem and can be controlled by fungicides or use of resistant varieties, if available." (`fungicide*`)
+  - "In the South anthracnose may be serious and should be controlled with a fungicide." (`fungicide*`)
+  - "Insect control through insecticides may be necessary." (`insecticide*`)
+  - "If possible, the seed should be treated with a fungicide and insecticide." (`insecticide*`)
+  - "Application of insecticides is essential for successful culture of southernpeas in the South, especially during the fall." (`insecticide*`)
+  - "Specific information on insecticide application may be obtained from your county agent or State agricultural experiment station." (`insecticide*`)
+- AIB 409, Sweet Corn, That Home Garden Favorite For Good Nutrition and Eating Pleasure:
+  - "Seed treatment with a fungicide provides good protection for the seedling during its early growth." (`fungicide*`)
+  - "Most sweet corn seeds packaged and sold commercially today have been treated with a fungicide." (`fungicide*`)
+  - "You can get some protection against the rootworms, wireworms, and grubs by using seed treated with a combination fungicideinsecticide." (`fungicide*`)
+  - "Cutworms and flea beetles may require an application of insecticide for control." (`insecticide*`)
+  - "Several insecticides are available to control them." (`insecticide*`)
+- AIB 409, Cucurbit Crops—Cucumbers, Gourds, Melons, Pumpkins, Squash—Have Uniform Needs:
+  - "Moisture on the leaves from whatever source encourages several foliar diseases difficult to suppress with fungicides." (`fungicide*`)
+  - "Generally the home gardener will have to lean heavily on the use of a suitable fungicide." (`fungicide*`)
+  - "Insecticides are effective against heavy infestations." (`insecticide*`)
+- AIB 409, Asparagus Starts Up Slow But Goes On and On; Rhubarb Also Takes Its Own Sweet Time:
+  - "Although research to control Fusarium by the use of fungicides is under way, no practical treatment is yet perfected." (`fungicide*`)
+  - "Rust can be partially controlled by fungicides, and several asparagus strains selected in the East and Midwest have some rust resistance." (`fungicide*`)
+  - "Insecticides can be used to control thrips." (`insecticide*`)
+  - "They can be controlled by insecticides." (`insecticide*`)
+- AIB 409, A Few Rows of Home Garden Potatoes Can Put Nutritious Food on Your Table:
+  - "A good fungicide dust such as captan will help protect the cut seed pieces after planting and assure better emergence." (`captan`)
+  - "Most garden soil insecticides well as between rows." (`insecticide*`)
+  - "A pre-emergence weed killer is reg- late blight and early blight by applying recommended fungicides every 7 istered for use in many vegetable to 10 days according to label direccrops, including potatoes." (`fungicide*`)
+- AIB 409, Sweet Potatoes—Buried Treasure:
+  - "Some fungicides are effective in controlling black rot." (`fungicide*`)
+- AIB 409, Miscellany, Including Celeriac, Horseradish, Artichoke, Peanuts, Vegetable Soybeans:
+  - "Apply approved insecticides as soon as the insects appear." (`insecticide*`)
+  - "Consult your county Extension agent for current information on pesticides." (`pesticide*`)
+  - "Leafspot diseases can be controlled by spraying with recommended fungicides and changing the location of peanuts in the garden every year." (`fungicide*`)
+- R0025, Chapter 3: Soil Management and Improvement:
+  - "The farmer benefits from this setup by saving money on feed, fertilizers, and insecticides." (`insecticide*`)
+- R0025, Chapter 8: Cultivation for Highly Productive Gardens:
+  - section `### Sprayers` (matched `spray*`), with its text:
+    - Sprayers come in many sizes and designs. For the professional market gardener, a large bac…
+    - Shown, from left, are a backpack sprayer, pressurized sprayer, and motorized backpack spra…
+  - section `### Spraying` (matched `spray*`), with its text:
+    - Farmers could become acquainted with the local agriculture officer, who has information co…
 
 ### Ready.gov (public domain)
 
@@ -174,6 +308,8 @@ The XML holds only health topic summaries, which the usage page lists as public 
 
 The originals and pictures come from US federal agencies and are public domain in the US like the text. One exception needs Donn's legal review: federal pages sometimes show licensed stock photos with no credit next to them, and CDC says some of its images are licensed for CDC use only. The fetcher drops CDC header photos and stock-named files, but a stock photo with a plain file name inside a CDC or Ready.gov article could remain. Every kept picture is listed with its source URL in `LICENSES.md` for that review. One to look at first: CDC's melioidosis page (`cdc-melioidosis-risk-factors`) shows a photo of a store-brand aromatherapy spray bottle, so a trademark and its label are in the picture (`images/cdc-456211c849e56a59.jpg`).
 
+Growing food manuals (2026-12-19): the three Peace Corps manuals and AIB 409 ship as text only until their pictures are checked. Peace Corps credits some photos "Photo c/o creativecommons.org" with no license named (R0025 24 times, R0084 20, R0041 12); AIB 409 names photographers (Don Normark, a freelance photographer; William E. Carnahan; Fred S. Witte; Allan Stoner; Terence O'Driscoll; Darrow M. Watt). To review: check those credits, and if the pictures are clear, set `ship_original: true` on those entries in `tools/library-build/src/sources.rs` and fetch `peace-corps` and `usda-garden` again (`docs/decisions/2026-12-19-growing-food-text-only.md`).
+
 ## Excluded and skipped
 
 Refused by the build (`build::check_exclusions`, unchanged): MedlinePlus A.D.A.M. encyclopedia (`/ency/`), MedlinePlus drug pages (`/druginfo/meds/`, ASHP), `ashp.org`, wikiHow, iFixit, Appropedia, any Kiwix "zimgit" collection (also refused by `fetch wikimed|wikipedia` on the file name), and any license with an NC term. None of these are fetched.
@@ -189,6 +325,7 @@ Skipped:
 - **www.cdc.gov direct**: 403 to scripted requests on the first fetch (it answered the `first-aid` pages later the same day). Used the official syndication API. Not every CDC page is in it: winter weather, extreme heat, and carbon monoxide pages were missing on 2026-11-05 (those topics are covered by Ready.gov, EPA, MedlinePlus, and the manuals). CDC program pages (`/php/`), data dashboards, surveillance pages, MMWR, NIOSH, NCHS, and chronic disease programs were left out as not useful in an emergency.
 - **EPA pages that returned 404** on 2026-11-05: `/ground-water-and-drinking-water/what-do-if-you-have-water-emergency`, `/wildfire-smoke-course/why-wildfire-smoke-health-concern`, `/emergency-response/hurricanes`, `/radiation/radiation-emergencies`. `/natural-disasters/flooding` had no main content. Fix the URLs in `sources::EPA` when they move.
 - **DailyMed**: `dextrose` had no prescription or OTC label under that exact generic name, so 246 names gave 287 labels. Combination products appear only where the list names the combination.
+- **Peace Corps R0025, R0084, R0041 and USDA AIB 409 originals and pictures**: not shipped until their photo credits are checked (see "License exception for pictures (review)").
 - **Wikipedia Full pack**: built 2026-11-14 as its own pack, left off sticks by default (see "Full Wikipedia pack").
 
 ## Search quality check (rerun 2026-11-06)
@@ -315,7 +452,7 @@ A 64 GB stick holds about 64.0 billion bytes (59.6 GiB) on exFAT. Sizes in GB (1
 | Search model bge-small-en-v1.5 | 0.04 |
 | App, engines for Windows, macOS, Linux, licenses (estimate) | about 1.0 |
 | Maps: world overview 0.59, North America to zoom 13 with Greenland (basemap 9.00, place search 0.27), Buncombe County topo pack 0.04 | 9.90 |
-| Library, Essentials only: index 0.90, vectors 0.19, pack files 0.19, `LICENSES.md` 0.02 | 1.30 |
+| Library, Essentials only: index 0.90, vectors 0.19, pack files 0.19, `LICENSES.md` 0.02 (the 2026-12-19 growing food manuals add 0.0025) | 1.30 |
 | **Full Wikipedia added**: index +21.97, vectors +0.38, `LICENSES-wikipedia-full.md` 0.26 | **22.61** |
 | **Total with the Full pack** | **about 45.0** |
 | Left for chats, notes, user documents, and later packs | about 19.0 |

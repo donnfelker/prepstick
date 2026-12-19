@@ -75,13 +75,22 @@ impl PackWriter {
             ),
         )?;
         let mine = format!("{prefix}-");
+        // Another fetcher whose name starts with this one's ("usda-garden" after
+        // "usda") owns its own files.
+        let others: Vec<String> = crate::fetch::SOURCES
+            .iter()
+            .filter(|s| **s != prefix && s.starts_with(&mine))
+            .map(|s| format!("{s}-"))
+            .collect();
+        let is_mine =
+            |name: &str| name.starts_with(&mine) && !others.iter().any(|o| name.starts_with(o));
         for e in std::fs::read_dir(dir)? {
             let p = e?.path();
             let name = p
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            if name.starts_with(&mine) && name.ends_with(".md") {
+            if is_mine(&name) && name.ends_with(".md") {
                 std::fs::remove_file(&p)?;
             }
         }
@@ -97,7 +106,7 @@ impl PackWriter {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                if name.starts_with(&mine) {
+                if is_mine(&name) {
                     std::fs::remove_file(&p)?;
                 }
             }

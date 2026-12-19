@@ -1,7 +1,7 @@
 # Growing food manuals ship as text only
 
 - Date: 2026-12-19
-- Status: accepted
+- Status: superseded by 2026-12-19-growing-food-originals-shipped.md
 
 ## Decision
 

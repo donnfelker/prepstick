@@ -79,18 +79,18 @@ Browse: Essentials has 70 categories, MedlinePlus 42 (`docs/decisions/2026-11-05
 
 ### Growing food manuals (2026-12-19)
 
-Four manuals on growing vegetables, soil and water, and rabbits were added to Essentials, text only (`docs/decisions/2026-12-19-growing-food-manuals.md`; sources below). Measured on a copy of `essentials-2026-11-14` with the four fetched into it, built and embedded on the M3 Max:
+Four manuals on growing vegetables, soil and water, and rabbits were added to Essentials with their original PDFs, at search weight 1.0 (`docs/decisions/2026-12-19-growing-food-manuals.md`, `2026-12-19-growing-food-originals-shipped.md`, `2026-12-19-growing-food-weight-1.md`; sources below). Measured on a copy of `essentials-2026-11-14` with the four fetched into it, built and embedded on the M3 Max (index sizes from the text-only build; the text is the same):
 
 | | Before | After | Change |
 |---|---:|---:|---:|
 | Articles | 65,799 | 65,848 | +49 |
 | Passages | 473,242 | 474,208 | +966 |
-| Pack folder (markdown, originals, pictures) | 796 MB | 797 MB | +1.1 MB (markdown only) |
+| Pack folder (markdown, originals, pictures) | 796 MB | 831 MB | +35.2 MB (markdown 1.1 MB, PDFs 34.1 MB) |
 | `index/essentials.sqlite` | 892.8 MB | 894.8 MB | +2.1 MB |
 | `index/essentials.vectors.bin` | 185.5 MB | 185.9 MB | +0.38 MB (`embed --reuse`: 473,242 reused, 966 embedded in 4 s) |
 | `LICENSES.md` | 17.81 MB | 17.83 MB | +0.02 MB (49 rows) |
 
-On a stick (no markdown copies) the manuals add about 2.5 MB.
+On a stick (no markdown copies) the manuals add about 36.6 MB: 2.5 MB of index and vectors and 34.1 MB of PDFs.
 
 ## Sources, licenses, and credit lines
 
@@ -125,7 +125,7 @@ USDA Agriculture Information Bulletin No. 539, hosted by the National Center for
 
 ### Peace Corps manuals (public domain)
 
-Works of a US federal agency, public domain under 17 U.S.C. 105. Peace Corps also states that its material is public domain unless marked otherwise (https://www.peacecorps.gov/about-the-agency/policies-and-publications/information-management/). `library-build fetch peace-corps`. Each PDF is pinned by SHA-256 in `sources::PEACE_CORPS`: a changed file is skipped with a message. Weight 1.5, like the other federal manuals hosted off .gov. One article per chapter and appendix (the `Ch N:` headings, `docs/decisions/2026-12-19-pdf-short-chapter-headings.md`), plus the pages before Chapter 1 as an introduction.
+Works of a US federal agency, public domain under 17 U.S.C. 105. Peace Corps also states that its material is public domain unless marked otherwise (https://www.peacecorps.gov/about-the-agency/policies-and-publications/information-management/). `library-build fetch peace-corps`. Each PDF is pinned by SHA-256 in `sources::PEACE_CORPS`: a changed file is skipped with a message. Weight 1.0, below the 1.5 of the other federal manuals, so they do not push FEMA and CDC answers out of keyword-only search (`docs/decisions/2026-12-19-growing-food-weight-1.md`). The original PDFs ship with their pictures. One article per chapter and appendix (the `Ch N:` headings, `docs/decisions/2026-12-19-pdf-short-chapter-headings.md`), plus the pages before Chapter 1 as an introduction.
 
 | Manual | Source URL | Credit line | Articles | Passages |
 |---|---|---|---:|---:|
@@ -137,7 +137,7 @@ R0025 and R0084 are written for tropical and semi-tropical climates (R0025 says 
 
 Left out, and why:
 
-- The original PDFs and their pictures (`docs/decisions/2026-12-19-growing-food-text-only.md`). Some photos are credited "Photo c/o creativecommons.org" (R0025 24 times, R0084 20, R0041 12) with no license named, so they could carry an NC term, which the build refuses. The credit lines are dropped from the text too. See "License exception for pictures (review)".
+- The photo credit lines ("Photo c/o creativecommons.org", R0025 24 times, R0084 20, R0041 12) from the text. They stay next to their pictures in the shipped PDFs. See "License exception for pictures (review)".
 - The tables of contents (R0025 pages 5 to 7, R0084 and R0041 pages 5 and 6): their chapter lines would start articles of their own.
 - R0025 Chapter 8, the "Sprayers" and "Spraying" sections, and one sentence of Chapter 3 that names insecticides (the pesticide rule, below).
 
@@ -147,7 +147,7 @@ Left out, and why:
 |---|---|---|---:|---:|
 | Agriculture Information Bulletin No. 409, Growing Your Own Vegetables (1977; Part 2 of the 1977 Yearbook of Agriculture, Gardening for Food and Fun), 146 pages, SHA-256 `56217055c61295201b4794e16b0ceb86a90235a82b767205abba69aaf5e94004` | https://ageconsearch.umn.edu/record/309293/files/aib409.pdf | U.S. Department of Agriculture. Growing Your Own Vegetables, Agriculture Information Bulletin No. 409, 1977. Reprint of Part 2 of the 1977 Yearbook of Agriculture, Gardening for Food and Fun. | 19 | 404 |
 
-A US federal work, public domain under 17 U.S.C. 105, hosted by AgEcon Search (University of Minnesota). `library-build fetch usda-garden`, pinned by SHA-256 in `sources::USDA_GARDEN`. Weight 1.5. It is the US guide (temperate climates), so it has no climate label; browse category "USDA Growing Your Own Vegetables (1977)".
+A US federal work, public domain under 17 U.S.C. 105, hosted by AgEcon Search (University of Minnesota). `library-build fetch usda-garden`, pinned by SHA-256 in `sources::USDA_GARDEN`. Weight 1.0 (as the Peace Corps manuals). The original PDF ships with its pictures. It is the US guide (temperate climates), so it has no climate label; browse category "USDA Growing Your Own Vegetables (1977)".
 
 The book is 19 short chapters by different authors. Each chapter starts with its title and a byline ("by Charles W. Reynolds"), which is where the fetcher splits it (`Split::Bylines`); the author stays in the text ("By Charles W. Reynolds."). The title page, the reprint note and the part title (PDF pages 1 to 3) are left out.
 
@@ -161,7 +161,6 @@ Other OCR noise is left as is: a few broken words ("suppHed", "v^ith"), photo ca
 
 Left out, and why:
 
-- The original PDF and its photos (`docs/decisions/2026-12-19-growing-food-text-only.md`). Several photos carry named photographer credits (Don Normark, a freelance photographer; William E. Carnahan; Fred S. Witte; Allan Stoner; Terence O'Driscoll; Darrow M. Watt), so they may not be federal works.
 - 45 sentences that name pesticides (the pesticide rule, below).
 
 ### Pesticide rule for the growing food manuals
@@ -171,6 +170,8 @@ Products and rates from 1977 to 2014 may no longer be registered, and a pesticid
 - a `###` section whose heading names spraying, dusting, or a pesticide class (`spray*`, `dusting`, `insecticide*`, `fungicide*`, `pesticide*`, `herbicide*`), up to the next heading;
 - a sentence that names a pesticide product or active ingredient (captan, carbaryl, Sevin, malathion, rotenone, pyrethrum, Bordeaux and others in `gov::PESTICIDE_WORDS`);
 - a sentence that names a pesticide class (insecticide, fungicide, pesticide, herbicide, miticide, nematicide, acaricide) unless it is a warning (`not`, `never`, `don't`, `avoid`, `harmful`, `toxic`, `residue`, `contact`, `contaminat*`, `danger*`): "Forages sprayed or recently in contact with insecticides", in R0041's list of what not to feed rabbits, stays.
+
+The rule covers the text that search and the model read. The original PDFs ship whole, so the left-out sections and sentences are still in them for a reader who opens one.
 
 Composting, crop rotation, hand picking, resistant varieties, row covers and the rest of each chapter stay. The rule works on whole sentences, so a non-chemical choice named in the same sentence as a pesticide goes with it ("controlled either by spraying with a fungicide or mulching with ... black plastic"); in a few places the OCR merged two columns into one long sentence, and that whole run goes. Left out on 2026-12-19:
 
@@ -308,7 +309,7 @@ The XML holds only health topic summaries, which the usage page lists as public 
 
 The originals and pictures come from US federal agencies and are public domain in the US like the text. One exception needs Donn's legal review: federal pages sometimes show licensed stock photos with no credit next to them, and CDC says some of its images are licensed for CDC use only. The fetcher drops CDC header photos and stock-named files, but a stock photo with a plain file name inside a CDC or Ready.gov article could remain. Every kept picture is listed with its source URL in `LICENSES.md` for that review. One to look at first: CDC's melioidosis page (`cdc-melioidosis-risk-factors`) shows a photo of a store-brand aromatherapy spray bottle, so a trademark and its label are in the picture (`images/cdc-456211c849e56a59.jpg`).
 
-Growing food manuals (2026-12-19): the three Peace Corps manuals and AIB 409 ship as text only until their pictures are checked. Peace Corps credits some photos "Photo c/o creativecommons.org" with no license named (R0025 24 times, R0084 20, R0041 12); AIB 409 names photographers (Don Normark, a freelance photographer; William E. Carnahan; Fred S. Witte; Allan Stoner; Terence O'Driscoll; Darrow M. Watt). To review: check those credits, and if the pictures are clear, set `ship_original: true` on those entries in `tools/library-build/src/sources.rs` and fetch `peace-corps` and `usda-garden` again (`docs/decisions/2026-12-19-growing-food-text-only.md`).
+Growing food manuals (2026-12-19): the three Peace Corps manuals and AIB 409 ship their original PDFs with the pictures, by Donn's decision (`docs/decisions/2026-12-19-growing-food-originals-shipped.md`). The credits were not checked: Peace Corps credits some photos "Photo c/o creativecommons.org" with no license named (R0025 24 times, R0084 20, R0041 12); AIB 409 names photographers (Don Normark, a freelance photographer; William E. Carnahan; Fred S. Witte; Allan Stoner; Terence O'Driscoll; Darrow M. Watt). If an owner objects, set `ship_original: false` on that manual in `tools/library-build/src/sources.rs` and fetch again.
 
 ## Excluded and skipped
 
@@ -325,7 +326,6 @@ Skipped:
 - **www.cdc.gov direct**: 403 to scripted requests on the first fetch (it answered the `first-aid` pages later the same day). Used the official syndication API. Not every CDC page is in it: winter weather, extreme heat, and carbon monoxide pages were missing on 2026-11-05 (those topics are covered by Ready.gov, EPA, MedlinePlus, and the manuals). CDC program pages (`/php/`), data dashboards, surveillance pages, MMWR, NIOSH, NCHS, and chronic disease programs were left out as not useful in an emergency.
 - **EPA pages that returned 404** on 2026-11-05: `/ground-water-and-drinking-water/what-do-if-you-have-water-emergency`, `/wildfire-smoke-course/why-wildfire-smoke-health-concern`, `/emergency-response/hurricanes`, `/radiation/radiation-emergencies`. `/natural-disasters/flooding` had no main content. Fix the URLs in `sources::EPA` when they move.
 - **DailyMed**: `dextrose` had no prescription or OTC label under that exact generic name, so 246 names gave 287 labels. Combination products appear only where the list names the combination.
-- **Peace Corps R0025, R0084, R0041 and USDA AIB 409 originals and pictures**: not shipped until their photo credits are checked (see "License exception for pictures (review)").
 - **Wikipedia Full pack**: built 2026-11-14 as its own pack, left off sticks by default (see "Full Wikipedia pack").
 
 ## Search quality check (rerun 2026-11-06)

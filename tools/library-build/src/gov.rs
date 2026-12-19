@@ -106,7 +106,7 @@ pub fn manuals(http: &mut Http, w: &mut PackWriter, list: &[Manual]) -> Result<(
                 license: LICENSE.into(),
                 credit: Some(m.credit.into()),
                 category: Some(m.category.into()),
-                weight: Some(OFFICIAL),
+                weight: Some(m.weight),
                 original: original.clone(),
                 body,
             })?;

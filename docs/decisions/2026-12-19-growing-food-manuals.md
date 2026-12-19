@@ -1,7 +1,7 @@
 # Growing food manuals in Essentials
 
 - Date: 2026-12-19
-- Status: accepted (plan `docs/plans/2026-12-19-growing-food-pack.md`)
+- Status: accepted (plan `docs/plans/2026-12-19-growing-food-pack.md`); the weight is superseded by 2026-12-19-growing-food-weight-1.md and text only by 2026-12-19-growing-food-originals-shipped.md
 
 ## Decision
 

@@ -17,18 +17,19 @@ pub struct Manual {
     /// Chapters left out, by the start of their title (for example "Chapter 2:").
     /// Each one is listed with its reason in `docs/library-sources.md`.
     pub skip_chapters: &'static [&'static str],
-    /// Ship the PDF in the pack's `originals/` and link it from every article. Off
-    /// for a manual whose pictures may carry a license the build refuses (the text
-    /// still ships).
+    /// Ship the PDF in the pack's `originals/` and link it from every article. When
+    /// off, only the text ships.
     pub ship_original: bool,
+    /// Search weight of the manual's articles (`schema::WEIGHT_*`).
+    pub weight: f64,
     /// SHA-256 of the PDF as reviewed. A download that differs is skipped, so a
     /// changed file is caught before its text ships. `None` for the older manuals.
     pub sha256: Option<&'static str>,
     /// PDF pages (1-based) whose text is left out: tables of contents, whose chapter
     /// lines would otherwise start articles.
     pub skip_pages: &'static [usize],
-    /// Lines left out wherever they appear, by their start (photo credit lines of
-    /// pictures that do not ship).
+    /// Lines left out of the text wherever they appear, by their start (photo credit
+    /// lines, which stay in the shipped PDF).
     pub drop_lines: &'static [&'static str],
     /// Mark short mixed-case lines that stand alone as headings ("Sprayers"), for
     /// manuals whose subheadings are not in capitals.
@@ -72,6 +73,7 @@ pub const MANUAL: Manual = Manual {
     split: Split::Chapters,
     skip_chapters: &[],
     ship_original: true,
+    weight: prepstick_library::schema::WEIGHT_OFFICIAL,
     sha256: None,
     skip_pages: &[],
     drop_lines: &[],
@@ -124,17 +126,20 @@ pub const FEMA: &[Manual] = &[Manual {
     ..MANUAL
 }];
 
-/// Peace Corps photo credit lines. Their pictures do not ship (see `PEACE_CORPS`), so
-/// the credits would only be noise in the text.
+/// Peace Corps photo credit lines. They stay next to their pictures in the shipped
+/// PDF; in the text they would only be noise.
 const PEACE_CORPS_DROP: &[&str] = &["Photo c/o", "Photos c/o"];
+
+/// Search weight of the growing food manuals: the default, not the official 1.5, so
+/// they do not push FEMA and CDC pages out of keyword-only results
+/// (`docs/decisions/2026-12-19-growing-food-weight-1.md`).
+pub const GROWING_FOOD_WEIGHT: f64 = prepstick_library::schema::WEIGHT_DEFAULT;
 
 /// Peace Corps manuals on growing food and raising rabbits: works of a US federal
 /// agency, public domain under 17 U.S.C. 105, and Peace Corps states its material is
-/// public domain unless marked otherwise. Text only: their pictures are credited
-/// "Photo c/o creativecommons.org" with no license named, so they could carry an NC
-/// term the build refuses
-/// (`docs/decisions/2026-12-19-growing-food-text-only.md`). R0025 and R0084 are
-/// written for tropical and semi-tropical climates, which their titles say.
+/// public domain unless marked otherwise. The PDFs ship with their pictures
+/// (`docs/decisions/2026-12-19-growing-food-originals-shipped.md`). R0025 and R0084
+/// are written for tropical and semi-tropical climates, which their titles say.
 pub const PEACE_CORPS: &[Manual] = &[
     Manual {
         slug: "r0025",
@@ -142,7 +147,7 @@ pub const PEACE_CORPS: &[Manual] = &[
         category: "Peace Corps Vegetable Gardening (tropical climates)",
         url: "https://files.peacecorps.gov/documents/R0025-Intensive-Vegetable-Gardening.pdf",
         credit: "Peace Corps. Intensive Vegetable Gardening for Profit and Self-Sufficiency, Publication R0025, 2014 revision.",
-        ship_original: false,
+        weight: GROWING_FOOD_WEIGHT,
         sha256: Some("473da0db754e40087d4d221ca6a2dddc7c7f1bf462a6ad092444231f46b28122"),
         skip_pages: &[5, 6, 7],
         drop_lines: PEACE_CORPS_DROP,
@@ -156,7 +161,7 @@ pub const PEACE_CORPS: &[Manual] = &[
         category: "Peace Corps Soil and Water Conservation (tropical climates)",
         url: "https://files.peacecorps.gov/documents/R0084-Soil-Water-Conservation-Small-Farm-Development-Tropics.pdf",
         credit: "Peace Corps. Soil and Water Conservation for Small Farm Development in the Tropics, Publication R0084, July 2014 revision.",
-        ship_original: false,
+        weight: GROWING_FOOD_WEIGHT,
         sha256: Some("b1ec8a8783969ef7ecb118254e1515f9c94d6bb4284657e4ff237941fa16e175"),
         skip_pages: &[5, 6],
         drop_lines: PEACE_CORPS_DROP,
@@ -170,7 +175,7 @@ pub const PEACE_CORPS: &[Manual] = &[
         category: "Peace Corps Rabbit Production Handbook",
         url: "https://files.peacecorps.gov/documents/R0041-Complete-Handbook-Backyard-Rabbit-Production.pdf",
         credit: "Peace Corps. A Complete Handbook on Backyard and Commercial Rabbit Production, Publication R0041, November 2014 revision.",
-        ship_original: false,
+        weight: GROWING_FOOD_WEIGHT,
         sha256: Some("e3e0e3dfd8ca01cf087e867600af96824d603eecaeeaa9c108ceb4f0cc0ebb68"),
         skip_pages: &[5, 6],
         drop_lines: PEACE_CORPS_DROP,
@@ -183,9 +188,8 @@ pub const PEACE_CORPS: &[Manual] = &[
 /// USDA Agriculture Information Bulletin 409, Growing Your Own Vegetables (1977), a
 /// reprint of Part 2 of the 1977 Yearbook of Agriculture. A US federal work (public
 /// domain), the US temperate climate guide. A scanned book: its OCR text layer is
-/// repaired by `AIB_409_OCR`. Text only: its photos carry named photographer credits
-/// (for example "Don Normark", a freelance photographer), so they may not be federal
-/// works (`docs/decisions/2026-12-19-growing-food-text-only.md`).
+/// repaired by `AIB_409_OCR`. The PDF ships with its pictures
+/// (`docs/decisions/2026-12-19-growing-food-originals-shipped.md`).
 pub const USDA_GARDEN: &[Manual] = &[Manual {
     slug: "aib-409",
     title: "USDA Growing Your Own Vegetables (1977)",
@@ -193,7 +197,7 @@ pub const USDA_GARDEN: &[Manual] = &[Manual {
     url: "https://ageconsearch.umn.edu/record/309293/files/aib409.pdf",
     credit: "U.S. Department of Agriculture. Growing Your Own Vegetables, Agriculture Information Bulletin No. 409, 1977. Reprint of Part 2 of the 1977 Yearbook of Agriculture, Gardening for Food and Fun.",
     split: Split::Bylines,
-    ship_original: false,
+    weight: GROWING_FOOD_WEIGHT,
     sha256: Some("56217055c61295201b4794e16b0ceb86a90235a82b767205abba69aaf5e94004"),
     pesticide_rule: true,
     ocr: Some(&AIB_409_OCR),

@@ -7,8 +7,8 @@
 //! | `army` | ATP 3-50.21, ATP 4-02.11 (PDF, per chapter) | public-domain |
 //! | `fema` | FEMA "Are You Ready?" (PDF) | public-domain |
 //! | `usda` | USDA Complete Guide to Home Canning, 2015 (PDF) | public-domain |
-//! | `peace-corps` | Peace Corps R0025, R0084, R0041: vegetable gardening, soil and water conservation, rabbits (PDF, per chapter, text only) | public-domain |
-//! | `usda-garden` | USDA AIB 409, Growing Your Own Vegetables, 1977 (scanned PDF, per chapter, text only) | public-domain |
+//! | `peace-corps` | Peace Corps R0025, R0084, R0041: vegetable gardening, soil and water conservation, rabbits (PDF, per chapter, original PDFs) | public-domain |
+//! | `usda-garden` | USDA AIB 409, Growing Your Own Vegetables, 1977 (scanned PDF, per chapter, original PDF) | public-domain |
 //! | `ready-gov` | Ready.gov preparedness pages | public-domain |
 //! | `epa` | EPA water, air, mold, and disaster pages | public-domain |
 //! | `cdc` | CDC pages through the content syndication API | public-domain |

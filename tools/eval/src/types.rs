@@ -48,6 +48,10 @@ pub struct RunFile {
     /// The app's answer self-check setting during the run (`None` in older runs).
     #[serde(default)]
     pub self_check: Option<bool>,
+    /// The app's topic guard setting during the run (`None` in older runs and with
+    /// servers that have no guard).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic_guard: Option<bool>,
     pub results: Vec<QuestionResult>,
     pub summary: Summary,
 }

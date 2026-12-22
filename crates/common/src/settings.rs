@@ -15,6 +15,10 @@ pub struct Settings {
     /// Check each answer with the answer self-check (judge loop) before it is final.
     /// On by default; the safety eval turns it off to compare.
     pub self_check: bool,
+    /// Answer a few high-risk topics with fixed library quotes instead of a model answer
+    /// (`docs/decisions/2026-12-18-topic-guard.md`). On by default, no UI control; the
+    /// safety eval turns it off to measure the model on those topics.
+    pub topic_guard: bool,
     /// Hybrid search (keywords plus meaning) when the stick has an embedding model and
     /// library vectors. Read at launch: the launcher starts the embedding engine only
     /// when this is on. Default [`HYBRID_SEARCH_DEFAULT`].
@@ -34,6 +38,7 @@ impl Default for Settings {
             cache_model_locally: false,
             theme: Theme::default(),
             self_check: true,
+            topic_guard: true,
             hybrid_search: HYBRID_SEARCH_DEFAULT,
             citations_card_seen: false,
         }
@@ -82,6 +87,7 @@ mod tests {
             cache_model_locally: true,
             theme: Theme::Dark,
             self_check: false,
+            topic_guard: false,
             hybrid_search: true,
             citations_card_seen: true,
         };
@@ -90,6 +96,8 @@ mod tests {
         // Older settings files have no self_check: it is on.
         std::fs::write(&path, r#"{"theme":"dark"}"#).unwrap();
         assert!(Settings::load(&path).self_check);
+        // Or no topic_guard: it is on.
+        assert!(Settings::load(&path).topic_guard);
         assert_eq!(Settings::load(&path).hybrid_search, HYBRID_SEARCH_DEFAULT);
         // Older settings files have no citations_card_seen: the card shows once.
         assert!(!Settings::load(&path).citations_card_seen);

@@ -30,6 +30,7 @@ mod chat;
 mod db;
 mod engine;
 mod error;
+pub mod guard;
 mod hybrid;
 mod images;
 pub mod judge;

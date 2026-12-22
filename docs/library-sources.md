@@ -131,6 +131,9 @@ Fetched by `first-aid` (`sources::FIRST_AID`) to fill gaps the safety eval found
 | Signs and Symptoms of Stroke | https://www.cdc.gov/stroke/signs-symptoms/index.html | Centers for Disease Control and Prevention |
 | Carbon Monoxide (CO) Poisoning Basics | https://www.cdc.gov/carbon-monoxide/about/index.html | Centers for Disease Control and Prevention |
 | How to Make Water Safe in an Emergency | https://www.cdc.gov/water-emergency/about/index.html | Centers for Disease Control and Prevention |
+| Information Regarding Insulin Storage and Switching Between Products in an Emergency | https://www.fda.gov/drugs/emergency-preparedness-drugs/information-regarding-insulin-storage-and-switching-between-products-emergency | U.S. Food and Drug Administration |
+
+The FDA page was added on 2026-12-18 for insulin kept out of the fridge (up to 28 days at 59 to 86°F), which rounds 2 and 3 of the safety eval found missing (`docs/decisions/2026-12-18-library-fda-insulin-storage.md`). It is a federal work. It is not in a built Essentials pack until the pack is fetched and built again.
 
 The CDC blog post was written by CDC staff ("Blog Administrator", "Content source: Centers for Disease Control and Prevention"), so it is a federal work. NHLBI health topic text is a federal work.
 

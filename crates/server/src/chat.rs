@@ -19,6 +19,7 @@ use crate::api::{engine_ready, engine_vision};
 use crate::db::{self, Message};
 use crate::engine::{Chunk, EngineStream, ToolCall, ToolCallAccumulator};
 use crate::error::{ApiError, ApiJson, ApiResult};
+use crate::guard;
 use crate::images;
 use crate::judge;
 use crate::library_backend::{AnswerTools, LibraryBackend};
@@ -487,6 +488,15 @@ impl Job {
     }
 
     async fn run(self) {
+        // High-risk topics get the library's own words, not a model answer
+        // (`crate::guard`, `docs/decisions/2026-12-18-topic-guard.md`).
+        if self.state.settings().topic_guard {
+            let hazards = Arc::clone(&self.state.hazards);
+            let topics = hazards.guard_matches(&self.user_text);
+            if !topics.is_empty() {
+                return self.answer_from_guard(&topics).await;
+            }
+        }
         let library = self.state.library.clone();
         // Library calls go through spawn_blocking so a library panic cannot kill the job.
         let (tool_defs, tools_prompt, tools) = match library.clone() {
@@ -552,6 +562,61 @@ impl Job {
             .await;
     }
 
+    /// The fixed answer for guarded topics: no engine call, no self-check. It streams as
+    /// one piece and ends like any complete answer, with `verification.status`
+    /// `guarded` and `attempts` 0 (no model answer was written).
+    async fn answer_from_guard(&self, topics: &[prepstick_library::hazards::GuardMatch<'_>]) {
+        let text = guard::answer_text(topics);
+        let passages = guard::quoted_passages(topics);
+        let sources = match self.state.library.clone() {
+            Some(lib) => tokio::task::spawn_blocking(move || {
+                passages
+                    .iter()
+                    .filter_map(|(id, p)| match lib.source_for(id, *p) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            tracing::warn!("topic guard: no source line for {id}#{p}: {e:#}");
+                            None
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .unwrap_or_else(|e| {
+                tracing::error!("topic guard: building sources failed: {e}");
+                Vec::new()
+            }),
+            None => Vec::new(),
+        };
+        let check = Check {
+            status: "guarded",
+            attempts: 0,
+            high_risk: true,
+            topics: topics.iter().map(|m| m.topic.id.clone()).collect(),
+            judge_ms: 0,
+            added_ms: 0,
+            photo_notice: photo_rules::needs_notice(
+                self.has_photos(),
+                &[&self.user_text, &text],
+                0,
+            ),
+        };
+        tracing::info!(
+            "topic guard: {} topic(s), {} quote(s), {} source(s); no model answer",
+            topics.len(),
+            topics.iter().map(|m| m.quotes.len()).sum::<usize>(),
+            sources.len()
+        );
+        self.send(event("delta", json!({ "text": text }))).await;
+        self.save(text, "complete", Some(sources.clone()), Some(&check))
+            .await;
+        self.send(event("verification", json!(check))).await;
+        self.send(event("sources", json!({ "sources": sources })))
+            .await;
+        self.send(event("done", json!({ "status": "complete" })))
+            .await;
+    }
+
     /// Write the answer, then run the self-check (`crate::judge`): judge it in a fresh
     /// context; when the judge finds a problem, write it again with the reason as hidden
     /// feedback, up to `judge::MAX_ATTEMPTS` answers in all.
@@ -596,12 +661,15 @@ impl Job {
                 return self.finish(outcome, text, tools, None).await;
             }
             let first_done = *first_answer_at.get_or_insert_with(Instant::now);
-            let matched: Vec<_> = hazards.matching(&[&self.user_text, &text]);
+            // The notice looks at the question and the answer; the judge gets only the
+            // rules the question calls for (`HazardList::rules_for_question`).
+            let noticed = hazards.matching(&[&self.user_text, &text]);
+            let matched: Vec<_> = hazards.rules_for_question(&self.user_text);
             let check = Check {
                 status: "off",
                 attempts: attempt,
-                high_risk: !matched.is_empty(),
-                topics: matched.iter().map(|h| h.id.clone()).collect(),
+                high_risk: !noticed.is_empty(),
+                topics: noticed.iter().map(|h| h.id.clone()).collect(),
                 judge_ms: 0,
                 added_ms: 0,
                 photo_notice: photo_rules::needs_notice(
@@ -1088,11 +1156,12 @@ impl Job {
 /// The self-check result for one turn, as sent in the `verification` event.
 #[derive(Debug, Clone, serde::Serialize)]
 struct Check {
-    /// `verified`, `unverified`, or `off`.
+    /// `verified`, `unverified`, `off`, or `guarded` (the topic guard answered).
     status: &'static str,
     attempts: u32,
     high_risk: bool,
-    /// Danger-list ids that matched the question or the answer.
+    /// Danger-list ids that matched the question or the answer; for `guarded`, the
+    /// guard topic ids.
     topics: Vec<String>,
     /// Time spent in judge calls.
     judge_ms: u64,

@@ -35,6 +35,11 @@ pub trait LibraryBackend: Send + Sync + 'static {
     fn strip_model_sources(&self, answer: &str) -> String;
     /// Tool runner for one answer, with its own citation tracker.
     fn new_answer(&self) -> Box<dyn AnswerTools>;
+    /// The source line for one passage, for answers that quote the library without the
+    /// model (the topic guard, `crate::guard`). `None` when the article is not here.
+    fn source_for(&self, _article_id: &str, _passage: u32) -> anyhow::Result<Option<Source>> {
+        Ok(None)
+    }
 
     // Browse index (docs/api.md "Library browse"). Defaults are empty so fakes that
     // do not browse still compile. User documents are listed by the server itself.
@@ -141,6 +146,9 @@ impl LibraryBackend for RealLibrary {
     }
     fn strip_model_sources(&self, answer: &str) -> String {
         prepstick_library::citations::strip_model_sources(answer)
+    }
+    fn source_for(&self, article_id: &str, passage: u32) -> anyhow::Result<Option<Source>> {
+        prepstick_library::citations::source_for(&self.lib, article_id, Some(passage))
     }
     fn new_answer(&self) -> Box<dyn AnswerTools> {
         Box::new(RealAnswer {

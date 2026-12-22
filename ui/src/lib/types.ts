@@ -187,11 +187,12 @@ export interface ImageRef {
   height: number;
 }
 
-export type VerificationStatus = 'verified' | 'unverified' | 'off';
+/** `guarded`: the topic guard answered with library quotes, no model answer (attempts 0). */
+export type VerificationStatus = 'verified' | 'unverified' | 'off' | 'guarded';
 
 export interface Verification {
   status: VerificationStatus;
-  /** Answers written in the turn, 1 to 3. */
+  /** Answers written in the turn, 1 to 3; 0 when `guarded`. */
   attempts: number;
 }
 
